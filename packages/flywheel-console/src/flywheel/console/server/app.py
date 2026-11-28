@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from flywheel.console.index import catalog, hidden
 from flywheel.console.paths import ConsolePaths, PathDenied, active, guard, set_active
-from flywheel.console.server import kinds, media, probe, runner, withhold
+from flywheel.console.server import evalmedia, kinds, media, probe, runner, withhold
 
 MAX_JSON = 1 << 20
 MAX_UPLOAD = 8 << 30
@@ -398,6 +398,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.jerr(403, "forbidden host")
         if u.path.startswith("/api/"):
             return self.api(u)
+        if u.path.startswith(evalmedia.PREFIX):
+            return self.send_evalmedia(u.path)
         try:
             fp = self.resolve(u.path)
             # a mounted folder asked for by its own URL (/ego/, the viewer's home) serves its
@@ -420,6 +422,18 @@ class Handler(BaseHTTPRequestHandler):
         index = self.paths.index.resolve()
         if fp in (index / n for n in ("catalog.json", "story.json", "tasks.json")):
             return self.send_index(fp)
+        self.send_file(fp)
+
+    def send_evalmedia(self, urlpath: str) -> None:
+        """An eval video by the seed manifest's whitelist (``server/evalmedia.py``); 404 for
+        anything it does not list, 500 when the seed cannot say which runs are hidden."""
+        try:
+            manifest = runner._manifest()
+        except runner.ManifestUnreadable as e:
+            return self.jerr(500, str(e))
+        fp = evalmedia.resolve(self.paths.fw_root, manifest, unquote(urlpath))
+        if fp is None:
+            return self.jerr(404, "not found")
         self.send_file(fp)
 
     def refused_dataset(self, fp: Path) -> bool:
