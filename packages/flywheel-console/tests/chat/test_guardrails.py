@@ -21,8 +21,8 @@ def test_tool_denies_vault_path(idx: ConsolePaths) -> None:
 
 
 def test_no_training_or_shell_tool(idx: ConsolePaths) -> None:
-    # train_progress only reads the index (steps, phases, CU, loss trend): no tool starts training
-    readers = ("run_metrics", "train_progress")
+    # train_progress and train_log only read the index (steps, phases, loss): no tool trains
+    readers = ("run_metrics", "train_progress", "train_log")
     assert not any("train" in n and n not in readers for n in registry.TOOLS)
     assert not registry.call("propose_job", {"kind": "train", "params": {}})["ok"]
     assert not registry.call("run_shell", {"cmd": "ls"})["ok"]
