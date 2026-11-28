@@ -18,10 +18,22 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
-from .common import Result, cols, fail, hidden_runs, result, story, table
-from .tools_round import COST_LINE, Say, held_runs, manifest, rounds_named, runs_named
+from flywheel.console.paths import active
+
+from .common import Result, cols, fail, hidden_runs, norm, result, story, table
+from .tools_round import (
+    COST_LINE,
+    Say,
+    held_runs,
+    manifest,
+    names_planned,
+    planned_runs,
+    rounds_named,
+    runs_named,
+)
 
 # failure labels of the scorer in plain words (design 28/11/2026 §1); a code never reaches a value
 FAIL_NAME = {
@@ -505,6 +517,16 @@ def _train_rows(rnd: dict[str, Any], s: dict[str, Any]) -> dict[str, dict[str, A
     return out
 
 
+def _session_of(entry: dict[str, Any], s: dict[str, Any]) -> dict[str, Any] | None:
+    """The Colab session that trained a run: the job's story prefix and the run label, compared
+    without separators ("da48-ft-m-s0" and M: session "da48-m"; D3)."""
+    job, branch = str(entry.get("job") or ""), str(entry.get("branch") or "")
+    if not job or not branch:
+        return None
+    want = norm(job.split("-", 1)[0] + branch)
+    return next((c for c in s.get("colab_sessions") or [] if isinstance(c, dict) and norm(c.get("session")) == want), None)
+
+
 def train_progress(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     """Training of each presented run of the round(s): steps, speed, hours by phase, measured CU,
     and the loss as a trend only."""
@@ -553,8 +575,10 @@ def train_progress(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
             steps = f"{done_n}/{mx}" if done_n is not None and mx is not None else None
             role = (spec.get(r) or {}).get("role")
             phases = _phases(say, e.get("vm_phases"), done_n, e.get("steps_per_s"))
+            sess = _session_of(e, s) or {}
             lines.append(row("RUN", [("round", rid), ("run", r), ("role", say(*ROLE_WORD[role]) if role in ROLE_WORD else None),
                                      ("steps", steps), ("state", state),
+                                     ("machine", "Colab" if sess.get("gpu") else None), ("gpu", sess.get("gpu")),
                                      ("steps_per_s", _num(say, e.get("steps_per_s"))),
                                      *phases, *_loss(say, e.get("loss"))]))  # fmt: skip
             ui_rows.append({"round": rid, "run": r, "steps": steps, "state": state,
@@ -706,6 +730,10 @@ def project_status(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
                             "what": say.name(e.get("text"))})  # fmt: skip
     else:
         missing.append("story.next_steps")
+    for run, e in planned_runs().items():
+        if holds.clean(e):
+            nexts.append(row("PLANNED_RUN", [("run", run), ("trained", "no"), ("in_a_round", "no"),
+                                             ("step", say.name(e.get("text"))), ("doc", e.get("doc"))]))  # fmt: skip
 
     rounds: list[str] = []
     has_links = False
@@ -738,7 +766,7 @@ def project_status(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
         missing.append("tasks.rounds.links")
 
     q = str(ctx.get("question") or "")
-    if _NEXT_RX.search(q):
+    if _NEXT_RX.search(q) or names_planned(q):
         body = nexts + latest + timeline + rounds
     elif _TIMELINE_RX.search(q):
         body = timeline + latest + nexts + rounds
@@ -753,4 +781,52 @@ def project_status(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
         "\n".join(lines),
     )
     out["sources"] = _sources(*srcs)
+    return out
+
+
+# ------------------------------------------------------------------ colab sessions (I2)
+STALE = (
+    "không còn nhịp từ mốc last_beat, không tính là đang chạy",
+    "no heartbeat since last_beat, not counted as running",
+)
+
+
+def colab_sessions(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """The Colab sessions the index knows (``story.colab_sessions``), each with its GPU, state and
+    last heartbeat, and when the index was built, so a reader knows the time the states hold
+    for. A session of a held or hidden run is not listed by name; whether any session runs is
+    read over all of them."""
+    say = Say(ctx.get("lang"))
+    holds = _Holds()
+    all_sess = [c for c in story().get("colab_sessions") or [] if isinstance(c, dict) and c.get("session")]
+    held = {norm(h) for h in holds.held}
+
+    def shown(c: dict[str, Any]) -> bool:
+        name = str(c.get("session"))
+        return not holds.hidden.mentions(name) and not any(h and h in norm(name) for h in held)
+
+    rows = [c for c in all_sess if shown(c)]
+    rows.sort(key=lambda c: str(c.get("beat") or ""), reverse=True)
+    running = [c for c in all_sess if str(c.get("state") or "").lower() in ("running", "active", "started")]
+    states: dict[str, int] = {}
+    for c in rows:
+        states[str(c.get("state") or "?")] = states.get(str(c.get("state") or "?"), 0) + 1
+    try:
+        built = datetime.fromtimestamp((active().index / "story.json").stat().st_mtime).astimezone().isoformat(timespec="minutes")
+    except OSError:
+        built = None
+    active_n = len((story().get("jig") or {}).get("active_sessions") or [])
+    lines = [row("SESSIONS", [("listed", len(rows)), ("any_running", "yes" if running else "no"), *sorted(states.items()),
+                              ("latest_beat", max((str(c.get("beat") or "") for c in rows), default=None) or None),
+                              ("active_sessions_in_index", active_n), ("index_built", built)])]  # fmt: skip
+    for c in rows:
+        lines.append(row("SESSION", [("name", c.get("session")), ("gpu", c.get("gpu")), ("state", c.get("state")),
+                                     ("last_beat", c.get("beat")), ("cap_cu", c.get("cap"))]))  # fmt: skip
+    if "stale" in states:
+        lines.append(row("STATE_NOTE", [("stale", say(*STALE))]))
+    if not all_sess:
+        lines.append(row("MISSING", [("missing", "story.colab_sessions")]))
+    ui_rows = [{"session": c.get("session"), "gpu": c.get("gpu"), "state": c.get("state"), "last_beat": c.get("beat")} for c in rows]
+    title = say("Phiên Colab", "Colab sessions")
+    out = result(table(title, cols("session", "gpu", "state", "last_beat"), ui_rows, link="#/jobs"), "\n".join(lines))
     return out

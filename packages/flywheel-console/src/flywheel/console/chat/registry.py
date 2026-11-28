@@ -18,12 +18,19 @@ from .tools_data import (
     qa_summary,
 )
 from .tools_ops import KINDS, findings, job_get, job_list, open_page, propose_job
-from .tools_project import compare_runs_60, failure_table, project_status, train_progress
+from .tools_project import (
+    colab_sessions,
+    compare_runs_60,
+    failure_table,
+    project_status,
+    train_progress,
+)
 from .tools_round import (
     RANK_RX,
     asks_held,
     asks_hidden,
     ego_summary,
+    names_planned,
     pair_comparisons,
     pair_runs_named,
     round_diagnosis,
@@ -61,6 +68,7 @@ TOOL_LABELS: dict[str, tuple[str, str]] = {
     "train_progress": ("Tiến độ train", "Training progress"),
     "project_status": ("Diễn tiến dự án", "Project status"),
     "compare_runs_60": ("So sánh 60 lượt", "60 rollouts compared"),
+    "colab_sessions": ("Phiên Colab", "Colab sessions"),
     "ego_summary": ("Video egocentric", "Egocentric video"),
     "catalog_search": ("Tìm bộ dữ liệu", "Dataset search"),
     "dataset_stats": ("Thống kê bộ dữ liệu", "Dataset statistics"),
@@ -131,6 +139,8 @@ TOOLS: dict[str, tuple[ToolFn, str, str, dict[str, Any]]] = {
                        P(round=("string", "round id; omit for every round"))),
     "project_status": (project_status, "/status", "Where the project stands: the latest presented result with its numbers, the dated timeline of work since 18/11 with results, the next steps written in the docs, and how the rounds of the task link (default round, previous and next round). Says which parts the index does not have yet. Call this for project status, progress so far, what has been done, what is the latest result, what comes next (tình hình dự án, diễn tiến, đã làm gì, kết quả mới nhất, bước tiếp theo).",
                        P()),
+    "colab_sessions": (colab_sessions, "/sessions", "The Colab sessions of the index: each with its GPU, state (stopped, stale, running) and last heartbeat, whether any runs, and when the index was built. Call this for 'is a job or Colab session running', 'which GPU', 'phiên Colab nào đang chạy'.",
+                       P()),
     "catalog_search": (catalog_search, "/catalog", "List datasets in the catalog. Use for 'what datasets', 'which sets are teleop/egocentric/synthetic', find a dataset by text.",
                        P(q=("string", "free text"), data_type=("string", "egocentric | teleop | synthetic"), task=("string", "tray | two_table"), status=("string", "current | upstream"), limit=("integer", "max rows"))),
     "dataset_stats": (dataset_stats, "/stats", "Statistics of ONE dataset: episodes, hours, frames, fps, size, length histogram.",
@@ -179,7 +189,7 @@ PAGE_TOOLS: dict[str, list[str]] = {
     "runs": ["run_list", "run_metrics", "run_compare", "log_tail", "ledger_query"],
     "eval": ["eval_summary", "eval_failures", "loop_proposals", "run_list"],
     "loop": ["eval_summary", "eval_failures", "loop_proposals", "run_list"],
-    "jobs": ["job_list", "job_get", "log_tail", "propose_job", "qa_summary"],
+    "jobs": ["colab_sessions", "job_list", "job_get", "log_tail", "propose_job", "qa_summary"],
     "qa": ["findings", "job_get", "log_tail", "propose_job"],
     "home": ["catalog_search", "run_list", "eval_summary", "job_list", "findings", "ledger_query"],
 }
@@ -398,10 +408,17 @@ def page_tool(route: Any) -> str | None:
     if page == "data":
         return "dataset_stats" if re.search(r"data/[^/?#]+", str(route or "")) else "catalog_search"
     name = {"cost": "ledger_query", "runs": "train_progress", "diagnose": "round_diagnosis", "loop": "round_diagnosis",
-            "egoflow": "ego_summary"}.get(page)  # fmt: skip
+            "egoflow": "ego_summary", "jobs": "colab_sessions"}.get(page)  # fmt: skip
     if name is None and page in ROUND_PAGES:
         name = "round_report"
     return name if name and usable(name) else None
+
+
+# the merged ledger row of experiments not presented (F4): the ledger by story, which holds it
+OTHER_ROW_RX = re.compile(r"thí nghiệm khác|không trình bày|other experiments|not presented", re.I)
+# is a job or a Colab session running now (I2): the sessions of the index, with their last heartbeat
+SESSION_RX = re.compile(r"\bcolab\b|phiên|\bsessions?\b|\bVMs?\b|máy ảo|\bGPU\b.{0,20}(đang|now|running)", re.I)
+RUNNING_RX = re.compile(r"đang chạy|còn chạy|đang bật|running|active|\bnow\b", re.I)
 
 
 def forced_tools(question: Any, route: Any = None) -> list[str]:
@@ -420,6 +437,12 @@ def forced_tools(question: Any, route: Any = None) -> list[str]:
         return ["round_report"]
     if route is not None and PAGE_Q_RX.search(q) and (pt := page_tool(route)):
         return [pt]
+    if OTHER_ROW_RX.search(q) and (_COST_RX.search(q) or re.search(r"\bdòng\b|\bmục\b|\brow\b|\bline\b", q, re.I)):
+        return ["ledger_query"]  # the one merged row, by its name and meaning only
+    if SESSION_RX.search(q) and RUNNING_RX.search(q):
+        return ["colab_sessions"]
+    if names_planned(q) and not runs_named(q):
+        return ["project_status"]  # a run the docs plan (control run K): the next step that names it
     if COMPARE60_RX.search(q) and not _dataset_in(strip_round_refs(q)) and not asks_hidden(q):
         return ["compare_runs_60"]  # M beside round 1 on the 60-rollout ladder
     if RANK_RX.search(q) and not _dataset_in(strip_round_refs(q)):

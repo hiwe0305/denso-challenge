@@ -89,6 +89,8 @@ SIDE_BY_SIDE = ("Hai vòng khác cảnh, tập eval, bộ chấm và số bướ
 
 # what the question is after, most specific first; "all" is a general comment on the round
 FOCUS = [
+    # the three repeats of the 60 conditions and how stable the result is across them (A7)
+    ("repeats", re.compile(r"lượt lặp|lần lặp|lặp lại|ổn định|\brepeats?\b|\bstab(le|ility)\b|\bconsisten(t|cy)\b|giữa (các|3|ba) (lượt|lần)", re.I)),
     ("verdict", re.compile(r"đạt mốc|mốc \d|\bmốc\b|ngưỡng|\b\d+ ?%\s*\?|threshold|\bmeet|\breach(es|ed)? the|the \d+ ?% (mark|bar)", re.I)),
     ("why", re.compile(r"vì sao|tại sao|\bwhy\b|chưa tốt|không tốt|không cải thiện|xấu đi|did not (improve|help)|not improve", re.I)),
     ("next", re.compile(r"nên làm|làm gì tiếp|bước tiếp|tiếp theo|what next|next step|should we|what to do|should the team", re.I)),
@@ -306,6 +308,31 @@ def normalize_question(question: Any) -> str:
         if run.lower() != run:
             q = re.sub(r"(?<![\w])((?i:run|lượt|bản))\s+" + re.escape(run.lower()) + r"(?![\w])", r"\1 " + run, q)
     return q
+
+
+_PLANNED_RX = re.compile(r"(?<![\w])(?i:run|lượt|bản)(?:\s+(?i:đối chứng))?\s+([A-Z][A-Za-z0-9]{0,3})(?![\w])")
+
+
+def planned_runs() -> dict[str, dict[str, Any]]:
+    """Runs a documented next step names ("Train run đối chứng K: …") that no round has yet, each
+    with its step (``story.next_steps``; G3). A step naming a hidden run or story is left out."""
+    have = {str(x.get("id")) for r in _rounds() for x in r.get("runs") or []}
+    out: dict[str, dict[str, Any]] = {}
+    for e in story().get("next_steps") or []:
+        if not _shown(e) or e.get("historical") or e.get("closed") or e.get("handled_by"):
+            continue
+        t = e.get("text")
+        texts = [str(v) for v in t.values()] if isinstance(t, dict) else [str(t or "")]
+        for m in (m for x in texts for m in _PLANNED_RX.finditer(x)):
+            if m.group(1) not in have:
+                out.setdefault(m.group(1), e)
+    return out
+
+
+def names_planned(question: Any) -> list[str]:
+    """Planned runs (see ``planned_runs``) the question names as words in their own case."""
+    q = str(question or "")
+    return [r for r in planned_runs() if _word_in(r, q, case=True)]
 
 
 def strip_round_refs(question: Any) -> str:
@@ -664,6 +691,7 @@ def round_report(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     extra = focuses_of(ctx.get("question"))[1:] if focus != "held" else []
     if ctx.get("deep") and focus != "held":
         focus = "all"  # a deep analysis reads the whole round: marks, failures, controls, limits
+        extra = [*extra, "next"]  # ... and its weak points and the next steps the docs give (C4)
     if focus == "held":
         # the sentence alone; the tool reads no number of any round for it
         text = _row("ROUND", id=rnd.get("id"), result=say(*WITHHELD))
@@ -784,6 +812,27 @@ def _jig_cost(say: Say, c: dict[str, Any]) -> list[str]:
     return [_row("COST", scope=say("cả vòng", "whole round"), total_cu=_cu(say, c["total_cu"]), kind=tk), *rows]
 
 
+def _repeat_rows(say: Say, run: str, reps: list[dict[str, Any]], dist: Any) -> list[str]:
+    """Each repeat of the 60 conditions with its count by level, the lowest and highest count,
+    and per level how many conditions succeeded in all, two, one or none of the three repeats
+    (``repeat_dist[level]``: index 0 is 3 of 3; index/jig.py, test of 28/11/2026 A7)."""
+    out = []
+    for k, r in enumerate(reps):
+        rep = r.get("repeat", k)
+        out.append(_row("REPEAT", run=run, repeat=rep, successes=r.get("successes"), n=r.get("n"), rate=say.frac(r.get("successes"), r.get("n"))))
+        for lv, x in sorted((r.get("levels") or {}).items()):
+            out.append(_row("REPEAT_LEVEL", run=run, repeat=rep, level=lv, successes=(x or {}).get("successes"), n=(x or {}).get("n")))
+    counts: list[int] = [int(r["successes"]) for r in reps if isinstance(r.get("successes"), int)]
+    if len(counts) >= 2:
+        out.append(_row("REPEAT_RANGE", run=run, repeats=len(counts), lowest=min(counts), highest=max(counts), difference=max(counts) - min(counts)))
+    if isinstance(dist, dict):
+        for lv, b in sorted(dist.items()):
+            if isinstance(b, list) and len(b) == 4:
+                out.append(_row("CONDITION_SPREAD", run=run, level=lv, conditions=sum(b), repeats=3, succeeded_in_all=b[0],
+                                succeeded_in_two=b[1], succeeded_in_one=b[2], succeeded_in_none=b[3]))  # fmt: skip
+    return out
+
+
 def _jig_report(task: dict[str, Any], rnd: dict[str, Any], say: Say, focus: str, extra: list[str] | None = None) -> Result:
     j = _jig_block(rnd)
     if j is None:
@@ -847,6 +896,7 @@ def _jig_report(task: dict[str, Any], rnd: dict[str, Any], say: Say, focus: str,
     reps = [r for r in out_m.get("repeats") or [] if r.get("n")]
     if reps:
         F["repeats"] = [_row("REPEATS", run=run, n_each=reps[0].get("n"), successes=", ".join(str(r.get("successes")) for r in reps))]
+        F["repeats"] += _repeat_rows(say, run, reps, out_m.get("repeat_dist"))
     # the runs of earlier rounds, side by side: never ranked against this round's run (W6)
     c60 = j.get("compare60") or {}
     prev = _link(task, rnd, "prev")
@@ -917,6 +967,7 @@ def _jig_report(task: dict[str, Any], rnd: dict[str, Any], say: Say, focus: str,
         "fail": ["dominant", "fails", "steps", "near", "untested"],
         "why": ["dominant", "fails", "levels", "near", "untested", "control"],
         "next": ["weak", "options", "control"],
+        "repeats": ["repeats", "result", "levels", "limits"],
         "cost": ["cost", "result"],
         "steps": ["steps", "place", "dominant"],
         "diag": ["fails", "dominant", "untested"],
