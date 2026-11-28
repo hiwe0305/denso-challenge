@@ -28,6 +28,12 @@ from .common import (
 from .resolve import want_dataset
 
 POSTER_PREFIX = "/data/"
+EVAL_Q_RX = re.compile(r"eval|bench|đánh giá|điều kiện thử|tập thử", re.I)
+
+
+def is_eval_set(r: dict[str, Any]) -> bool:
+    """A catalog row of eval conditions or a bench copy (group "eval"), not a train set."""
+    return str(r.get("group") or "") == "eval" or str(r.get("kind") or "") == "eval conditions"
 
 
 def poster_ok(url: Any) -> bool:
@@ -141,22 +147,34 @@ def catalog_search(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
         if status and status != str(r.get("status", "")).lower():
             continue
         hits.append(r)
+    # an eval condition set is what a policy is tested on, not data to train on: unless the
+    # question is about eval sets, it is counted apart (test of 28/11/2026, E4)
+    evals: list[dict[str, Any]] = []
+    if not EVAL_Q_RX.search(" ".join((q, dt))):
+        evals = [r for r in hits if is_eval_set(r)]
+        hits = [r for r in hits if not is_eval_set(r)]
     rows = [
         {"id": r["id"], "type": r.get("data_type"), "task": r.get("task"),
          "episodes": r.get("episodes"), "hours": r.get("hours"), "status": r.get("status"),
-         "qa": r.get("qa")}
+         "story": r.get("story"), "qa": r.get("qa")}
         for r in hits[:limit]
     ]  # fmt: skip
     ui = table(
         "Catalog", cols("id", "type", "task", "episodes", "hours", "status", "qa"), rows,
         total=len(hits), link="#/data", row_link="#/data/{id}",
     )  # fmt: skip
-    show = ["id", "type", "task", "episodes", "hours", "status"]
-    return result(
-        ui,
-        "%d catalog rows match; showing the first %d.\n%s"  # noqa: UP031
-        % (len(hits), len(rows), rows_text(rows, show, 15)),
-    )
+    show = ["id", "type", "task", "episodes", "hours", "status", "story"]
+    text = "%d datasets match; showing the first %d.\n%s" % (  # noqa: UP031
+        len(hits), len(rows), rows_text(rows, show, 15),
+    )  # fmt: skip
+    if evals:
+        ids = ", ".join(str(r["id"]) for r in evals[:limit])
+        text += (
+            f"\nEVAL_SETS | count={len(evals)} | ids={ids} | note=eval condition sets match too: "
+            "the conditions a policy is tested on, not data to train on; not counted among the "
+            "datasets above"
+        )
+    return result(ui, text)
 
 
 def dataset_stats(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
@@ -540,11 +558,10 @@ def lineage(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
                 nxt.append(b)
         frontier = nxt
     ui = table("Lineage of " + ds, cols("from", "to"), rows, link="#/data/" + ds + "?tab=lineage")
-    return result(
-        ui,
-        "lineage of {} ({}): {}".format(
-            ds,
-            direction,
-            "; ".join("{} -> {}".format(r["from"], r["to"]) for r in rows) or "no edges",
-        ),
+    text = "lineage of {} ({}): {}".format(
+        ds, direction, "; ".join("{} -> {}".format(r["from"], r["to"]) for r in rows) or "no edges"
     )
+    # the card of the node asked about: how many episodes it has, what share of its parent it
+    # took and which runs trained on it (test of 28/11/2026, E5)
+    card = card_rows(ds, ctx)
+    return result(ui, "\n".join([text, *card]))

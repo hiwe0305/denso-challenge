@@ -229,3 +229,68 @@ def test_i2_running_jobs_read_the_colab_sessions_with_their_last_heartbeat(idx: 
     evs = _turn(q, "jig-r1", "#/jobs", monkeypatch)
     assert [d["name"] for e, d in evs if e == "tool_result"] == ["colab_sessions"]
     assert next(d for e, d in evs if e == "tool_result")["label"] == "Phiên Colab"
+
+
+# ------------------------------------------------------------------ group 4: datasets
+S70_CARD = """schema: dataset-card/1
+id: round-c70.S70
+alias: tray.cut.zone1.l12.p5.20261112
+status: superseded
+superseded_by: [tray_s1_bfbdcbcf719e]
+kind: cut
+counts: {episodes: 425, frames: 603915, hours: 3.36}
+quality:
+  qa_decisions: {kept: 425}
+  known_issues: [Stats copied from ALL, not recomputed]
+lineage:
+  parents: [cut-all-zone1.ALL]
+  parts: [{release: tray_s1_41899efb4b27, n: 301}, {release: tray_s1_4a8f4a8c6a8d, n: 124}]
+  story: DA-34
+"""
+
+
+def test_e5_the_lineage_of_a_set_gives_its_own_card(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    from flywheel.console.chat import tools_data
+
+    row = {"data_type": "synthetic S1", "task": "tray", "status": "superseded", "children": []}
+    p = idx.index / "catalog.json"  # the fixture's own S70 and ALL rows have no card
+    c = json.loads(p.read_text(encoding="utf-8"))
+    c["rows"] = [r for r in c["rows"] if r["id"] not in ("S70", "ALL")]
+    p.write_text(json.dumps(c), encoding="utf-8")
+    _rows(idx, {**row, "id": "ALL", "name": "ALL", "title": "ALL", "episodes": 606, "aliases": ["ALL", "cut-all-zone1.ALL"], "parents": []},
+          {**row, "id": "S70", "name": "S70", "title": "S70", "episodes": 425, "aliases": ["S70", "round-c70.S70"], "parents": ["ALL"],
+           "card": _card(idx, "round-c70.S70", S70_CARD)},
+          *({**row, "id": p, "name": p, "title": p, "episodes": 1, "aliases": [], "parents": []}
+            for p in ("tray_s1_41899efb4b27", "tray_s1_4a8f4a8c6a8d", "tray_s1_bfbdcbcf719e")))  # fmt: skip
+    runs = [{"id": "C_70", "train_set": "S70"}, {"id": "B_70", "train_set": "S70"}, {"id": "C70_R1", "train_set": "S70"}]
+    monkeypatch.setattr(tools_round, "manifest", lambda: {"rounds": [{"id": "tray-r1", "runs": runs}]})
+    monkeypatch.setattr(tools_round, "held_runs", lambda: ["C70_R1"])
+    text = tools_data.lineage({"dataset_id": "S70", "direction": "up"}, {"lang": "vi"})["model"]
+    lines = text.splitlines()
+    assert lines[0].startswith("lineage of S70 (up):")
+    assert any(x.startswith("CARD | dataset=S70 | card=round-c70.S70") and "episodes=425" in x for x in lines)
+    assert "PART | dataset=S70 | release=tray_s1_41899efb4b27 | episodes=301" in lines
+    parent = next(x for x in lines if x.startswith("PARENT"))
+    assert "parent=ALL" in parent and "parent_episodes=606" in parent and "share_of_parent=70,1 %" in parent
+    trained = [x for x in lines if x.startswith("TRAINED_ON")]
+    assert trained == ["TRAINED_ON | dataset=S70 | run=C_70 | round=tray-r1", "TRAINED_ON | dataset=S70 | run=B_70 | round=tray-r1"]
+    assert "C70_R1" not in text
+
+
+def test_e4_eval_condition_sets_are_counted_apart_from_the_datasets(idx: ConsolePaths) -> None:
+    from flywheel.console.chat import tools_data
+
+    row = {"data_type": "synthetic S1x", "task": "tray", "status": "current", "aliases": [], "parents": [], "children": []}
+    _rows(idx, {**row, "id": "M", "name": "M", "title": "M", "episodes": 1037, "group": "s1", "story": "DA-48"},
+          {**row, "id": "tray_s1_8631ace9b1b3", "name": "a", "title": "a", "episodes": 175, "group": "s1", "story": "DA-41"},
+          {**row, "id": "evalset-rp_a04c", "name": "e", "title": "e", "episodes": 270, "group": "eval", "kind": "eval conditions"})  # fmt: skip
+    args = {"data_type": "s1x", "status": "current", "limit": 100}
+    text = tools_data.catalog_search(args, {"lang": "vi"})["model"]
+    head, *body = text.splitlines()
+    assert head == "2 datasets match; showing the first 2."
+    assert [x.split(" | ")[0] for x in body if x.startswith("id=")] == ["id=M", "id=tray_s1_8631ace9b1b3"]
+    assert "story=DA-41" in text
+    assert body[-1].startswith("EVAL_SETS | count=1 | ids=evalset-rp_a04c")
+    # a question about eval sets lists them as the rows themselves
+    asked = tools_data.catalog_search({**args, "q": "evalset"}, {"lang": "vi"})["model"]
+    assert asked.startswith("1 datasets match") and "id=evalset-rp_a04c" in asked and "EVAL_SETS" not in asked
