@@ -281,3 +281,29 @@ def test_real_index_numbers_of_run_m(idx: ConsolePaths) -> None:
         out = ask(tool, "", rnd=rid)["model"]
         assert "C70_R1" not in out and "jig-n" not in out and "DA-50" not in out, tool
     assert "successes=6 | n=10" in ask("benchmark", "", rnd=rid)["model"]
+
+
+# ------------------------------------------------------------------ round_report
+def test_round_report_names_relaxed_successes_and_the_distance_bands(idx: ConsolePaths) -> None:
+    from test_chat_test_2811 import _set_m
+
+    _objects(idx)
+    _set_m(idx)
+    p = idx.index / "catalog.json"
+    c = json.loads(p.read_text(encoding="utf-8"))
+    for r in c["rows"]:
+        if r["id"].startswith("tray_s1_"):
+            r.update(kind="release", story="DA-41")
+        if r["id"].startswith("tray_s1place_"):
+            r.update(kind="subset-cut", story="DA-46")
+    p.write_text(json.dumps(c), encoding="utf-8")
+    ctx = {"task": "tray", "round": "jig-r1", "lang": "vi", "question": "Phân tích sâu vòng này", "deep": True}
+    t = registry.call("round_report", {}, ctx)["model"]
+    assert "NEAR_MISS" not in t
+    assert "RELAXED_SUCCESS | run=M | standard_cm=5,0 | within_cm=7,5 | successes=145 | n=180" in t
+    bands = [int(x) for x in _vals(t, "DISTANCE_BAND", "rollouts")]
+    assert bands == [146, 16, 9, 9] and sum(bands) == 180
+    # the part of DA-41's batch M used, next to the batch
+    t = registry.call("round_report", {}, {**ctx, "deep": False, "question": "Dữ liệu train của M lấy từ đâu?"})["model"]
+    assert "story=DA-41" in t and "used_in_train_set=498 (356 + 142) | train_set=M" in t
+    assert "DATA_USED | run=M | train_set=M | kind=bản cắt đoạn | story=DA-46 | episodes=539 | parts=377 + 162" in t

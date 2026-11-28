@@ -148,9 +148,9 @@ def test_the_web_draws_chart_blocks_by_the_same_rules() -> None:
 
 def test_a_near_miss_threshold_is_a_value_the_check_can_read() -> None:
     src = (Path(llm.__file__).parent / "tools_round.py").read_text(encoding="utf-8")
-    assert 'within_cm=say.num(t), rollouts=v) for t, v in more]' in src and 'f"within_{say.num(t)}_cm"' not in src
-    row = "NEAR_MISS | run=M | standard_cm=5,0 | n=180 | within_cm=7,5 | rollouts=145"
-    assert all(n["grounded"] for n in llm.ground("145/180 lượt nằm trong 7,5 cm, dung sai 5,0 cm", [row]))
+    assert 'within_cm=say.num(t), successes=v, n=n) for t, v in more]' in src and 'f"within_{say.num(t)}_cm"' not in src
+    row = "RELAXED_SUCCESS | run=M | standard_cm=5,0 | within_cm=7,5 | successes=145 | n=180"
+    assert all(n["grounded"] for n in llm.ground("nới ngưỡng tới 7,5 cm thì 145/180 lượt thành công (chuẩn 5,0 cm)", [row]))
 
 
 def test_training_rows_give_each_number_as_a_value() -> None:
