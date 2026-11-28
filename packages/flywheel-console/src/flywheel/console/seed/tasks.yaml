@@ -284,6 +284,9 @@ rounds:
         stats: tray/jig-m/M-stats_psi0.json      # episode and frame counts
         cut: da48/cuts/M.tar.json
         outcome: tray/outcomes/jig-m-100000-r3   # scores.jsonl, outcomes.jsonl, results.json
+        # the 180 eval videos (head camera left and right), one row per rollout; only run M has
+        # them on the console (design 2026-11-29 §7, V1). A withheld run may never get this key
+        videos: tray/eval/jig-m-100000-r3/videos.json
         bootstrap_seed: 20261125
         rules_block: jig-m-rules
         # the command that writes results.json (story DA-53 step 3.1; FW = fwdata/tray)

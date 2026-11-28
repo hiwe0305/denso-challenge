@@ -47,6 +47,10 @@ Shape::
                   "repeats": [{"repeat", "n", "successes", "levels": {"1": {n, successes}}}]
                   (absent unless outcomes.jsonl matches scores.jsonl one to one by episode_id)],
       "rollouts", "conditions", "live_evals", "agentqa", "cuts", "m_cut",
+      # a rollout (and its condition's trial) of a run with ``videos`` in tasks.yaml carries
+      # ``video: {left, right}`` (``/evalmedia/<run>/<i>/<side>`` URLs) when its (level, seed,
+      # repeat) has one row in the manifest with the same outcome; the outcome row gets
+      # ``videos: {source, rows, matched}``
       "next_cut", "n_ckpt_done",          # of the after-round run; None when it is hidden
       "active_sessions",
       "compare60": the 60-rollout table (``compare60``; set by ``story.build``), or None,
@@ -97,6 +101,8 @@ CI_VS_0 = {"above": "better", "below": "worse", "contains": "not_distinguished"}
 # jig-n-rules rule 3: N against M on level 2 alone ("Đây là nơi dữ liệu thêm nhắm tới")
 PAIRED_LEVEL = "2"
 _RELAXED_CM = (5.0, 7.5, 10.0, 15.0, 20.0)
+# a condition's trial: these keys of its rollouts (``video`` only when the rollout has one)
+_TRIAL_KEYS = ("repeat", "success", "dist_cm", "yaw_deg", "sim_s", "failure", "video")
 
 
 # ------------------------------------------------------------------ file helpers
@@ -298,6 +304,57 @@ def _paired(fw: Path, rnd: Round, evals: dict[str, dict[str, Any]]) -> dict[str,
     }
 
 
+# ------------------------------------------------------------------ eval videos
+EVALMEDIA = "/evalmedia"  # the server's mount (server/evalmedia.py); never a file path
+
+
+def video_rows(file: Path) -> list[dict[str, Any]]:
+    """The well-formed rows of a ``videos.json``: integer ``i``, ``level``, ``seed`` and
+    ``repeat``, a boolean ``success`` and non-empty ``left`` and ``right`` paths. ``[]`` when the
+    file is missing or unreadable. Shared with the server's ``/evalmedia/`` whitelist."""
+    try:
+        doc = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out: list[dict[str, Any]] = []
+    for row in doc if isinstance(doc, list) else []:
+        if not isinstance(row, dict):
+            continue
+        ints = [row.get(k) for k in ("i", "level", "seed", "repeat")]
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in ints):
+            continue
+        if not isinstance(row.get("success"), bool):
+            continue
+        if all(isinstance(row.get(k), str) and row[k] for k in ("left", "right")):
+            out.append(row)
+    return out
+
+
+def _videos(fw: Path, run: Run) -> dict[tuple[int, int, int], dict[str, Any]]:
+    """Rows of the run's ``videos.json`` keyed ``(level, seed, repeat)``; ``{}`` when the run
+    declares none or the file cannot be read (then no rollout gets a ``video``). A key or an
+    ``i`` given twice is dropped: it could name either video."""
+    if not run.videos:
+        return {}
+    rows = video_rows(fw / run.videos)
+    keys = Counter((r["level"], r["seed"], r["repeat"]) for r in rows)
+    ids = Counter(r["i"] for r in rows)
+    return {
+        (r["level"], r["seed"], r["repeat"]): r
+        for r in rows
+        if keys[(r["level"], r["seed"], r["repeat"])] == 1 and ids[r["i"]] == 1
+    }
+
+
+def _video(run: Run, row: dict[str, Any] | None, success: bool) -> dict[str, str] | None:
+    """``{left, right}`` media URLs of one rollout; None without a row or when the row's
+    outcome is not the scorer's (a video of another rollout must never be shown)."""
+    if row is None or row.get("success") is not success:
+        return None
+    base = f"{EVALMEDIA}/{run.id}/{int(row['i'])}"
+    return {"left": f"{base}/left", "right": f"{base}/right"}
+
+
 # ------------------------------------------------------------------ descriptive outcome rows
 def _outcome(
     fw: Path, run: Run, step_ids: tuple[str, ...]
@@ -311,6 +368,7 @@ def _outcome(
     if not srows:
         return None, [], []
     orows = _jl(folder / "outcomes.jsonl")
+    vids = _videos(fw, run)
     n = len(srows)
     rollouts: list[dict[str, Any]] = []
     by_lvl: dict[str, dict[str, Any]] = {}
@@ -389,6 +447,9 @@ def _outcome(
             if isinstance(latch, list)
             else [],
         }
+        video = _video(run, vids.get((lv_int, seed, rep)), ok) if vids else None
+        if video is not None:
+            rec["video"] = video
         rollouts.append(rec)
         if seed:
             groups[(lv_int, seed)].append(rec)
@@ -416,12 +477,9 @@ def _outcome(
                 "yaw_deg_mean": round(sum(yaws) / len(yaws), 2) if yaws else None,
                 "top_failure": fc.most_common(1)[0][0] if fc else None,
                 "trials": [
-                    {
-                        k: x[k]
-                        for k in ("repeat", "success", "dist_cm", "yaw_deg", "sim_s", "failure")
-                    }
+                    {k: x[k] for k in _TRIAL_KEYS if k in x}
                     for x in sorted(items, key=lambda z: z["repeat"])
-                ],  # fmt: skip
+                ],
             }
         )
     succ = sum(1 for r in rollouts if r["success"])
@@ -444,6 +502,12 @@ def _outcome(
         "relaxed": relaxed,
         "failures": dict(fails.most_common()),
     }
+    if run.videos:
+        row["videos"] = {
+            "source": f"fwdata/{run.videos}",
+            "rows": len(vids),
+            "matched": sum(1 for r in rollouts if "video" in r),
+        }
     reps = _repeats(srows, orows)
     if reps is not None:
         row["repeats"] = reps
