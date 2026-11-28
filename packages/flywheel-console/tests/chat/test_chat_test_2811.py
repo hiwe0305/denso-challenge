@@ -115,6 +115,8 @@ def test_k2_an_open_dataset_reads_its_own_card(idx: ConsolePaths, monkeypatch: p
         "PART | dataset=M | release=tray_s1_bfbdcbcf719e | episodes=356", "PART | dataset=M | release=tray_s1_8631ace9b1b3 | episodes=142",
         "PART | dataset=M | release=tray_s1place_a1797e480160 | episodes=377", "PART | dataset=M | release=tray_s1place_56e6d006d8d1 | episodes=162"]
     assert "QA_DECISIONS | dataset=M | kept=1037 | dropped=143" in t and "TRAINED_ON | dataset=M | run=M | round=jig-r1" in t
+    # the row's own line speaks of rule-layer counts only, so it never reads as "no QA decisions"
+    assert "QA decisions=" not in t and "rule-layer QA counts=" in t
     # a parent that is not a presented catalog row is never named
     assert "tray_s1_hidden000000" not in t
     evs = _turn("Giải thích bộ dữ liệu này cho tôi", "jig-r1", "#/data/M", monkeypatch)
