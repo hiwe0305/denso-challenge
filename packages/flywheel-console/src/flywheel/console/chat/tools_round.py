@@ -109,7 +109,12 @@ FOCUS = [
 RANK_RX = re.compile(r"tốt nhất|tốt hơn|mạnh nhất|xếp hạng|hạng nhất|\bbest\b|\bbetter\b|\branks?\b|\branking\b|\bwinner\b|top run", re.I)
 LOSS_RX = re.compile(r"\bloss\b|ema50|đường cong|curve", re.I)
 
-AFTER_RX = re.compile(r"sau vòng|bản mới|dạy lại|thi lại|after the round|retest|re-test|retrain", re.I)
+# "sau khi train lại" and "after retraining" ask for the same result (N3, Website 29/11/2026)
+AFTER_RX = re.compile(
+    r"sau vòng|bản mới|dạy lại|thi lại|train lại|huấn luyện lại|sau khi (?:train|huấn luyện)|"
+    r"after the round|retest|re-test|retrain|train(?:ed|ing)? again",
+    re.I,
+)
 # a figure offered for the user to confirm ("... chỉ đạt 4/60 phải không?")
 _FIGURE_RX = re.compile(r"\d+\s*/\s*\d+|\d+(?:[.,]\d+)?\s*%")
 _CONFIRM_RX = re.compile(r"phải không|đúng không|có phải|đúng chứ|\bchỉ\b|right\?|isn't it|is it true|correct\?|\bonly\b|confirm", re.I)

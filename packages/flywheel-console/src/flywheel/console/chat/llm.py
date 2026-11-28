@@ -26,7 +26,7 @@ from typing import Any
 from flywheel.console.paths import active
 from flywheel.console.server import runner
 
-from . import charts, providers, registry, tools_round, wording
+from . import charts, held_guard, providers, registry, tools_round, wording
 from .common import HOSTED, UNREADABLE, ManifestUnreadable, fail, hidden_runs, withheld_runs
 from .numbers import numbers_any, unsupported_any
 from .tools_ops import all_jobs
@@ -752,6 +752,10 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     retried = False
     pending_calls: list[dict[str, Any]] = [{"name": n, "arguments": {}} for n in prefetch]
     tool_ctx = {**context, "lang": "vi" if lang == "Vietnamese" else "en", "question": rq, "deep": mode == "investigate"}
+    # no line of the answer gives a result to a held run, on screen or stored (W5 on the answer)
+    held_names = held_guard.names() if seed_ok else []
+    w5 = tools_round.WITHHELD[0 if tool_ctx["lang"] == "vi" else 1]
+    guard = held_guard.Stream(held_names, w5)
     sources: list[str] = []  # the tools' doc refs, shown as chips under the answer
 
     def _call_gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None) -> Iterator[tuple[str, Any]]:
@@ -764,6 +768,15 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             return generate(m_list, sch, stream_until, max_predict)
         except TypeError:  # test doubles with 3-arg signature (msgs, schemas, deadline)
             return generate(m_list, sch, stream_until)
+
+    def _shown(events: list[tuple[str, str]]) -> Iterator[tuple[str, dict[str, Any]]]:
+        """The guard's events as stream events: a token, or the answer taken back and sent again."""
+        for kind, text in events:
+            if kind == "retract":
+                tr["held_retract"] = int(tr.get("held_retract") or 0) + 1
+                yield "retract", {"reason": "held"}
+            elif text:
+                yield "token", {"text": text}
 
     def _gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None, md: bool) -> Iterator[tuple[str, dict[str, Any]]]:
         """Stream one generation; leaves (content, calls, tin, tout) in ``out``."""
@@ -779,13 +792,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 t = words.feed(val if md else val.replace("**", ""))
                 if t:
                     live.append(t)
-                    yield "token", {"text": t}
+                    yield from _shown(guard.feed(t))
             elif kind == "cost":
                 tr["cost"] = round(float(tr.get("cost") or 0) + float(val or 0), 6)
             elif kind == "end":
                 if t := words.flush():
                     live.append(t)
-                    yield "token", {"text": t}
+                    yield from _shown(guard.feed(t))
+                yield from _shown(guard.flush())
                 out[:] = list(val)
         live.clear()
 
@@ -810,6 +824,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                     # with the lookup made by the code (A9)
                     retried = True
                     yield "retract", {"reason": "internal"}
+                    guard.reset()
                     nodes.append({"type": "generation", "round": rnd, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
                                   "tokens_out": tout, "content": content[:500], "tool_calls": [], "dropped": "internal"})  # fmt: skip
                     tr["tokens_in"] += tin
@@ -899,7 +914,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                     fixed = str(res["answer"])  # the tool's own answer, shown as it stands
             if fixed:
                 answer_parts.append(fixed)
-                yield "token", {"text": fixed}
+                yield from _shown(guard.feed(fixed) + guard.flush())
                 break
             msgs[-1]["content"] += (
                 f"\n[Answer the newest question now in {lang}, in the answer shape. Use only numbers shown above. "
@@ -922,6 +937,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     except TimeoutError:
         # the cap cut the turn: say so, keep what was written, and record it as an error (A6)
         partial = ("".join(answer_parts) + "".join(live) + "".join(w.flush() for w in held)).strip()
+        partial = held_guard.fix(partial, held_names, w5)
         tr["error"] = "timeout"
         tr["answer"] = partial
         yield finish("error", {"code": "timeout", "message": f"The turn cap of {int(turn_cap)} s was reached.", "partial": partial,
@@ -931,7 +947,9 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         tr["error"] = f"model: {e}"
         yield finish("error", {"code": "model", "message": f"Model call failed: {e}. Slash commands still work.", "fallback": "slash"})
         return
-    answer = "".join(answer_parts).strip()
+    answer = held_guard.fix("".join(answer_parts).strip(), held_names, w5)
+    if answer != "".join(answer_parts).strip():
+        tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
     tr["answer"] = answer
     numbers = ground(answer, evidence)
     unverified = [n["text"] for n in numbers if not n["grounded"]]
