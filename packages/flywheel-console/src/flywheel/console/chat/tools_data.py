@@ -202,7 +202,8 @@ def dataset_stats(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     ]
     lines += ["{}={}".format(i["label"], i["value"]) for i in items]
     lines.append(
-        "licence={} status={}; QA decisions={}; split note: {}".format(
+        # rule-layer flag/reject counts; the kept/dropped of a cut is the card's QA_DECISIONS row
+        "licence={} status={}; rule-layer QA counts={}; split note: {}".format(
             r.get("licence"), r.get("status"), r.get("qa_counts") or "none recorded", r.get("qa")
         )
     )
