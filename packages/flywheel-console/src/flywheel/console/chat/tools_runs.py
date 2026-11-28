@@ -516,6 +516,9 @@ _LEDGER_KEYS = ("est_cu", "mea_cu", "est_usd", "mea_usd")
 OTHER = "other"  # index/hidden.py OTHER_STORY (PR #258): the merged row of hidden stories
 OTHER_VI = "Thí nghiệm khác (không trình bày)"
 OTHER_EN = "Other experiments (not presented)"
+# what the row is, said the same way every time: no name, story or figure inside it (F4)
+OTHER_MEANING_VI = "chi phí của các thí nghiệm không trình bày ở bản demo, gộp thành một dòng"
+OTHER_MEANING_EN = "the cost of the experiments not presented in this demo, merged into one row"
 
 
 def _ledger_merger() -> Any:
@@ -610,6 +613,9 @@ def ledger_query(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
             other = (
                 f"'{OTHER_EN if en else OTHER_VI}' is one row for experiments that are not "
                 "presented: give it by that name only, never a story id or a run. "
+                "OTHER | label={} | meaning={} | names=none given | breakdown=none given. ".format(
+                    OTHER_EN if en else OTHER_VI, OTHER_MEANING_EN if en else OTHER_MEANING_VI
+                )
             )
         head = (
             "\nledger by story: CU first (USD beside it), estimated and measured are separate rows "
@@ -625,6 +631,12 @@ def ledger_query(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
             + rows_text(rows, ["story", "measure_kind", "cu", "usd"], 40),
         )
     led = _ledger_rows()
+    if not led and not since and not mk:
+        # no raw ledger rows on this machine: the per-story view of the index is the ledger (F4)
+        by_story = ledger_query({**args, "group_by": "story"}, ctx)
+        note = f"no raw ledger rows to group by {g}; by story instead.\n"
+        by_story["model"] = note + by_story["model"]
+        return by_story
     if since:
         led = [d for d in led if d.get("_run", "") >= since or str(d.get("id", "")) >= since]
     if mk:

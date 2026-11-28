@@ -120,3 +120,112 @@ def test_k2_an_open_dataset_reads_its_own_card(idx: ConsolePaths, monkeypatch: p
     evs = _turn("Giải thích bộ dữ liệu này cho tôi", "jig-r1", "#/data/M", monkeypatch)
     assert [d["name"] for e, d in evs if e == "tool_result"] == ["dataset_stats"]
     assert evs[-1][0] == "done" and evs[-1][1]["unverified"] == []
+
+
+# ------------------------------------------------------------------ group 3: data the index has
+def _story(idx: ConsolePaths, **keys: Any) -> dict[str, Any]:
+    p = idx.index / "story.json"
+    s = json.loads(p.read_text(encoding="utf-8"))
+    for k, v in keys.items():
+        if k.startswith("jig_"):
+            s["jig"][k[4:]] = v
+        else:
+            s[k] = v
+    p.write_text(json.dumps(s), encoding="utf-8")
+    return s
+
+
+REPEATS = [{"repeat": 0, "n": 60, "successes": 47, "levels": {"1": {"n": 30, "successes": 26}, "2": {"n": 30, "successes": 21}}},
+           {"repeat": 1, "n": 60, "successes": 47, "levels": {"1": {"n": 30, "successes": 28}, "2": {"n": 30, "successes": 19}}},
+           {"repeat": 2, "n": 60, "successes": 42, "levels": {"1": {"n": 30, "successes": 23}, "2": {"n": 30, "successes": 19}}}]  # fmt: skip
+
+
+def test_a7_a_question_about_the_repeats_gets_each_repeat_and_the_spread(idx: ConsolePaths) -> None:
+    _two_rounds(idx)
+    _story(idx, jig_outcomes=[{"run": "M", "relaxed": {"5.0": 136}, "repeats": REPEATS, "repeat_dist": {"1": [18, 11, 1, 0], "2": [10, 9, 11, 0]}}])
+    q = "Kết quả của M có ổn định giữa 3 lượt lặp không?"
+    assert tools_round.focus_of(q) == "repeats" and registry.forced_tools(q, "#/eval") == ["round_report"]
+    t = registry.call("round_report", {}, {"task": "tray", "round": "jig-r1", "lang": "vi", "question": q})["model"]
+    assert "REPEAT | run=M | repeat=2 | successes=42 | n=60 | rate=70,0 %" in t
+    assert "REPEAT_LEVEL | run=M | repeat=0 | level=1 | successes=26 | n=30" in t and "REPEAT_LEVEL | run=M | repeat=2 | level=1 | successes=23 | n=30" in t
+    assert "REPEAT_RANGE | run=M | repeats=3 | lowest=42 | highest=47 | difference=5" in t
+    # repeat_dist index 0 is 3 of 3 (index/jig.py: bucket[3 - k_ok])
+    assert "CONDITION_SPREAD | run=M | level=1 | conditions=30 | repeats=3 | succeeded_in_all=18 | succeeded_in_two=11 | succeeded_in_one=1 | succeeded_in_none=0" in t
+    assert "RESULT | run=M | scope=cả task | successes=136" in t
+    answer = "Ba lượt lặp: 47/60, 47/60 và 42/60 (chênh 5); mức 1: 18/30 điều kiện thành công cả 3 lượt."
+    assert all(n["grounded"] for n in llm.ground(answer, t.splitlines()))
+
+
+def test_f4_the_other_row_has_one_fixed_meaning_and_no_names(idx: ConsolePaths) -> None:
+    _two_rounds(idx)
+    _story(idx, ledger=[{"story": "DA-48", "label": "Train", "est_cu": None, "mea_cu": 56.15, "est_usd": None, "mea_usd": 5.61},
+                        {"story": "other", "label": "Thí nghiệm khác (không trình bày)", "est_cu": 52.0, "mea_cu": 63.16, "est_usd": 5.19, "mea_usd": 6.31}])  # fmt: skip
+    q = "Dòng 'Thí nghiệm khác (không trình bày)' trong chi phí là gì?"
+    assert registry.forced_tools(q, "#/cost") == ["ledger_query"]
+    t = registry.call("ledger_query", {}, {"lang": "vi"})["model"]
+    assert "OTHER | label=Thí nghiệm khác (không trình bày) | meaning=chi phí của các thí nghiệm không trình bày ở bản demo, gộp thành một dòng | names=none given | breakdown=none given" in t
+    assert "DA-50" not in t and "run N" not in t
+    # a grouping the raw ledger cannot give falls back to the ledger by story, which holds the row
+    k = registry.call("ledger_query", {"group_by": "kind"}, {"lang": "vi"})["model"]
+    assert k.startswith("no raw ledger rows to group by kind; by story instead.") and "OTHER | label=" in k
+
+
+def test_g3_a_planned_run_reads_the_next_step_that_names_it(idx: ConsolePaths) -> None:
+    _two_rounds(idx)
+    assert set(tools_round.planned_runs()) == {"K"}
+    q = "Run K là gì, đã chạy chưa?"
+    assert tools_round.names_planned(q) == ["K"] and registry.forced_tools(q, "#/home") == ["project_status"]
+    t = registry.call("project_status", {}, {"task": "tray", "lang": "vi", "question": q})["model"]
+    lines = t.splitlines()
+    assert lines[1].startswith("NEXT | round=jig-r1 | text=Train run đối chứng K: 498 episode")
+    assert "PLANNED_RUN | run=K | trained=no | in_a_round=no | step=Train run đối chứng K: 498 episode đầy đủ" in t
+    # "k" in lower case, or K inside another word, is not the run
+    assert registry.forced_tools("k thấy kết quả", "#/home") != ["project_status"] and tools_round.names_planned("K1 là gì") == []
+
+
+def test_c4_a_deep_analysis_reads_the_documented_next_step(idx: ConsolePaths) -> None:
+    _two_rounds(idx)
+    q = "Phân tích chuyên sâu các lỗi của run M và hướng tiếp theo"
+    deep = registry.call("round_report", {}, {"task": "tray", "round": "jig-r1", "lang": "vi", "question": q, "deep": True})["model"]
+    assert "OPTION | text=Train run đối chứng K: 498 episode đầy đủ trên cùng cảnh, không có bản cắt." in deep
+    assert "WEAK | run=M | level=2" in deep and "LIMITS | control_run=" in deep
+    # a deep analysis of round 1 never offers a ticket closed or handled elsewhere (DA-38, DA-37 by DA-42)
+    q1 = "Phân tích chuyên sâu các lỗi của vòng này và hướng tiếp theo"  # names no run: the round in the top bar
+    r1 = registry.call("round_report", {}, {"task": "tray", "round": "r1", "lang": "vi", "question": q1, "deep": True})["model"]
+    assert not [ln for ln in r1.splitlines() if ln.startswith("OPTION | text=") and "DA-3" in ln]
+
+
+def test_d3_the_training_row_names_the_gpu_of_its_session(idx: ConsolePaths) -> None:
+    _two_rounds(idx)
+    _story(idx, jig_runs=[{"branch": "M", "job": "da48-ft-m-s0", "ckpt_step": 100000, "max_steps": 100000, "step": 99999}],
+           colab_sessions=[{"session": "da48-m", "gpu": "L4", "state": "stopped", "cap": 30.0, "beat": "2026-11-26T04:21:35Z"},
+                           {"session": "da34-c-70", "gpu": "A100", "state": "stopped", "beat": "2026-11-11T14:45:00Z"}])  # fmt: skip
+    q = "Run M train bao nhiêu bước, trên GPU gì và tốn bao nhiêu?"
+    assert registry.forced_tools(q, "#/runs") == ["train_progress"]
+    t = registry.call("train_progress", {}, {"task": "tray", "round": "jig-r1", "lang": "vi", "question": q})["model"]
+    assert "RUN | round=jig-r1 | run=M | role=bản gốc | steps=100000/100000 | state=xong | machine=Colab | gpu=L4" in t
+
+
+SESSIONS = [{"session": "da48-m", "gpu": "L4", "state": "stopped", "cap": 30.0, "beat": "2026-11-26T04:21:35Z"},
+            {"session": "da34-b-all", "gpu": "A100", "state": "stale", "cap": 82.0, "beat": "2026-11-12T02:00:20Z"},
+            {"session": "da34-c70r1", "gpu": "A100", "state": "stopped", "cap": 100.0, "beat": "2026-11-12T17:18:08Z"},
+            {"session": "da50-ft-n-s0", "gpu": "L4", "state": "stopped", "beat": "2026-11-28T01:00:00Z"}]  # fmt: skip
+
+
+def test_i2_running_jobs_read_the_colab_sessions_with_their_last_heartbeat(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    _two_rounds(idx)
+    _story(idx, colab_sessions=SESSIONS, jig_active_sessions=[])
+    q = "Hiện có job hay phiên Colab nào đang chạy không?"
+    assert registry.forced_tools(q, "#/jobs") == ["colab_sessions"] and registry.page_tool("#/jobs") == "colab_sessions"
+    t = registry.call("colab_sessions", {}, {"lang": "vi"})["model"]
+    head = t.splitlines()[0]
+    assert head.startswith("SESSIONS | listed=2 | any_running=no | stale=1 | stopped=1 | latest_beat=2026-11-26T04:21:35Z | active_sessions_in_index=0 | index_built=")
+    assert "SESSION | name=da48-m | gpu=L4 | state=stopped | last_beat=2026-11-26T04:21:35Z | cap_cu=30.0" in t
+    assert "STATE_NOTE | stale=không còn nhịp từ mốc last_beat, không tính là đang chạy" in t
+    # a held run's session and a hidden run's session are never named
+    assert "c70r1" not in t and "da50" not in t
+    # the tool reads the index only: a hosted model may use it
+    assert registry.usable("colab_sessions")
+    evs = _turn(q, "jig-r1", "#/jobs", monkeypatch)
+    assert [d["name"] for e, d in evs if e == "tool_result"] == ["colab_sessions"]
+    assert next(d for e, d in evs if e == "tool_result")["label"] == "Phiên Colab"
