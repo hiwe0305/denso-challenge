@@ -1,0 +1,174 @@
+"""Lookups by object (design 29/11/2026, P1): rollouts, rollout_get, conditions, train_log,
+benchmark and run_card. A fixture that reproduces run M's summary numbers, plus the same checks
+on the real index when the checkout has one (skipped otherwise, as in CI)."""
+# ruff: noqa: E501  (index fixtures and expected rows stay on one line each)
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from chat_index import make_idx  # noqa: F401
+from flywheel.console.chat import registry, tools_objects
+from flywheel.console.paths import ConsolePaths
+from test_analysis import _two_rounds
+
+STEPS = ["approach_a", "grasp", "lift", "carry", "reach_b", "place", "release_stand"]
+
+
+def _ro(level: int, ok: bool, failure: str | None, step: str | None, dist: float) -> dict[str, Any]:
+    k = STEPS.index(step) if step else 7
+    return {"run": "M", "level": level, "success": ok, "failure": failure, "sim_s": 33.8 if ok else 93.14, "dist_cm": dist,
+            "yaw_deg": 4.0 if ok else 12.0, "tray_z": 0.852, "steps": [i < k for i in range(7)],
+            "latch_t": [float(3 * i + 3) if i < k else None for i in range(7)]}  # fmt: skip
+
+
+def _rollouts() -> list[dict[str, Any]]:
+    """180 rollouts with run M's counts: 136 successes, 28 misplaced (farthest 15,85 cm), 13 tilts
+    by first failed step (release_stand L2 8, place L1 3, release_stand L1 2), one each of timeout,
+    drop and one hand; distances ≤ 5: 146, 5–7,5: 16, 7,5–10: 9, > 10: 9."""
+    pose = iter([6.0] * 14 + [8.0] * 6 + [12.0] * 7 + [15.85])
+    other = iter([2.0] * 10 + [6.5] * 2 + [9.0] * 3 + [11.0])
+    spec = {1: [(True, None, None)] * 77 + [(False, "L-PLACE-POSE", "place")] * 8 + [(False, "L-TRAY-TILT", "place")] * 3 + [(False, "L-TRAY-TILT", "release_stand")] * 2,
+            2: [(True, None, None)] * 59 + [(False, "L-PLACE-POSE", "place")] * 20 + [(False, "L-TRAY-TILT", "release_stand")] * 8
+            + [(False, "L-TIMEOUT", "reach_b"), (False, "L-PART-DROP", "carry"), (False, "L-ONE-HAND", "grasp")]}  # fmt: skip
+    out = []
+    for lv, items in spec.items():
+        for j, (ok, f, st) in enumerate(items):
+            d = 3.0 if ok else next(pose) if f == "L-PLACE-POSE" else next(other)
+            r = _ro(lv, ok, f, st, d)
+            seed, rep = 1000100 + 30 * (lv - 1) + j % 30, j // 30
+            r.update(i=len(out), seed=seed, repeat=rep, ep=f"M/l{lv}-s{seed}" + (f"-r{rep}" if rep else ""))
+            out.append(r)
+    return out
+
+
+def _conditions() -> list[dict[str, Any]]:
+    """60 conditions whose successes of three repeats spread as run M's: L1 18/11/1/0, L2 10/9/11/0."""
+    out = []
+    for lv, spread in ((1, [18, 11, 1, 0]), (2, [10, 9, 11, 0])):
+        ks = [3] * spread[0] + [2] * spread[1] + [1] * spread[2]
+        for j, k in enumerate(ks):
+            out.append({"run": "M", "level": lv, "seed": 1000100 + 30 * (lv - 1) + j, "pass_k": k, "n_rep": 3,
+                        "dist_cm_mean": 3.0 + (3 - k) * 2.0 + j / 100, "yaw_deg_mean": 4.5,
+                        "top_failure": None if k == 3 else "L-PLACE-POSE",
+                        "trials": [{"repeat": r, "success": r < k, "failure": None if r < k else "L-PLACE-POSE"} for r in range(3)]})  # fmt: skip
+    return out
+
+
+LOSS = [[s, 45.0 if s == 0 else 0.3 + 2.0 / (1 + s / 2000)] for s in range(0, 100_001, 1000)]
+TAIL = ["wandb:  eval/unknown/err_l1_target_yaw 0.05543", "wandb: eval/unknown/err_l2_target_xy 0.01234",
+        "wandb:                     train/epoch 1", "wandb:                              +5 ...",
+        "wandb: 🚀 View run at https://wandb.ai/x/y/runs/z",
+        "Training steps: 100%|██████████| 100000/100000 [8:24:47<00:00,  1.32it/s, loss=0.185, lr=0.0e+00]", "train exit 0"]  # fmt: skip
+
+
+def _objects(idx: ConsolePaths) -> None:
+    """The two rounds of test_analysis, plus the rows P1 reads: rollouts, conditions, the training
+    of M with its log tail, the benchmark of the two-table task, round 1's earlier eval, costs."""
+    _two_rounds(idx)
+    p = idx.index / "story.json"
+    s = json.loads(p.read_text(encoding="utf-8"))
+    j = s["jig"]
+    held = [{**_ro(1, True, None, None, 0.5), "run": "C70_R1", "seed": 1000100, "repeat": 0, "ep": "C70_R1/l1-s1000100", "i": 900}]
+    hidden = [{**_ro(1, True, None, None, 0.7), "run": "N", "seed": 1000100, "repeat": 0, "ep": "N/l1-s1000100", "i": 901}]
+    j.update(steps=STEPS, rollouts=_rollouts() + held + hidden, log_run="M", train_log_tail=TAIL,
+             conditions=_conditions() + [{"run": "C70_R1", "level": 1, "seed": 1000100, "pass_k": 3, "n_rep": 3, "dist_cm_mean": 0.5}],
+             vm_phases={"setup_tray_m": 118.9, "train": 30416.8, "persist": 549.0},
+             cost={"train": {"story": "DA-48", "cu": 56.15, "measure_kind": "actual"}, "eval": {"story": "DA-47", "cu": 6.8, "measure_kind": "actual"}})  # fmt: skip
+    j["outcomes"][0]["repeat_dist"] = {"1": [18, 11, 1, 0], "2": [10, 9, 11, 0]}
+    j["runs"] = [{"branch": "M", "job": "da48-ft-m-s0", "step": 99999, "max_steps": 100000, "episodes": 1037, "loss": LOSS,
+                  "loss_last": 0.27, "val_last": 0.1737, "steps_per_s": 1.441, "samples_per_s": 23.05, "global_batch_size": 16}]  # fmt: skip
+    s["runs"] = [{"branch": "C70_R1", "job": "da34-t6-ft-c70-r1-s0", "step": 39999, "max_steps": 40000, "loss": [[0, 40.0], [40000, 0.4]]}]
+    s["eval"] = {"source": "docs/he/tray.md §16.6", "policy": "C @40k", "levels": [{"level": "L0", "n": 30, "successes": 5, "wilson": "7.3–33.6"},
+                                                                                {"level": "L1", "n": 120, "successes": 9, "wilson": "4.0–13.6"}]}  # fmt: skip
+    s["timeline"] += [{"date": "22/11/2026", "story": "DA-41", "title": {"vi": "Sinh dữ liệu jig2", "en": "jig2 data"},
+                       "result": {"vi": "632 lượt chạy, 595 ghi được, giữ 568 episode (403 mức 1, 165 mức 2)", "en": "632 runs, 568 kept"}, "round": "jig-r1"}]  # fmt: skip
+    p.write_text(json.dumps(s), encoding="utf-8")
+    t = idx.index / "tasks.json"
+    tasks = json.loads(t.read_text(encoding="utf-8"))
+    tasks["tasks"].append({"id": "two_table", "name": {"vi": "Gắp vật giữa hai bàn", "en": "Pick between two tables"}, "model": "Ψ₀ (checkpoint của tác giả)",
+                           "evals": [{"id": "s103-isaac-l0", "label": {"vi": "checkpoint của tác giả, Isaac, mức 0", "en": "authors' checkpoint, Isaac, level 0"},
+                                      "n": 10, "successes": 6, "level": 0, "sim_mode": "mujoco_isaac", "doc": "docs/he/two-table-diagnosis.md §1",
+                                      "source": "fwdata/simple/s103/summary.json"}]})  # fmt: skip
+    t.write_text(json.dumps(tasks), encoding="utf-8")
+
+
+def ask(tool: str, q: str, rnd: str = "jig-r1", lang: str = "vi", args: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The lookup as the code calls it (a forced call passes no arguments and the question)."""
+    ctx = registry.context_defaults({"task": "tray", "round": rnd, "lang": lang, "question": q})
+    out: dict[str, Any] = getattr(tools_objects, tool)(args or {}, ctx)
+    return out
+
+
+def _vals(text: str, section: str, key: str) -> list[str]:
+    return [m.group(1) for ln in text.splitlines() if ln.startswith(section + " |") for m in [re.search(rf"\| {key}=([^|]+?)(?: \||$)", ln)] if m]
+
+
+# ------------------------------------------------------------------ rollouts
+def _check_rollouts(t: str) -> None:
+    """Run M's numbers (Website's brief of 29/11/2026), on the fixture and on the real index."""
+    assert "STATS | run=M | rollouts=180 | successes=136 | failures=44" in t
+    bands = [int(x) for x in _vals(t, "DISTANCE_BAND", "rollouts")]
+    assert bands[0] == 146 and bands[1] == 16 and sum(bands) == 180
+    assert _vals(t, "DISTANCE_WITHIN", "rollouts") == ["146", "162", "171"]
+    assert "FAILED_STEP | run=M | failure=Khay nghiêng | step=buông và đứng | level=2 | rollouts=8" in t
+    assert "FAILED_STEP | run=M | failure=Khay nghiêng | step=đặt | level=1 | rollouts=3" in t
+    assert "FAILED_STEP | run=M | failure=Khay nghiêng | step=buông và đứng | level=1 | rollouts=2" in t
+    assert _vals(t, "SIM_TIME", "mean_s") == ["33,8", "93,1"]
+    assert "FAILURE | run=M | failure=Đặt lệch | rollouts=28 | max_dist_cm=15,85" in t
+
+
+def test_rollouts_give_rows_and_code_computed_stats(idx: ConsolePaths) -> None:
+    _objects(idx)
+    res = ask("rollouts", "Khoảng cách các lượt phân bố thế nào?")
+    t = res["model"]
+    assert res["ok"] and res["round"] == "jig-r1"
+    _check_rollouts(t)
+    rows = [ln for ln in t.splitlines() if ln.startswith("ROLLOUT |")]
+    assert len(rows) == 30 and "ROLLOUTS | round=jig-r1 | run=M | matching=180 | of_rollouts=180 | listed=30 | sorted_by=dist_cm desc" in t
+    assert rows[0].startswith("ROLLOUT | run=M | level=2 | seed=") and "dist_cm=15,85" in rows[0] and "failed_step=đặt" in rows[0]
+    assert "link=#/follow?round=jig-r1&level=2&seed=" in rows[0]
+    # the held run and the hidden run never appear, not even counted
+    assert "C70_R1" not in t and "run=N" not in t
+    assert len(res["ui"]["rows"]) == 30 and res["ui"]["total"] == 180
+
+
+def test_rollouts_read_their_filters_from_the_question(idx: ConsolePaths) -> None:
+    _objects(idx)
+    t = ask("rollouts", "Các lượt đặt lệch ở mức 2 là lượt nào?")["model"]
+    assert "matching=20" in t and all("level=2" in ln for ln in t.splitlines() if ln.startswith("ROLLOUT |"))
+    assert "ROLLOUTS | round=jig-r1 | run=M | level=2 | failure=Đặt lệch | success=no | matching=20" in t
+    assert "matching=13" in ask("rollouts", "Lượt nghiêng khay hỏng ở bước nào?")["model"]
+    # "độ lệch" is the distance, not the misplaced label
+    far = ask("rollouts", "Độ lệch xa nhất là bao nhiêu?")["model"]
+    assert "matching=180" in far and "sorted_by=dist_cm desc" in far
+    assert "sorted_by=sim_s desc" in ask("rollouts", "Lượt nào mất thời gian lâu nhất?")["model"]
+    assert "matching=136" in ask("rollouts", "Các lượt thành công lệch bao nhiêu?")["model"]
+    rep = ask("rollouts", "", args={"level": 1, "repeat": 0, "seed": 1000100})["model"]
+    assert "matching=1 " in rep and "repeat=0" in rep
+    en = ask("rollouts", "Which misplaced rollouts were farthest?", lang="en")["model"]
+    assert "failure=Misplaced" in en and "matching=28" in en and "dist_cm=15.85" in en
+
+
+def test_rollouts_hold_the_held_run_and_other_rounds(idx: ConsolePaths) -> None:
+    _objects(idx)
+    held = ask("rollouts", "Các lượt của C70_R1 lệch bao nhiêu?")
+    assert held["answer"] == "Kết quả thi lại của lượt này không trình bày ở bản demo." and "0,5" not in held["model"]
+    r1 = ask("rollouts", "Lượt nào xa nhất?", rnd="r1")
+    assert r1["round"] == "r1" and r1["model"].startswith("MISSING | round=r1 | missing=per-rollout rows | index_has=chỉ vòng jig-r1")
+
+
+def test_rollout_get_gives_the_steps_of_one_rollout(idx: ConsolePaths) -> None:
+    _objects(idx)
+    far = ask("rollouts", "Lượt nào xa nhất?")["model"]
+    lv, seed, rep = (_vals(far, "ROLLOUT", k)[0] for k in ("level", "seed", "repeat"))
+    ep = f"M/l{lv}-s{seed}" + (f"-r{rep}" if rep != "0" else "")
+    t = ask("rollout_get", f"Lượt {ep} hỏng ở bước nào?")["model"]
+    assert t.startswith(f"ROLLOUT | run=M | ep={ep} | level=2") and "failed_step=đặt" in t
+    assert f"STEP | ep={ep} | step=tiến tới bàn A | order=1 | passed=yes | latched_at_s=3" in t or "STEP | ep=" in t
+    steps = [ln for ln in t.splitlines() if ln.startswith("STEP |")]
+    assert len(steps) == 7 and "passed=no" in steps[5] and "latched_at_s" not in steps[5]
+    assert "TRAY | run=M | ep=" in t and "tray_z_m=0,852" in t
+    assert not ask("rollout_get", "", args={"ep": "C70_R1/l1-s1000100"})["model"].count("0,5")

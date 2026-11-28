@@ -1,0 +1,409 @@
+# ruff: noqa: E501  (one row per line)
+"""Lookups by object (design 29/11/2026 §3, P1): rollouts, one rollout, conditions, a training
+log, the benchmarks and one run end to end.
+
+The deep test of 29/11/2026 found the index holds every rollout (``story.jig.rollouts``, 180 rows)
+and every condition (``story.jig.conditions``, 60 rows), yet no chat tool gave them out, so the
+model either said there was no per-rollout data or added up numbers itself. Each tool here returns:
+
+- data rows with the object named on every row (``ROLLOUT | run=M | level=2 | seed=… | …``), so a
+  number of the answer can be checked against the row of its own object;
+- statistics computed by the code on the whole filtered set (counts, means, medians, p50/p90,
+  distance bands that add up to n), so the model never has to add up.
+
+Index only, safe for a hosted model. Holds, as for every chat tool: a run under ``withhold_eval``
+(C70_R1) never gets a test result (its training numbers may appear); a hidden run or story
+(``withhold_runs``) never appears. Words are in the user's language, numbers in the user's decimal
+style, failure labels and steps in words; doc references go in ``Result["sources"]``.
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+from typing import Any
+
+from .common import (
+    MODEL_CHARS,
+    Result,
+    cap,
+    cols,
+    fail,
+    result,
+    story,
+    table,
+    to_int,
+)
+from .tools_project import (
+    _Holds,
+    _num,
+    _sources,
+    row,
+)
+from .tools_round import (
+    FAIL,
+    NOT_PRESENTED,
+    STEP,
+    WITHHELD,
+    Say,
+    round_named,
+    runs_named,
+)
+
+MAX_ROWS = 30
+ROOM = 3 * MODEL_CHARS  # the statistics and up to 30 rows of one object type
+LOSS_POINTS = 20
+# the distance bands of a placement (cm): ≤ 5 is the success standard of the jig round
+BANDS: tuple[tuple[float | None, float | None], ...] = ((None, 5.0), (5.0, 7.5), (7.5, 10.0), (10.0, None))
+WITHIN_CM = (5.0, 7.5, 10.0)
+FLAT_BAND = 0.25  # a tenth of the steps whose mean loss is within 25 % of the last tenth's reads as flat
+
+# a failure label written in words in a question (vi, en), to its scorer code
+_FAIL_WORDS = (
+    ("L-PLACE-POSE", r"đặt lệch|lệch (chỗ|đích|vị trí)|misplac\w*|place pose|wrong place"),
+    ("L-TRAY-TILT", r"nghiêng|\btilt\w*"),
+    ("L-TIMEOUT", r"hết giờ|quá giờ|time ?out|timed out"),
+    ("L-PART-DROP", r"rơi khay|làm rơi|\bdrop\w*"),
+    ("L-ONE-HAND", r"một tay|one hand"),
+)
+_FAILED_RX = re.compile(r"lượt hỏng|lượt thất bại|bị hỏng|\bhỏng\b|thất bại|\bfail(ed|ures?|ing)?\b", re.I)
+_VERSUS_RX = re.compile(r"so với|so sánh|khác (gì|nhau)|\bvs\.?\b|versus|compared?|against", re.I)
+_SUCCESS_RX = re.compile(r"thành công|\bsuccess(es|ful)?\b|\bpassed\b", re.I)
+_LEVEL_RX = re.compile(r"(?:mức|level|\bL)\s*([0-9])\b", re.I)
+_SEED_RX = re.compile(r"(?<!\d)(1\d{6})(?!\d)")
+_REPEAT_RX = re.compile(r"(?:lượt lặp|lần lặp|repeat)\s*(?:số\s*)?([0-9])\b", re.I)
+_EP_RX = re.compile(r"\b([A-Za-z][\w]*/l\d-s\d+(?:-r\d)?)\b")
+_SORTS = (
+    ("sim_s", r"bao lâu|thời gian|mất bao|lâu nhất|nhanh nhất|\bsim_s\b|how long|duration|\btime\b|longest|slowest|fastest"),
+    ("yaw_deg", r"\bgóc\b|\byaw\b|xoay|angle"),
+    ("dist_cm", r"xa nhất|lệch (xa|nhiều)|độ lệch|khoảng cách|gần nhất|farthest|furthest|largest distance|distance|nearest|closest"),
+)
+_ASC_RX = re.compile(r"gần nhất|nhanh nhất|nhỏ nhất|ít nhất|nearest|closest|fastest|smallest|least", re.I)
+
+
+# ------------------------------------------------------------------ helpers
+def _word(say: Say, table_: dict[str, tuple[str, str]], code: Any) -> str | None:
+    if code in (None, ""):
+        return None
+    w = table_.get(str(code))
+    return w[0 if say.vi else 1] if w else str(code)
+
+
+def _fail_code(v: Any) -> str | None:
+    """A failure label given as a code or in words (vi, en)."""
+    s = str(v or "").strip()
+    if not s:
+        return None
+    if s.upper() in FAIL:
+        return s.upper()
+    for code, (vi, en) in FAIL.items():
+        if s.lower() in (vi.lower(), en.lower()):
+            return code
+    return next((code for code, rx in _FAIL_WORDS if re.search(rx, s, re.I)), None)
+
+
+def _quantile(xs: list[float], q: float) -> float | None:
+    """Linear interpolation between the closest ranks (numpy's default)."""
+    if not xs:
+        return None
+    s = sorted(xs)
+    pos = (len(s) - 1) * q
+    lo = int(pos)
+    hi = min(lo + 1, len(s) - 1)
+    return s[lo] + (s[hi] - s[lo]) * (pos - lo)
+
+
+def _int(v: Any) -> int | None:
+    """An integer filter value; None when absent or not a number (0 is a value: level 0, repeat 0)."""
+    if v in (None, "") or isinstance(v, bool):
+        return None
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def _bool(v: Any) -> bool | None:
+    if isinstance(v, bool):
+        return v
+    s = str(v or "").strip().lower()
+    if s in ("true", "yes", "1", "success", "pass", "thành công", "có"):
+        return True
+    if s in ("false", "no", "0", "fail", "failure", "hỏng", "không"):
+        return False
+    return None
+
+
+def _first_failed(steps: Any, names: list[str]) -> str | None:
+    """The first step whose flag is False (the step the rollout failed at)."""
+    if not isinstance(steps, list):
+        return None
+    return next((names[i] for i, ok in enumerate(steps) if ok is False and i < len(names)), None)
+
+
+def _link(rid: Any, level: Any, seed: Any) -> str:
+    return f"#/follow?round={rid}&level={level}&seed={seed}"
+
+
+def _jig_scope(args: dict[str, Any], ctx: dict[str, Any], what: str) -> tuple[dict[str, Any], str] | Result:
+    """``story.jig`` and its round, or a result that says the index has these rows for that round
+    only (round 1 has no per-rollout rows; its follow page shows one case)."""
+    j = story().get("jig") or {}
+    rid = str(j.get("round") or "")
+    q = str(ctx.get("question") or "")
+    want = str(args.get("round") or "") or round_named(q, ctx.get("round"))
+    if not j or not rid:
+        return fail(f"The index has no {what} (story.jig; run: fw console index).")
+    if want and want != rid:
+        say = Say(ctx.get("lang"))
+        line = row("MISSING", [("round", want), ("missing", what), ("index_has", say(f"chỉ vòng {rid}", f"round {rid} only")),
+                               ("page", f"#/follow?round={want}")])  # fmt: skip
+        out = result({"type": "text", "text": line}, line)
+        out["round"] = want
+        return out
+    return j, rid
+
+
+def _hold_answer(say: Say, run: str, holds: _Holds, rid: str) -> Result | None:
+    """The fixed sentence for a held or hidden run asked for by name; None for a shown run."""
+    if holds.hidden.run(run):
+        text = say(*NOT_PRESENTED)
+    elif run in holds.held:
+        text = say(*WITHHELD)
+    else:
+        return None
+    out = result({"type": "text", "text": text}, row("HELD", [("result", text)]))
+    out["answer"] = text
+    out["round"] = rid
+    return out
+
+
+def _runs_wanted(args: dict[str, Any], ctx: dict[str, Any], have: set[str]) -> list[str]:
+    run = str(args.get("run") or "").strip()
+    if run:
+        return [run]
+    named = [r for r in runs_named(ctx.get("question")) if r in have]
+    return sorted(named)
+
+
+# ------------------------------------------------------------------ rollouts
+def _asked_failure(q: str) -> str | None:
+    """The one failure label a question names (code or words); None for none or several."""
+    hit = {code for code, rx in _FAIL_WORDS if re.search(rx, q, re.I)} | {c for c in FAIL if c in q.upper()}
+    return hit.pop() if len(hit) == 1 else None
+
+
+def _filters(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    """The filters of ``args``; for a call the code makes (no arguments), read from the question.
+    A question that sets two groups against each other ("lượt hỏng so với lượt thành công") gets
+    no outcome or failure filter: both groups are in the statistics."""
+    q = str(ctx.get("question") or "") if not args else ""
+    versus = bool(_VERSUS_RX.search(q))
+    f: dict[str, Any] = {}
+    lv, seed, rep = args.get("level"), args.get("seed"), args.get("repeat")
+    if q and (m := _LEVEL_RX.search(q)):
+        lv = m.group(1)
+    if q and (m := _SEED_RX.search(q)):
+        seed = m.group(1)
+    if q and (m := _REPEAT_RX.search(q)):
+        rep = m.group(1)
+    f["level"], f["seed"], f["repeat"] = _int(lv), _int(seed), _int(rep)
+    f["failure"] = _fail_code(args.get("failure")) if args.get("failure") else (None if versus else _asked_failure(q))
+    ok = _bool(args.get("success")) if args.get("success") not in (None, "") else None
+    if q and not versus:
+        failed, succ = bool(_FAILED_RX.search(q)), bool(_SUCCESS_RX.search(q))
+        ok = False if failed and not succ else (True if succ and not failed else None)
+    if f["failure"]:
+        ok = False
+    f["success"] = ok
+    sort = str(args.get("sort") or "").strip().lower()
+    if sort not in ("dist_cm", "yaw_deg", "sim_s"):
+        sort = next((k for k, rx in _SORTS if re.search(rx, q, re.I)), "dist_cm")
+    f["sort"] = sort
+    order = str(args.get("order") or "").lower()
+    f["asc"] = order == "asc" or (order != "desc" and bool(_ASC_RX.search(q)))
+    # conditions: successes out of the repeats
+    pk = args.get("passed")
+    if q and re.search(r"hỏng (cả|hết|toàn bộ) (3|ba)|không (lượt|lần) nào thành công|failed (all|every) (3|three)|none of the (3|three)", q, re.I):
+        pk = 0
+    elif q and re.search(r"thành công (cả|hết) (3|ba)|passed (all|every) (3|three)|all (3|three) (repeats )?(passed|succeeded)", q, re.I):
+        pk = 3
+    f["passed"] = _int(pk)
+    return f
+
+
+def _rollout_row(say: Say, r: dict[str, Any], rid: str, steps: list[str], ep: bool = False) -> str:
+    return row("ROLLOUT", [
+        ("run", r.get("run")), ("ep", r.get("ep") if ep else None), ("level", r.get("level")), ("seed", r.get("seed")), ("repeat", r.get("repeat")),
+        ("success", say.yes(r.get("success"))), ("failure", _word(say, FAIL, r.get("failure"))),
+        ("dist_cm", _num(say, r.get("dist_cm"))), ("yaw_deg", _num(say, r.get("yaw_deg"))), ("sim_s", _num(say, r.get("sim_s"))),
+        ("failed_step", _word(say, STEP, _first_failed(r.get("steps"), steps))), ("link", _link(rid, r.get("level"), r.get("seed"))),
+    ])  # fmt: skip
+
+
+def _band_name(say: Say, lo: float | None, hi: float | None) -> str:
+    if lo is None:
+        return f"≤ {say.num(hi, 1)} cm".replace(",0 ", " ").replace(".0 ", " ")
+    if hi is None:
+        return f"> {say.num(lo, 1)} cm".replace(",0 ", " ").replace(".0 ", " ")
+    return f"{say.num(lo, 1)}–{say.num(hi, 1)} cm".replace(",0–", "–").replace(".0–", "–").replace(",0 ", " ").replace(".0 ", " ")
+
+
+def distance_bands(say: Say, rows: list[dict[str, Any]], run: Any = None) -> list[str]:
+    """DISTANCE_BAND rows (≤ 5 / 5–7,5 / 7,5–10 / > 10 cm, adding up to n), DISTANCE_WITHIN
+    (≤ 5, ≤ 7,5, ≤ 10 cm), and the rollouts without a distance. Every rollout counts, a success
+    too: the distance is where the tray ended, not the verdict."""
+    out: list[str] = []
+    d = [(r.get("dist_cm"), bool(r.get("success"))) for r in rows]
+    have = [(x, ok) for x, ok in d if isinstance(x, (int, float))]
+    for lo, hi in BANDS:
+        inb = [ok for x, ok in have if (lo is None or x > lo) and (hi is None or x <= hi)]
+        out.append(row("DISTANCE_BAND", [("run", run), ("band", _band_name(say, lo, hi)), ("from_cm", say.num(lo, 1) if lo is not None else None),
+                                         ("to_cm", say.num(hi, 1) if hi is not None else None), ("rollouts", len(inb)), ("successes", sum(inb))]))  # fmt: skip
+    for t in WITHIN_CM:
+        out.append(row("DISTANCE_WITHIN", [("run", run), ("within_cm", say.num(t, 1)), ("rollouts", sum(1 for x, _ in have if x <= t))]))
+    gone = len(d) - len(have)
+    out.append(row("DISTANCE_BANDS_TOTAL", [("run", run), ("rollouts", len(d)), ("with_distance", len(have)), ("without_distance", gone or None)]))
+    return out
+
+
+def _stats(say: Say, rows: list[dict[str, Any]], steps: list[str], run: Any) -> list[str]:
+    n, k = len(rows), sum(1 for r in rows if r.get("success"))
+    out = [row("STATS", [("run", run), ("rollouts", n), ("successes", k), ("failures", n - k)])]
+    labels: dict[str, int] = {}
+    for r in rows:
+        if r.get("failure"):
+            labels[str(r["failure"])] = labels.get(str(r["failure"]), 0) + 1
+    for code, c in sorted(labels.items(), key=lambda kv: -kv[1]):
+        far = max((float(x["dist_cm"]) for x in rows if x.get("failure") == code and isinstance(x.get("dist_cm"), (int, float))), default=None)
+        out.append(row("FAILURE", [("run", run), ("failure", _word(say, FAIL, code)), ("rollouts", c), ("max_dist_cm", _num(say, far))]))
+    out += distance_bands(say, rows, run)
+    cells: dict[tuple[str, str, Any], int] = {}
+    for r in rows:
+        st = _first_failed(r.get("steps"), steps)
+        if st and not r.get("success"):
+            key = (str(r.get("failure") or ""), st, r.get("level"))
+            cells[key] = cells.get(key, 0) + 1
+    order = {s: i for i, s in enumerate(steps)}
+    for (code, st, lv), c in sorted(cells.items(), key=lambda kv: (kv[0][0], order.get(kv[0][1], 99), str(kv[0][2]))):
+        out.append(row("FAILED_STEP", [("run", run), ("failure", _word(say, FAIL, code) if code else None), ("step", _word(say, STEP, st)),
+                                       ("level", lv), ("rollouts", c)]))  # fmt: skip
+    for label, ok in ((say("thành công", "success"), True), (say("hỏng", "failure"), False)):
+        t = [float(r["sim_s"]) for r in rows if bool(r.get("success")) == ok and isinstance(r.get("sim_s"), (int, float))]
+        if t:
+            out.append(row("SIM_TIME", [("run", run), ("outcome", label), ("rollouts", len(t)), ("mean_s", say.num(statistics.mean(t), 1)),
+                                        ("median_s", say.num(statistics.median(t), 1)), ("max_s", say.num(max(t), 1))]))  # fmt: skip
+    for code in sorted(labels, key=lambda c: -labels[c]):
+        t = [float(r["sim_s"]) for r in rows if r.get("failure") == code and isinstance(r.get("sim_s"), (int, float))]
+        if t:
+            out.append(row("SIM_TIME_BY_FAILURE", [("run", run), ("failure", _word(say, FAIL, code)), ("rollouts", len(t)),
+                                                   ("mean_s", say.num(statistics.mean(t), 1)), ("max_s", say.num(max(t), 1))]))  # fmt: skip
+    dist = [float(r["dist_cm"]) for r in rows if isinstance(r.get("dist_cm"), (int, float))]
+    yaw = [float(r["yaw_deg"]) for r in rows if isinstance(r.get("yaw_deg"), (int, float))]
+    if dist or yaw:
+        out.append(row("SPREAD", [("run", run), ("dist_p50_cm", _num(say, _quantile(dist, 0.5))), ("dist_p90_cm", _num(say, _quantile(dist, 0.9))),
+                                  ("yaw_p50_deg", _num(say, _quantile(yaw, 0.5))), ("yaw_p90_deg", _num(say, _quantile(yaw, 0.9)))]))  # fmt: skip
+    return out
+
+
+def _shown_rollouts(j: dict[str, Any], holds: _Holds) -> list[dict[str, Any]]:
+    return [r for r in j.get("rollouts") or [] if isinstance(r, dict) and holds.shown(r.get("run"))]
+
+
+def rollouts(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """Every rollout of the jig round, filtered and sorted, at most 30 rows, with statistics on
+    the whole filtered set."""
+    say = Say(ctx.get("lang"))
+    scope = _jig_scope(args, ctx, "per-rollout rows")
+    if not isinstance(scope, tuple):
+        return scope
+    j, rid = scope
+    holds = _Holds()
+    steps = [str(s) for s in j.get("steps") or []]
+    pool = _shown_rollouts(j, holds)
+    runs = _runs_wanted(args, ctx, {str(r.get("run")) for r in j.get("rollouts") or []} | holds.held)
+    for r in runs:
+        if (held := _hold_answer(say, r, holds, rid)) is not None:
+            return held
+    f = _filters(args, ctx)
+    sel = [r for r in pool if (not runs or r.get("run") in runs) and (f["level"] is None or r.get("level") == f["level"])
+           and (f["seed"] is None or r.get("seed") == f["seed"]) and (f["repeat"] is None or r.get("repeat") == f["repeat"])
+           and (f["failure"] is None or r.get("failure") == f["failure"]) and (f["success"] is None or bool(r.get("success")) == f["success"])]  # fmt: skip
+    key = f["sort"]
+    ranked = sorted((r for r in sel if isinstance(r.get(key), (int, float))), key=lambda r: float(r[key]), reverse=not f["asc"])
+    ranked += [r for r in sel if not isinstance(r.get(key), (int, float))]
+    limit = to_int(args.get("limit"), MAX_ROWS, 1, MAX_ROWS)
+    run_label = ",".join(runs) if runs else ",".join(sorted({str(r.get("run")) for r in pool})) or None
+    head = row("ROLLOUTS", [("round", rid), ("run", run_label), ("level", f["level"]), ("seed", f["seed"]), ("repeat", f["repeat"]),
+                            ("failure", _word(say, FAIL, f["failure"])),
+                            ("success", None if f["success"] is None else say.yes(f["success"])),
+                            ("matching", len(sel)), ("of_rollouts", len(pool)), ("listed", min(limit, len(sel))),
+                            ("sorted_by", f"{key} {'asc' if f['asc'] else 'desc'}")])  # fmt: skip
+    # the statistics first (a long answer is cut at its end), then the rows
+    lines = [head, *_stats(say, sel, steps, run_label)]
+    if len(sel) != len(pool):
+        mine = [r for r in pool if not runs or r.get("run") in runs]
+        lines += [x.replace("DISTANCE_BAND |", "DISTANCE_BAND_ALL |", 1).replace("DISTANCE_WITHIN |", "DISTANCE_WITHIN_ALL |", 1)
+                  for x in distance_bands(say, mine, run_label) if not x.startswith("DISTANCE_BANDS_TOTAL")]  # fmt: skip
+    lines.append(row("NOTE", [("distance", say("khoảng cách từ khay tới đích lúc kết thúc, đo ở mọi lượt, cả lượt thành công",
+                                                "the distance of the tray from its target at the end, measured on every rollout, a success too")),
+                              ("bands", say("DISTANCE_BAND trên tập đã lọc; DISTANCE_BAND_ALL trên mọi lượt của run", "DISTANCE_BAND on the filtered set; DISTANCE_BAND_ALL on every rollout of the run")
+                               if len(sel) != len(pool) else None),
+                              ("repeat", say("lượt lặp đánh số 0, 1, 2", "repeats are numbered 0, 1, 2")),
+                              ("link", say("link mở trang theo dõi của điều kiện (mức, seed)", "the link opens the follow page of the condition (level, seed)"))]))  # fmt: skip
+    lines += [_rollout_row(say, r, rid, steps) for r in ranked[:limit]]
+    if not sel:
+        lines.append(row("MISSING", [("missing", say("không lượt nào khớp bộ lọc", "no rollout matches the filters"))]))
+    ui_rows = [{"run": r.get("run"), "level": r.get("level"), "seed": r.get("seed"), "repeat": r.get("repeat"), "success": say.yes(r.get("success")),
+                "failure": _word(say, FAIL, r.get("failure")), "dist_cm": _num(say, r.get("dist_cm")), "yaw_deg": _num(say, r.get("yaw_deg")),
+                "sim_s": _num(say, r.get("sim_s")), "failed_step": _word(say, STEP, _first_failed(r.get("steps"), steps))} for r in ranked[:limit]]  # fmt: skip
+    ui = table(say("Các lượt thi", "Rollouts"), cols("run", "level", "seed", "repeat", "success", "failure", "dist_cm", "yaw_deg", "sim_s", "failed_step"),
+               ui_rows, total=len(sel), link=f"#/follow?round={rid}", row_link=f"#/follow?round={rid}&level={{level}}&seed={{seed}}")  # fmt: skip
+    out = result(ui, "\n".join(lines))
+    out["model"] = cap("\n".join(lines), ROOM)
+    out["round"] = rid
+    out["sources"] = _sources(j.get("doc"))
+    return out
+
+
+def rollout_get(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """One rollout by ``ep`` (``M/l2-s1000107-r1``) or run, level, seed and repeat: the time each
+    step latched, the step it failed at, distance, yaw, tray height and its link."""
+    say = Say(ctx.get("lang"))
+    scope = _jig_scope(args, ctx, "per-rollout rows")
+    if not isinstance(scope, tuple):
+        return scope
+    j, rid = scope
+    holds = _Holds()
+    steps = [str(s) for s in j.get("steps") or []]
+    q = str(ctx.get("question") or "")
+    ep = str(args.get("ep") or "").strip() or ((m.group(1)) if (m := _EP_RX.search(q)) else "")
+    runs = _runs_wanted(args, ctx, {str(r.get("run")) for r in j.get("rollouts") or []} | holds.held)
+    if ep:
+        runs = [ep.split("/", 1)[0]]
+    for name in runs:
+        if (held := _hold_answer(say, name, holds, rid)) is not None:
+            return held
+    f = _filters(args, ctx)
+    pool = _shown_rollouts(j, holds)
+    if ep:
+        hit = [r for r in pool if str(r.get("ep")) == ep]
+    else:
+        rep = f["repeat"] if f["repeat"] is not None else 0
+        hit = [r for r in pool if (not runs or r.get("run") in runs) and r.get("level") == f["level"] and r.get("seed") == f["seed"] and r.get("repeat") == rep]
+    if len(hit) != 1:
+        return fail("Give ep (e.g. M/l2-s1000107-r1) or run, level, seed and repeat of one rollout.")
+    r = hit[0]
+    lines = [_rollout_row(say, r, rid, steps, ep=True), row("TRAY", [("run", r.get("run")), ("ep", r.get("ep")), ("tray_z_m", _num(say, r.get("tray_z"), 3))])]
+    flags, latch = r.get("steps") or [], r.get("latch_t") or []
+    for i, st in enumerate(steps):
+        ok = flags[i] if i < len(flags) else None
+        t = latch[i] if i < len(latch) else None
+        lines.append(row("STEP", [("ep", r.get("ep")), ("step", _word(say, STEP, st)), ("order", i + 1),
+                                  ("passed", None if ok is None else say.yes(ok)), ("latched_at_s", _num(say, t))]))  # fmt: skip
+    ui_rows = [{"step": _word(say, STEP, st), "passed": say.yes(flags[i]) if i < len(flags) else None,
+                "latched_at_s": _num(say, latch[i]) if i < len(latch) else None} for i, st in enumerate(steps)]  # fmt: skip
+    ui = table(str(r.get("ep")), cols("step", "passed", "latched_at_s"), ui_rows, link=_link(rid, r.get("level"), r.get("seed")))
+    out = result(ui, "\n".join(lines))
+    out["round"] = rid
+    return out
