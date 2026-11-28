@@ -2756,6 +2756,29 @@ main {
   text-decoration: none;
 }
 
+/* an /evalmedia/ link in a chat answer: opens the eval video dialog (core.js renderEvalLinkButton) */
+.md-video-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  margin: 0 1px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--pale);
+  color: var(--green);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.md-video-btn:hover,
+.md-video-btn:focus-visible {
+  border-color: var(--green);
+}
+
 .md-code-block {
   border-radius: 8px;
   border: 1px solid var(--line);

@@ -7,6 +7,7 @@ import {
   getJSON,
   hasI18nKey,
   postJSON,
+  renderEvalLinkButton,
   setChatOpen,
   setChildren,
   state,
@@ -371,16 +372,28 @@ export function copyText(text, btn) {
 // ============================================================================
 // Safe DOM Markdown & Route-Entity Renderer (zero innerHTML)
 // ============================================================================
+// A markdown link and a bare eval video path are tokens too; only an /evalmedia/ target (a video
+// button) or a #/ route (a pill) is drawn, any other link stays its text (no general links).
 const INLINE_TOKEN_RE =
-  /(`[^`]+`|\*\*[^*]+\*\*|(?<!\*)\*[^*\s][^*]*\*(?!\*)|(?<![A-Za-z0-9_])_[^_\s][^_]*_(?![A-Za-z0-9_])|#\/[A-Za-z0-9_./?=&%-]+)/g;
+  /(\[[^\]\n]{1,80}\]\([^()\s]{1,200}\)|`[^`]+`|\*\*[^*]+\*\*|(?<!\*)\*[^*\s][^*]*\*(?!\*)|(?<![A-Za-z0-9_])_[^_\s][^_]*_(?![A-Za-z0-9_])|#\/[A-Za-z0-9_./?=&%-]+|(?<![\w/])\/evalmedia\/[A-Za-z0-9_]+\/\d{1,6}\/(?:left|right)(?![\w/]))/g;
 const ITALIC_FULL_RE = /^(?:\*[^*\s][^*]*\*|_[^_\s][^_]*_)$/;
+const MD_LINK_RE = /^\[([^\]\n]{1,80})\]\(([^()\s]{1,200})\)$/;
+const ROUTE_RE = /^#\/[A-Za-z0-9_./?=&%-]+$/;
 
 function renderInlineTokens(lineText) {
   const parts = String(lineText || "").split(INLINE_TOKEN_RE);
   const nodes = [];
   for (const part of parts) {
     if (!part) continue;
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+    const link = part.startsWith("[") ? part.match(MD_LINK_RE) : null;
+    const video = renderEvalLinkButton(link ? link[2] : part.startsWith("`") ? part.slice(1, -1) : part);
+    if (video) {
+      nodes.push(video);
+    } else if (link && ROUTE_RE.test(link[2])) {
+      nodes.push(el("a", { className: cls("md-route-pill", "mono"), href: link[2] }, [`${link[1]} ↗`]));
+    } else if (link) {
+      nodes.push("[", ...renderInlineTokens(link[1]), `](${link[2]})`);
+    } else if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       nodes.push(el("code", { className: cls("md-inline-code", "mono"), text: part.slice(1, -1) }));
     } else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       nodes.push(el("strong", { text: part.slice(2, -2) }));
