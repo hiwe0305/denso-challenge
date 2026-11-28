@@ -407,3 +407,74 @@ def rollout_get(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     out = result(ui, "\n".join(lines))
     out["round"] = rid
     return out
+
+
+# ------------------------------------------------------------------ conditions
+def conditions(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """The conditions (seeds) of the jig round, hardest first: successes of the three repeats,
+    the main failure, mean distance and yaw, the link; and the spread of successes by level."""
+    say = Say(ctx.get("lang"))
+    scope = _jig_scope(args, ctx, "per-condition rows")
+    if not isinstance(scope, tuple):
+        return scope
+    j, rid = scope
+    holds = _Holds()
+    all_c = [c for c in j.get("conditions") or [] if isinstance(c, dict) and holds.shown(c.get("run"))]
+    runs = _runs_wanted(args, ctx, {str(c.get("run")) for c in j.get("conditions") or []} | holds.held)
+    for r in runs:
+        if (held := _hold_answer(say, r, holds, rid)) is not None:
+            return held
+    f = _filters(args, ctx)
+    pk_i = f["passed"]
+    sel = [c for c in all_c if (not runs or c.get("run") in runs) and (f["level"] is None or c.get("level") == f["level"])
+           and (f["seed"] is None or c.get("seed") == f["seed"]) and (pk_i is None or c.get("pass_k") == pk_i)
+           and (f["failure"] is None or any((t or {}).get("failure") == f["failure"] for t in c.get("trials") or []))]  # fmt: skip
+    sel.sort(key=lambda c: (c.get("pass_k") if isinstance(c.get("pass_k"), int) else 99, -float(c.get("dist_cm_mean") or 0)))
+    limit = to_int(args.get("limit"), MAX_ROWS, 1, 60)
+    run_label = ",".join(runs) if runs else ",".join(sorted({str(c.get("run")) for c in all_c})) or None
+    lines = [row("CONDITIONS", [("round", rid), ("run", run_label), ("level", f["level"]), ("failure", _word(say, FAIL, f["failure"])),
+                                ("passed", pk_i), ("matching", len(sel)), ("of_conditions", len(all_c)), ("listed", min(limit, len(sel))),
+                                ("sorted_by", say("khó nhất trước (ít lượt thành công, lệch xa)", "hardest first (fewest successes, farthest)"))])]  # fmt: skip
+    # the spread of successes by level, on the whole filtered set; checked against repeat_dist
+    dist = next((o.get("repeat_dist") for o in j.get("outcomes") or [] if isinstance(o, dict) and (not runs or o.get("run") in runs)
+                 and holds.shown(o.get("run"))), None)  # fmt: skip
+    for lv in sorted({c.get("level") for c in sel}, key=str):
+        here = [c for c in sel if c.get("level") == lv]
+        n_rep = max((int(c.get("n_rep") or 0) for c in here), default=3) or 3
+        counts = [sum(1 for c in here if c.get("pass_k") == k) for k in range(n_rep, -1, -1)]
+        ref = (dist or {}).get(str(lv)) if isinstance(dist, dict) else None
+        same = None if not isinstance(ref, list) or f["failure"] or f["seed"] or pk_i is not None else say.yes(list(ref) == counts)
+        lines.append(row("PASS_SPREAD", [("run", run_label), ("level", lv), ("conditions", len(here)), ("repeats", n_rep),
+                                         ("succeeded_in_all", counts[0]), ("succeeded_in_two", counts[1] if len(counts) > 1 else None),
+                                         ("succeeded_in_one", counts[2] if len(counts) > 2 else None),
+                                         ("succeeded_in_none", counts[-1]), ("matches_repeat_dist", same)]))  # fmt: skip
+    # where a failure label concentrates: rollouts with it and conditions it hit, by level
+    hits: dict[tuple[Any, str], list[int]] = {}
+    for c in sel:
+        per = [str((t or {}).get("failure")) for t in c.get("trials") or [] if (t or {}).get("failure")]
+        for code in set(per):
+            hits.setdefault((c.get("level"), code), []).append(per.count(code))
+    for (lv, code), ks in sorted(hits.items(), key=lambda kv: (str(kv[0][0]), -sum(kv[1]))):
+        if f["failure"] and code != f["failure"]:
+            continue
+        lines.append(row("TRIAL_FAILURES", [("run", run_label), ("level", lv), ("failure", _word(say, FAIL, code)), ("rollouts", sum(ks)),
+                                            ("conditions", len(ks)), ("conditions_with_2_or_more", sum(1 for k in ks if k >= 2) or None)]))  # fmt: skip
+    for c in sel[:limit]:
+        fails = [str((t or {}).get("failure")) for t in c.get("trials") or [] if (t or {}).get("failure")]
+        lines.append(row("CONDITION", [("run", c.get("run")), ("level", c.get("level")), ("seed", c.get("seed")), ("passed", c.get("pass_k")),
+                                       ("repeats", c.get("n_rep")), ("top_failure", _word(say, FAIL, c.get("top_failure"))),
+                                       ("failures", ", ".join(_word(say, FAIL, x) or x for x in fails) or None),
+                                       ("dist_cm_mean", _num(say, c.get("dist_cm_mean"))), ("yaw_deg_mean", _num(say, c.get("yaw_deg_mean"))),
+                                       ("link", _link(rid, c.get("level"), c.get("seed")))]))  # fmt: skip
+    if not sel:
+        lines.append(row("MISSING", [("missing", say("không điều kiện nào khớp bộ lọc", "no condition matches the filters"))]))
+    ui_rows = [{"run": c.get("run"), "level": c.get("level"), "seed": c.get("seed"), "passed": f"{c.get('pass_k')}/{c.get('n_rep')}",
+                "top_failure": _word(say, FAIL, c.get("top_failure")), "dist_cm_mean": _num(say, c.get("dist_cm_mean")),
+                "yaw_deg_mean": _num(say, c.get("yaw_deg_mean"))} for c in sel[:limit]]  # fmt: skip
+    ui = table(say("Các điều kiện thi", "Conditions"), cols("run", "level", "seed", "passed", "top_failure", "dist_cm_mean", "yaw_deg_mean"),
+               ui_rows, total=len(sel), link=f"#/follow?round={rid}", row_link=f"#/follow?round={rid}&level={{level}}&seed={{seed}}")  # fmt: skip
+    out = result(ui, "\n".join(lines))
+    out["model"] = cap("\n".join(lines), ROOM)
+    out["round"] = rid
+    out["sources"] = _sources(j.get("doc"))
+    return out

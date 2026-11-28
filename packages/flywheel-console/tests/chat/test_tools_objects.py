@@ -172,3 +172,17 @@ def test_rollout_get_gives_the_steps_of_one_rollout(idx: ConsolePaths) -> None:
     assert len(steps) == 7 and "passed=no" in steps[5] and "latched_at_s" not in steps[5]
     assert "TRAY | run=M | ep=" in t and "tray_z_m=0,852" in t
     assert not ask("rollout_get", "", args={"ep": "C70_R1/l1-s1000100"})["model"].count("0,5")
+
+
+# ------------------------------------------------------------------ conditions
+def test_conditions_sort_hardest_first_and_match_repeat_dist(idx: ConsolePaths) -> None:
+    _objects(idx)
+    res = ask("conditions", "Lỗi tập trung ở những seed hay điều kiện nào?")
+    t = res["model"]
+    rows = [ln for ln in t.splitlines() if ln.startswith("CONDITION |")]
+    assert len(rows) == 30 and "matching=60 | of_conditions=60" in t
+    assert all("passed=1" in ln for ln in rows[:12]) and "link=#/follow?round=jig-r1&level=" in rows[0]
+    assert "PASS_SPREAD | run=M | level=1 | conditions=30 | repeats=3 | succeeded_in_all=18 | succeeded_in_two=11 | succeeded_in_one=1 | succeeded_in_none=0 | matches_repeat_dist=yes" in t
+    assert "PASS_SPREAD | run=M | level=2 | conditions=30 | repeats=3 | succeeded_in_all=10 | succeeded_in_two=9 | succeeded_in_one=11 | succeeded_in_none=0 | matches_repeat_dist=yes" in t
+    assert "C70_R1" not in t
+    assert "matching=30" in ask("conditions", "Điều kiện nào khó nhất ở mức 2?")["model"]
