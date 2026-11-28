@@ -896,8 +896,16 @@ def _jig_report(task: dict[str, Any], rnd: dict[str, Any], say: Say, focus: str,
     more = [(t, v) for t, v in sorted(rel.items(), key=lambda kv: float(kv[0])) if tol and float(t) > float(tol)][:2]
     if tol and more:
         # one row per wider threshold, the threshold as a value: a number inside a key name
-        # ("within_7,5_cm") is not evidence the answer's numbers can be checked against
-        F["near"] = [_row("NEAR_MISS", run=run, standard_cm=say.num(tol), n=n, within_cm=say.num(t), rollouts=v) for t, v in more]
+        # ("within_7,5_cm") is not evidence the answer's numbers can be checked against; the
+        # count is the successes the scorer would give at that threshold (P1, 29/11/2026)
+        F["near"] = [_row("RELAXED_SUCCESS", run=run, standard_cm=say.num(tol), within_cm=say.num(t), successes=v, n=n) for t, v in more]
+    # where every rollout ended, in distance bands that add up to n (P1): beside the relaxed
+    # successes, which count only rollouts whose other steps passed
+    from .tools_objects import distance_bands
+
+    mine = [r for r in j.get("rollouts") or [] if isinstance(r, dict) and r.get("run") == run]
+    if mine:
+        F.setdefault("near", []).extend(x for x in distance_bands(say, mine, run) if not x.startswith("DISTANCE_WITHIN"))
     reps = [r for r in out_m.get("repeats") or [] if r.get("n")]
     if reps:
         F["repeats"] = [_row("REPEATS", run=run, n_each=reps[0].get("n"), successes=", ".join(str(r.get("successes")) for r in reps))]
@@ -933,9 +941,19 @@ def _jig_report(task: dict[str, Any], rnd: dict[str, Any], say: Say, focus: str,
                            placed_within_tolerance=prev.get("placed"), n=prev.get("n")))  # fmt: skip
     tl = story().get("timeline")
     steps_tl = [e for e in tl if _shown(e) and str(e.get("round") or "") == rid] if isinstance(tl, list) else []
+    # the part of a story's batch the run really trained on, next to the batch (P1: "568 + 539"
+    # beside "1 037" read as a contradiction; M used 498 of DA-41's 568 and 539 of DA-46's cuts)
+    from .tools_objects import data_used_rows, parts_used
+
+    ts = next((str(x.get("train_set")) for x in rnd.get("runs") or [] if isinstance(x, dict) and x.get("id") == run and x.get("train_set")), None)
+    used = {st: (kind, ns) for kind, st, ns in parts_used(ts)} if ts else {}
     for e in steps_tl:
-        origin.append(_row("ORIGIN_STEP", date=e.get("date"), story=e.get("story"), title=_say_text(say, e.get("title")), result=_say_text(say, e.get("result")) or None))
+        u = used.get(str(e.get("story") or ""))
+        origin.append(_row("ORIGIN_STEP", date=e.get("date"), story=e.get("story"), title=_say_text(say, e.get("title")), result=_say_text(say, e.get("result")) or None,
+                           used_in_train_set=f"{sum(u[1])} ({' + '.join(str(x) for x in u[1])})" if u else None, train_set=ts if u else None))  # fmt: skip
         src_of.setdefault("origin", []).append(e.get("doc"))
+    if ts and used:
+        origin += data_used_rows(say, run, ts)
     if not steps_tl:
         origin.append(_row("ORIGIN_STEP", run=run, train_steps=meta.get("max_steps") or rnd.get("max_steps"), train_episodes=meta.get("episodes"),
                            missing=say("diễn tiến của vòng (timeline)", "the round's timeline")))  # fmt: skip
