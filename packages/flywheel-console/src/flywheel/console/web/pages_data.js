@@ -38,6 +38,7 @@ import {
   t,
   tryGetJSON,
   onRouteCleanup,
+  openEvalPlayer,
 } from "./core.js";
 import { icon } from "./icons.js";
 
@@ -3527,8 +3528,21 @@ export function renderSimLibraryPage() {
                       ]),
                       el(
                         "div",
-                        { style: "display:flex;justify-content:flex-end;margin-top:auto" },
+                        {
+                          style:
+                            "display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:auto",
+                        },
                         [
+                          // the eval video of the rollout (index/jig.py rollouts[].video)
+                          r.video
+                            ? el("button", {
+                                type: "button",
+                                className: cls("btn", "eval-play-btn"),
+                                "aria-label": t("video.playLabel", { ep: r.ep || `#${r.i}` }),
+                                text: t("video.play"),
+                                onClick: () => openEvalPlayer(r),
+                              })
+                            : null,
                           el(
                             "a",
                             {
