@@ -181,6 +181,34 @@ def test_rollout_get_gives_the_steps_of_one_rollout(idx: ConsolePaths) -> None:
     assert not ask("rollout_get", "", args={"ep": "C70_R1/l1-s1000100"})["model"].count("0,5")
 
 
+def test_rollouts_give_video_links_only_when_the_index_has_them(idx: ConsolePaths) -> None:
+    """Design 0.3 §7: ``rollout.video: {left, right}`` for run M; no key, no link; never a link for
+    a held or hidden run, nor one that leaves the console."""
+    _objects(idx)
+    assert "video" not in ask("rollouts", "Lượt nào xa nhất?")["model"]
+    p = idx.index / "story.json"
+    s = json.loads(p.read_text(encoding="utf-8"))
+    ro = s["jig"]["rollouts"]
+    far = max((r for r in ro if r["run"] == "M"), key=lambda r: r["dist_cm"])
+    far["video"] = {"left": "media/eval/jig-m/episode_000123_left.mp4", "right": "media/eval/jig-m/episode_000123_right.mp4"}
+    other = next(r for r in ro if r["run"] == "M" and r is not far and r["success"])
+    other["video"] = {"left": "https://example.com/x.mp4", "right": "//cdn/x.mp4"}
+    for r in ro:
+        if r["run"] in ("C70_R1", "N"):
+            r["video"] = {"left": "media/eval/held/left.mp4", "right": "media/eval/held/right.mp4"}
+    p.write_text(json.dumps(s), encoding="utf-8")
+    t = ask("rollouts", "Lượt nào xa nhất?")["model"]
+    first = next(ln for ln in t.splitlines() if ln.startswith("ROLLOUT |"))
+    assert "video_left=media/eval/jig-m/episode_000123_left.mp4 | video_right=media/eval/jig-m/episode_000123_right.mp4" in first
+    assert "trợ lý không xem video" in t and "video cho thấy" not in t
+    every = ask("rollouts", "", args={"limit": 30, "sort": "dist_cm", "order": "asc"})["model"]
+    assert "example.com" not in every and "//cdn" not in every and "held" not in every
+    one = ask("rollout_get", "", args={"ep": far["ep"]})["model"]
+    assert "video_left=media/eval/jig-m/episode_000123_left.mp4" in one and "VIDEO | ep=" in one
+    held = ask("rollout_get", "", args={"ep": "C70_R1/l1-s1000100"})
+    assert "media/eval/held" not in held["model"] and held.get("answer")
+
+
 # ------------------------------------------------------------------ conditions
 def test_conditions_sort_hardest_first_and_match_repeat_dist(idx: ConsolePaths) -> None:
     _objects(idx)

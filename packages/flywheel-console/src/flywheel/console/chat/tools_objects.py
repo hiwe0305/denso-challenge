@@ -244,12 +244,35 @@ def _filters(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     return f
 
 
-def _rollout_row(say: Say, r: dict[str, Any], rid: str, steps: list[str], ep: bool = False) -> str:
+_SCHEME_RX = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//)", re.I)
+VIDEO_SIDES = ("left", "right")
+VIDEO_NOTE = ("link video để người dùng tự xem; trợ lý không xem video, chỉ đọc số của lượt",
+              "video links are for the user to watch; the assistant does not watch videos, it reads the rollout's numbers")  # fmt: skip
+
+
+def videos(r: dict[str, Any], holds: _Holds) -> dict[str, str]:
+    """The media links of a rollout (``rollout.video: {left, right}``, design 0.3 §7): only for a
+    run whose result is shown, only links of the console itself (no scheme, no "//", no ".."); none
+    when the index has no ``video`` key."""
+    v = r.get("video")
+    if not isinstance(v, dict) or not holds.shown(r.get("run")):
+        return {}
+    out: dict[str, str] = {}
+    for side in VIDEO_SIDES:
+        u = v.get(side)
+        if isinstance(u, str) and u.strip() and not _SCHEME_RX.match(u.strip()) and ".." not in u:
+            out[side] = u.strip()
+    return out
+
+
+def _rollout_row(say: Say, r: dict[str, Any], rid: str, steps: list[str], holds: _Holds, ep: bool = False) -> str:
+    vid = videos(r, holds)
     return row("ROLLOUT", [
         ("run", r.get("run")), ("ep", r.get("ep") if ep else None), ("level", r.get("level")), ("seed", r.get("seed")), ("repeat", r.get("repeat")),
         ("success", say.yes(r.get("success"))), ("failure", _word(say, FAIL, r.get("failure"))),
         ("dist_cm", _num(say, r.get("dist_cm"))), ("yaw_deg", _num(say, r.get("yaw_deg"))), ("sim_s", _num(say, r.get("sim_s"))),
         ("failed_step", _word(say, STEP, _first_failed(r.get("steps"), steps))), ("link", _link(rid, r.get("level"), r.get("seed"))),
+        ("video_left", vid.get("left")), ("video_right", vid.get("right")),
     ])  # fmt: skip
 
 
@@ -364,8 +387,9 @@ def rollouts(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
                               ("bands", say("DISTANCE_BAND trên tập đã lọc; DISTANCE_BAND_ALL trên mọi lượt của run", "DISTANCE_BAND on the filtered set; DISTANCE_BAND_ALL on every rollout of the run")
                                if len(sel) != len(pool) else None),
                               ("repeat", say("lượt lặp đánh số 0, 1, 2", "repeats are numbered 0, 1, 2")),
-                              ("link", say("link mở trang theo dõi của điều kiện (mức, seed)", "the link opens the follow page of the condition (level, seed)"))]))  # fmt: skip
-    lines += [_rollout_row(say, r, rid, steps) for r in ranked[:limit]]
+                              ("link", say("link mở trang theo dõi của điều kiện (mức, seed)", "the link opens the follow page of the condition (level, seed)")),
+                              ("video", say(*VIDEO_NOTE) if any(videos(r, holds) for r in ranked[:limit]) else None)]))  # fmt: skip
+    lines += [_rollout_row(say, r, rid, steps, holds) for r in ranked[:limit]]
     if not sel:
         lines.append(row("MISSING", [("missing", say("không lượt nào khớp bộ lọc", "no rollout matches the filters"))]))
     ui_rows = [{"run": r.get("run"), "level": r.get("level"), "seed": r.get("seed"), "repeat": r.get("repeat"), "success": say.yes(r.get("success")),
@@ -408,7 +432,9 @@ def rollout_get(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     if len(hit) != 1:
         return fail("Give ep (e.g. M/l2-s1000107-r1) or run, level, seed and repeat of one rollout.")
     r = hit[0]
-    lines = [_rollout_row(say, r, rid, steps, ep=True), row("TRAY", [("run", r.get("run")), ("ep", r.get("ep")), ("tray_z_m", _num(say, r.get("tray_z"), 3))])]
+    lines = [_rollout_row(say, r, rid, steps, holds, ep=True), row("TRAY", [("run", r.get("run")), ("ep", r.get("ep")), ("tray_z_m", _num(say, r.get("tray_z"), 3))])]
+    if videos(r, holds):
+        lines.append(row("VIDEO", [("ep", r.get("ep")), ("note", say(*VIDEO_NOTE))]))
     flags, latch = r.get("steps") or [], r.get("latch_t") or []
     for i, st in enumerate(steps):
         ok = flags[i] if i < len(flags) else None
