@@ -1219,4 +1219,7 @@ export default {
   "video.playLabel": "Play the video of rollout {ep}",
   "exp.followFilterOkOnly": "Conditions with every repeat successful ({count})",
   "exp.followFilterLabel": "Failure: {label} ({count})",
+  "video.chatLeft": "▶ left",
+  "video.chatRight": "▶ right",
+  "video.chatPlayLabel": "Play the video of run {run} rollout {i}, {side} camera",
 };

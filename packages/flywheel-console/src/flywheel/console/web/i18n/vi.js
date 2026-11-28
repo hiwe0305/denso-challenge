@@ -1219,4 +1219,7 @@ export default {
   "video.playLabel": "Xem video lượt {ep}",
   "exp.followFilterOkOnly": "Chỉ điều kiện thành công mọi lượt ({count})",
   "exp.followFilterLabel": "Có lượt lỗi {label} ({count})",
+  "video.chatLeft": "▶ trái",
+  "video.chatRight": "▶ phải",
+  "video.chatPlayLabel": "Xem video run {run} lượt {i}, camera {side}",
 };

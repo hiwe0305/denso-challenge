@@ -135,7 +135,7 @@ export function failureLabel(code) {
 // One eval rollout's head-camera video (story.jig rollouts[].video and conditions[].trials[]
 // .video, index/jig.py; served by /evalmedia/, server/evalmedia.py, whitelist of the seed's
 // videos.json). Only a URL of that mount is ever played; anything else shows no player.
-const EVAL_VIDEO_URL = /^\/evalmedia\/[A-Za-z0-9_.-]+\/\d+\/(left|right)$/;
+const EVAL_VIDEO_URL = /^\/evalmedia\/([A-Za-z0-9_]+)\/(\d{1,6})\/(left|right)$/;
 const EVAL_SIDES = ["left", "right"];
 
 export function safeEvalVideoUrl(url) {
@@ -223,7 +223,7 @@ export function releaseEvalVideos(root) {
 
 // The same player in a modal dialog (rollout cards of #/sim). Closes on Esc, the close button,
 // a click on the backdrop and a route change.
-export function openEvalPlayer(r) {
+export function openEvalPlayer(r, { side = "left" } = {}) {
   if (!r || typeof document === "undefined") return null;
   const dlg = el("dialog", {
     className: "eval-dialog",
@@ -242,24 +242,65 @@ export function openEvalPlayer(r) {
   dlg.append(
     el("div", { className: "eval-dialog-head" }, [
       el("b", { className: "mono", text: r.ep || `#${r.i ?? ""}` }),
-      el("span", {
-        className: "mini-tag mono",
-        text: `L${r.level ?? "-"} · seed ${r.seed ?? "-"} · #${r.repeat ?? 0}`,
-      }),
-      el("span", {
-        className: cls("chip", !r.success && "danger"),
-        title: r.failure || "",
-        text: rolloutOutcomeText(r),
-      }),
+      // a link from a chat answer whose rollout the index no longer lists has no facts to show
+      r.level != null && r.seed != null
+        ? el("span", {
+            className: "mini-tag mono",
+            text: `L${r.level} · seed ${r.seed} · #${r.repeat ?? 0}`,
+          })
+        : null,
+      typeof r.success === "boolean"
+        ? el("span", {
+            className: cls("chip", !r.success && "danger"),
+            title: r.failure || "",
+            text: rolloutOutcomeText(r),
+          })
+        : null,
       el("span", { className: "grow" }),
       el("button", { type: "button", className: "btn", text: t("analysis.close"), onClick: close }),
     ]),
-    renderEvalPlayer(r.video)
+    renderEvalPlayer(r.video, { side })
   );
   document.body.append(dlg);
   onRouteCleanup(close);
   if (typeof dlg.showModal === "function") dlg.showModal();
   return dlg;
+}
+
+// An /evalmedia/ link in a chat answer (PR #273's rollouts tools write them as markdown links
+// or bare in backticks): a small "▶ trái" / "▶ phải" button that opens the dialog above on that
+// rollout and camera. The rollout's facts (episode, level, seed, outcome) come from the index
+// (story.jig.rollouts, the same file the pages read), never from the answer text. Any other URL
+// gives null and the caller keeps its text.
+export function renderEvalLinkButton(url) {
+  const m = typeof url === "string" ? url.match(EVAL_VIDEO_URL) : null;
+  if (!m) return null;
+  const [, run, i, side] = m;
+  const label = side === "left" ? t("video.chatLeft") : t("video.chatRight");
+  return el("button", {
+    type: "button",
+    className: "md-video-btn",
+    title: url,
+    "aria-label": t("video.chatPlayLabel", { run, i, side: label.replace(/^\W+\s*/, "") }),
+    text: label,
+    onClick: () => openEvalVideoUrl(url),
+  });
+}
+
+async function openEvalVideoUrl(url) {
+  const m = url.match(EVAL_VIDEO_URL);
+  if (!m) return null;
+  const [, run, i, side] = m;
+  const video = { left: `/evalmedia/${run}/${i}/left`, right: `/evalmedia/${run}/${i}/right` };
+  let found = null;
+  try {
+    const story = await ensureStoryRaw();
+    const rows = story && story.jig && Array.isArray(story.jig.rollouts) ? story.jig.rollouts : [];
+    found = rows.find((r) => r && r.video && r.video[side] === url) || null;
+  } catch {
+    // no index: the dialog still plays the file, without the rollout's facts
+  }
+  return openEvalPlayer(found || { ep: `${run} #${i}`, video }, { side });
 }
 
 // Pure inline markdown cleaner for document quotes (F1): strips **, backticks,

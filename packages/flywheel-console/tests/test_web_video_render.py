@@ -88,3 +88,64 @@ def test_player_renders_for_an_evalmedia_video(
     assert "M/l2-s1000103" in d["head"] and "seed 1000103" in d["head"] and label in d["head"]
     assert got["dialogGone"] is True
     assert "null" not in json.dumps(got["cards"][:2]) and "undefined" not in got["text"]
+
+
+CHAT_PAGE = """<!doctype html><meta charset="utf-8"><body><div id="box"></div>
+<pre id="out">pending</pre>
+<script>try { localStorage.setItem("fw_lang", "%(lang)s"); } catch (e) {}</script>
+<script type="module">
+import { renderMarkdownInto } from "/chat.js";
+const out = document.getElementById("out");
+try {
+  const md = [
+    "Các lượt hỏng vì đặt lệch: `/evalmedia/M/47/left` và [x](https://evil.example/a.mp4).",
+    "Đi tới [trang theo dõi](#/follow?level=2&seed=1000103) hoặc [lạ](javascript:alert(1)).",
+    "Sai đường dẫn: `/evalmedia/M/47/top` và [trái](/evalmedia/../secret/left).",
+    "",
+    "| Lượt | Video |",
+    "|---|---|",
+    "| L2 · seed 1000103 · #2 | [trái](/evalmedia/M/53/left) · [phải](/evalmedia/M/53/right) |",
+  ].join("\\n");
+  const box = document.getElementById("box");
+  renderMarkdownInto(box, md, false, {});
+  const btns = [...box.querySelectorAll("button.md-video-btn")];
+  const facts = {
+    buttons: btns.map((b) => [b.textContent, b.getAttribute("title")]),
+    inTable: box.querySelectorAll("td button.md-video-btn").length,
+    links: [...box.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent]),
+    text: box.textContent,
+  };
+  btns[btns.length - 1].click();  // the table's right camera
+  await new Promise((r) => setTimeout(r, 300));
+  const dlg = document.querySelector("dialog.eval-dialog");
+  facts.dialog = dlg && { open: dlg.open, src: dlg.querySelector("video").getAttribute("src"),
+    head: dlg.querySelector(".eval-dialog-head").textContent,
+    pressed: [...dlg.querySelectorAll(".mode-btn")].map((b) => b.getAttribute("aria-pressed")) };
+  out.textContent = JSON.stringify(facts);
+} catch (e) { out.textContent = "ERROR " + e + " " + (e && e.stack); }
+</script>"""
+
+
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
+@pytest.mark.parametrize(
+    ("lang", "left", "right"), [("vi", "▶ trái", "▶ phải"), ("en", "▶ left", "▶ right")]
+)
+def test_chat_answer_links_to_eval_videos_and_nothing_else(
+    lang: str, left: str, right: str
+) -> None:
+    got = _render(lang, CHAT_PAGE % {"lang": lang})
+    assert got["buttons"] == [
+        [left, "/evalmedia/M/47/left"],  # bare in backticks
+        [left, "/evalmedia/M/53/left"],  # markdown links in a table cell
+        [right, "/evalmedia/M/53/right"],
+    ]
+    assert got["inTable"] == 2
+    # the only link drawn is the #/ route; https: and javascript: links stay text
+    assert got["links"] == [["#/follow?level=2&seed=1000103", "trang theo dõi ↗"]]
+    assert "[x](https://evil.example/a.mp4)" in got["text"]
+    assert "[lạ](javascript:alert(1))" in got["text"]
+    assert "/evalmedia/M/47/top" in got["text"]  # not a side: plain code
+    assert "[trái](/evalmedia/../secret/left)" in got["text"]
+    d = got["dialog"]
+    assert d["open"] is True and d["src"] == "/evalmedia/M/53/right"
+    assert d["pressed"] == ["false", "true"] and "M #53" in d["head"]
