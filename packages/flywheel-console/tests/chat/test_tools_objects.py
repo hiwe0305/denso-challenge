@@ -307,3 +307,33 @@ def test_round_report_names_relaxed_successes_and_the_distance_bands(idx: Consol
     t = registry.call("round_report", {}, {**ctx, "deep": False, "question": "Dữ liệu train của M lấy từ đâu?"})["model"]
     assert "story=DA-41" in t and "used_in_train_set=498 (356 + 142) | train_set=M" in t
     assert "DATA_USED | run=M | train_set=M | kind=bản cắt đoạn | story=DA-46 | episodes=539 | parts=377 + 162" in t
+
+
+# ------------------------------------------------------------------ routing
+@pytest.mark.parametrize(("q", "route", "tool"), [
+    ("Trong các lượt hỏng của M, lượt nào đặt lệch xa nhất? Nó ở mức nào, seed nào, hỏng ở bước nào?", "#/eval", "rollouts"),  # P1
+    ("Có điều kiện (seed) nào M hỏng cả 3 lượt lặp không? Là những seed nào?", "#/eval", "conditions"),  # P2
+    ("Lượt hỏng của M mất bao lâu (thời gian mô phỏng) so với lượt thành công? Lỗi hết giờ có liên quan không?", "#/eval", "rollouts"),  # P3
+    ("Bao nhiêu lượt của M đặt lệch trong khoảng 5 đến 7,5 cm, tức suýt đạt chuẩn?", "#/eval", "rollouts"),  # P4
+    ("Lỗi khay nghiêng của M xảy ra ở bước nào của task, ở mức nào, và có đặc điểm gì chung?", "#/diagnose", "rollouts"),  # P5
+    ("Đọc log training của run M: có dấu hiệu gì bất thường không (loss, các chỉ số eval/err trong log, tốc độ, gián đoạn)?", "#/runs", "train_log"),  # O1
+    ("Loss của M đi ngang từ khoảng bước nào? Có nên train ít bước hơn để tiết kiệm không?", "#/runs", "train_log"),  # O2
+    ("Checkpoint của tác giả Ψ0 chạy benchmark task hai bàn được bao nhiêu? So với paper thì sao?", "#/tasks", "benchmark"),  # R1
+    ("Phân tích lỗi đặt lệch của M Lỗi này tập trung ở những seed hay điều kiện nào?", "#/diagnose", "conditions"),  # S1, turn 2 with its topic
+    ("Phân tích toàn bộ chuỗi của run M: dữ liệu train gồm gì, train thế nào (loss, thời gian, chi phí), kết quả thi?", "#/report", "run_card"),  # N1
+    ("Walk me through run M end to end: training data, training run, evaluation, where it fails, and what the logs tell us.", "#/report", "run_card"),  # S2
+])  # fmt: skip
+def test_object_questions_reach_their_lookup(idx: ConsolePaths, q: str, route: str, tool: str) -> None:
+    _objects(idx)
+    assert registry.forced_tools(q, route) == [tool]
+
+
+def test_other_questions_keep_their_lookup(idx: ConsolePaths) -> None:
+    _objects(idx)
+    assert registry.forced_tools("đánh giá log training của C_70 cho tôi") == ["train_progress"]
+    assert registry.forced_tools("eval C hỏng nhiều nhất ở bước nào") != ["rollouts"]
+    assert registry.forced_tools("So M với C_ALL, B_ALL trên 60 rollout") == ["round_report"] or "compare_runs_60" in registry.forced_tools("So M với C_ALL, B_ALL trên 60 rollout")
+    assert registry.forced_tools("Kết quả thi lại của C70_R1 sau khi train lại thế nào?") == ["round_report"]
+    assert {"rollouts", "conditions", "train_log", "benchmark", "run_card"} <= set(registry.DEEP_TOOLS)
+    for page, name in (("#/eval", "rollouts"), ("#/follow", "conditions"), ("#/sim", "rollouts"), ("#/runs", "train_log"), ("#/tasks", "benchmark")):
+        assert name in registry.tool_names_for(page), page

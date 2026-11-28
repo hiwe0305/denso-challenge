@@ -17,6 +17,7 @@ from .tools_data import (
     lineage,
     qa_summary,
 )
+from .tools_objects import benchmark, conditions, rollout_get, rollouts, run_card, train_log
 from .tools_ops import KINDS, findings, job_get, job_list, open_page, propose_job
 from .tools_project import (
     colab_sessions,
@@ -56,7 +57,8 @@ MAX_OFFERED = 7  # plus open_page
 ANALYSIS_TOOLS = ["round_report", "round_diagnosis", "pair_comparisons"]
 # what a deep analysis may read in a row: the round's facts first, then failures, training,
 # other rounds side by side and the project's next steps (Hiếu, 28/11/2026)
-DEEP_TOOLS = [*ANALYSIS_TOOLS, "failure_table", "train_progress", "rounds_side_by_side", "project_status"]
+DEEP_TOOLS = [*ANALYSIS_TOOLS, "failure_table", "train_progress", "rounds_side_by_side", "project_status",
+              "rollouts", "conditions", "train_log", "run_card", "benchmark", "rollout_get"]  # fmt: skip
 
 # The step names the reasoning trace shows (vi, en); web/chat.js TOOL_LABELS holds the same pairs
 TOOL_LABELS: dict[str, tuple[str, str]] = {
@@ -69,6 +71,12 @@ TOOL_LABELS: dict[str, tuple[str, str]] = {
     "project_status": ("Diễn tiến dự án", "Project status"),
     "compare_runs_60": ("So sánh 60 lượt", "60 rollouts compared"),
     "colab_sessions": ("Phiên Colab", "Colab sessions"),
+    "rollouts": ("Các lượt thi", "Rollouts"),
+    "rollout_get": ("Chi tiết một lượt thi", "One rollout"),
+    "conditions": ("Các điều kiện thi", "Conditions"),
+    "train_log": ("Log training", "Training log"),
+    "benchmark": ("Kết quả chuẩn", "Benchmarks"),
+    "run_card": ("Toàn bộ chuỗi của run", "Run end to end"),
     "ego_summary": ("Video egocentric", "Egocentric video"),
     "catalog_search": ("Tìm bộ dữ liệu", "Dataset search"),
     "dataset_stats": ("Thống kê bộ dữ liệu", "Dataset statistics"),
@@ -141,6 +149,20 @@ TOOLS: dict[str, tuple[ToolFn, str, str, dict[str, Any]]] = {
                        P()),
     "colab_sessions": (colab_sessions, "/sessions", "The Colab sessions of the index: each with its GPU, state (stopped, stale, running) and last heartbeat, whether any runs, and when the index was built. Call this for 'is a job or Colab session running', 'which GPU', 'phiên Colab nào đang chạy'.",
                        P()),
+    "rollouts": (rollouts, "/rollouts", "Every rollout of the jig round (run M, 180 rollouts), filtered by run, level, seed, repeat, failure label or success and sorted by distance, yaw or simulated time: up to 30 rows, each naming its run, level, seed, repeat, failure, distance to target (cm), yaw (deg), simulated time (s), the first failed step and a link to its follow page; then statistics the code computed on the whole filtered set: counts, distance bands (≤ 5 / 5–7,5 / 7,5–10 / > 10 cm, adding up to n), the first failed step by failure and level, simulated time of successes and failures (mean, median), distance and yaw p50/p90. Call this for 'which rollout', 'farthest', 'how many rollouts between 5 and 7,5 cm', 'how long did failures take', 'at which step did the tilt happen' (lượt nào, xa nhất, từng lượt, bao nhiêu lượt lệch 5–7,5 cm, thời gian mô phỏng, hỏng ở bước nào).",
+                 P(run=("string", "run id, e.g. M"), level=("integer", "1 or 2"), seed=("integer", "condition seed, e.g. 1000107"), repeat=("integer", "0, 1 or 2"),
+                   failure=("string", "failure label, e.g. L-PLACE-POSE, L-TRAY-TILT"), success=("boolean", "true for successes, false for failures"),
+                   sort=("string", "dist_cm | yaw_deg | sim_s"), order=("string", "desc (default) | asc"), limit=("integer", "max rows, ≤ 30"))),
+    "rollout_get": (rollout_get, "/rollout", "ONE rollout of the jig round by ep (e.g. M/l2-s1000107-r1) or run, level, seed and repeat: the time each step latched, the step it failed at, distance, yaw, tray height and its follow link.",
+                    P(ep=("string", "rollout id, e.g. M/l2-s1000107-r1"), run=("string", "run id"), level=("integer", "level"), seed=("integer", "seed"), repeat=("integer", "0, 1 or 2"))),
+    "conditions": (conditions, "/conditions", "The conditions (seeds) of the jig round, hardest first: successes out of the three repeats, the main failure, mean distance and yaw, the follow link; then the spread of successes by level (all three, two, one, none), checked against the round's repeat table. Call this for 'which seeds or conditions', 'failed all three repeats', 'where do the failures concentrate' (seed nào, điều kiện nào, cả 3 lượt, tập trung ở đâu).",
+                   P(run=("string", "run id"), level=("integer", "1 or 2"), failure=("string", "a failure label any repeat had"), passed=("integer", "successes out of the repeats, 0 to 3"), limit=("integer", "max rows, ≤ 60"))),
+    "train_log": (train_log, "/trainlog", "The training log of ONE run: the loss sampled to at most 20 points (step, value) and the validation loss, the first step from which the loss stays flat (with its rule), the eval/err metrics at the end of the W&B log as name and value, the end of the progress bar (steps, elapsed, it/s, exit code), speed, VM phases and GPU, and a line chart of those points. The loss and the eval/err in the log never measure the test result. Call this to read a training log, eval/err metrics, when the loss went flat, plateaus (đọc log training, eval/err, loss đi ngang từ bước nào).",
+                  P(run=("string", "run id, e.g. M or C_70"))),
+    "benchmark": (benchmark, "/benchmark", "The reference results in the index: the authors' Ψ₀ checkpoint on the two-table task (successes/n, level, simulator, source file), the earlier eval of policy C before round 1 by level, and one summary row of run M beside round 1 on 60 rollouts. A paper figure only when the index has one; otherwise missing=paper. Call this for benchmark, the authors' checkpoint, Ψ₀/psi0, the two-table task, the paper (benchmark, checkpoint của tác giả, hai bàn, paper).",
+                  P()),
+    "run_card": (run_card, "/runcard", "ONE run end to end: its train set (the parts really used by kind and story, beside the batch each came from, and the card's QA), its training (steps, GPU, loss trend), its test result (headline, by level, the place step), its failures, cost and sources. Never the test result of a run that is not presented. Call this for a run end to end, 'the whole chain of run M', 'walk me through' (toàn bộ chuỗi, từ đầu đến cuối, end to end).",
+                 P(run=("string", "run id, e.g. M"))),
     "catalog_search": (catalog_search, "/catalog", "List datasets in the catalog. Use for 'what datasets', 'which sets are teleop/egocentric/synthetic', find a dataset by text.",
                        P(q=("string", "free text"), data_type=("string", "egocentric | teleop | synthetic"), task=("string", "tray | two_table"), status=("string", "current | upstream"), limit=("integer", "max rows"))),
     "dataset_stats": (dataset_stats, "/stats", "Statistics of ONE dataset: episodes, hours, frames, fps, size, length histogram.",
@@ -186,8 +208,11 @@ PAGE_TOOLS: dict[str, list[str]] = {
         "qa_summary",
         "lineage",
     ],
-    "runs": ["run_list", "run_metrics", "run_compare", "log_tail", "ledger_query"],
-    "eval": ["eval_summary", "eval_failures", "loop_proposals", "run_list"],
+    "runs": ["run_list", "run_metrics", "train_log", "run_compare", "ledger_query"],
+    "eval": ["rollouts", "conditions", "rollout_get", "eval_summary", "eval_failures", "loop_proposals", "run_list"],
+    "sim": ["rollouts", "conditions", "rollout_get", "run_list"],
+    "follow": ["rollouts", "conditions", "rollout_get", "run_list"],
+    "tasks": ["benchmark", "run_list", "eval_summary"],
     "loop": ["eval_summary", "eval_failures", "loop_proposals", "run_list"],
     "jobs": ["colab_sessions", "job_list", "job_get", "log_tail", "propose_job", "qa_summary"],
     "qa": ["findings", "job_get", "log_tail", "propose_job"],
@@ -421,6 +446,34 @@ SESSION_RX = re.compile(r"\bcolab\b|phiên|\bsessions?\b|\bVMs?\b|máy ảo|\bGP
 RUNNING_RX = re.compile(r"đang chạy|còn chạy|đang bật|running|active|\bnow\b", re.I)
 
 
+# lookups by object (design 29/11/2026, P1): a question about rollouts, conditions, a training
+# log, the benchmarks or one run end to end reads that object's own rows and statistics
+BENCH_RX = re.compile(r"benchmark|checkpoint (của )?tác giả|authors?'? checkpoint|Ψ\s?[0₀]|\bpsi\s?[0₀]\b|hai bàn|two[- ]tables?|\bpaper\b|bài báo", re.I)
+RUN_CARD_RX = re.compile(r"toàn bộ chuỗi|trọn (vẹn )?chuỗi|cả chuỗi|từ đầu (đến|tới) cuối|end[- ]to[- ]end|walk me through|the whole chain", re.I)
+TRAIN_LOG_RX = re.compile(r"eval/err|\berr_l\d|đi ngang|chững lại|plateau|\bflat(ten\w*)?\b|đọc log|read (the )?(training )?logs?|"
+                          r"loss.{0,40}(từ|ở|tại) (khoảng )?bước nào|(bất thường|gián đoạn).{0,60}\blogs?\b|\blogs?\b.{0,60}(bất thường|gián đoạn)|"
+                          r"what the logs? tell|anomal\w* in the (training )?log", re.I)  # fmt: skip
+CONDITIONS_RX = re.compile(r"seed nào|những seed|các seed|điều kiện nào|những điều kiện|cả (3|ba) lượt|tất cả (3|ba) lượt|"
+                           r"which (seeds?|conditions?)|all (3|three) repeats|every repeat", re.I)  # fmt: skip
+ROLLOUTS_RX = re.compile(r"lượt nào|những lượt|các lượt (hỏng|thành công|đặt|nghiêng|lệch)|từng lượt|xa nhất|lệch (nhiều|xa) nhất|"
+                         r"\d+(?:[,.]\d+)?\s*(đến|tới|-|–)\s*\d+(?:[,.]\d+)?\s*cm|thời gian mô phỏng|mô phỏng (mất|bao lâu)|"
+                         r"(hỏng|nghiêng|lệch|rơi).{0,40}bước nào|bước nào.{0,40}(hỏng|nghiêng)|đặc điểm (gì )?chung|"
+                         r"which rollouts?|farthest|furthest|rollouts? (between|from) \d|simulated time|sim time|at which step", re.I)  # fmt: skip
+
+
+def object_tool(question: Any) -> str | None:
+    """The lookup by object a question asks for (P1), or None."""
+    q = str(question or "")
+    if asks_hidden(q) or _EARLIER_RX.search(q):
+        return None  # the earlier eval of policy C has its own lookups (eval_summary, eval_failures)
+    for rx, name in ((BENCH_RX, "benchmark"), (RUN_CARD_RX, "run_card"), (TRAIN_LOG_RX, "train_log"),
+                     (ROLLOUTS_RX, "rollouts"), (CONDITIONS_RX, "conditions")):  # fmt: skip
+        # a rollout asked for with its seed ("lượt nào ..., seed nào") is a rollout, not a condition
+        if rx.search(q) and (name == "benchmark" or not _dataset_in(strip_round_refs(q))):
+            return name
+    return None
+
+
 def forced_tools(question: Any, route: Any = None) -> list[str]:
     """Every tool the code runs itself, in order, before the model writes anything (see
     ``forced_tool``). Three questions need more than one lookup or a lookup ``forced_tool`` does
@@ -443,6 +496,8 @@ def forced_tools(question: Any, route: Any = None) -> list[str]:
         return ["colab_sessions"]
     if names_planned(q) and not runs_named(q):
         return ["project_status"]  # a run the docs plan (control run K): the next step that names it
+    if obj := object_tool(q):
+        return [obj]  # rollouts, conditions, a training log, the benchmarks, one run end to end
     if COMPARE60_RX.search(q) and not _dataset_in(strip_round_refs(q)) and not asks_hidden(q):
         return ["compare_runs_60"]  # M beside round 1 on the 60-rollout ladder
     if RANK_RX.search(q) and not _dataset_in(strip_round_refs(q)):
