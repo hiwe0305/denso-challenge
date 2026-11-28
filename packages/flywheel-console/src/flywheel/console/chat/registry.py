@@ -383,7 +383,28 @@ def latest_round(task: Any = None) -> str:
     return str(best["id"]) if best else ""
 
 
-def forced_tools(question: Any) -> list[str]:
+# a question about the page itself ("Trang này đang cho tôi thấy gì?", "Giải thích bộ dữ liệu này"):
+# read the page's own lookup, never the round report by default (test of 28/11/2026, K1, K2)
+PAGE_Q_RX = re.compile(r"trang này|màn hình này|trang (hiện tại|đang mở|đang xem)|this (page|screen)|"
+                       r"(bộ|tập) (dữ liệu )?này|dataset này|this (data)?set|this dataset|"
+                       r"đang (cho|hiển thị|thể hiện|trình bày)[^?.]{0,25}\bgì|what (am i|are we) (looking at|seeing)|what does (it|this) show", re.I)  # fmt: skip
+
+
+def page_tool(route: Any) -> str | None:
+    """The lookup that describes a page: the cost page its ledger, an open dataset its own
+    statistics and card, the data page the catalog, the runs page the training, the diagnosis
+    and loop pages the diagnosis, a round page the round. None for a page with no such lookup."""
+    page = page_of(route)
+    if page == "data":
+        return "dataset_stats" if re.search(r"data/[^/?#]+", str(route or "")) else "catalog_search"
+    name = {"cost": "ledger_query", "runs": "train_progress", "diagnose": "round_diagnosis", "loop": "round_diagnosis",
+            "egoflow": "ego_summary"}.get(page)  # fmt: skip
+    if name is None and page in ROUND_PAGES:
+        name = "round_report"
+    return name if name and usable(name) else None
+
+
+def forced_tools(question: Any, route: Any = None) -> list[str]:
     """Every tool the code runs itself, in order, before the model writes anything (see
     ``forced_tool``). Three questions need more than one lookup or a lookup ``forced_tool`` does
     not give:
@@ -397,6 +418,8 @@ def forced_tools(question: Any) -> list[str]:
     q = str(question or "")
     if asks_held(q) and not _LOOKUP_RX.search(q):
         return ["round_report"]
+    if route is not None and PAGE_Q_RX.search(q) and (pt := page_tool(route)):
+        return [pt]
     if COMPARE60_RX.search(q) and not _dataset_in(strip_round_refs(q)) and not asks_hidden(q):
         return ["compare_runs_60"]  # M beside round 1 on the 60-rollout ladder
     if RANK_RX.search(q) and not _dataset_in(strip_round_refs(q)):
