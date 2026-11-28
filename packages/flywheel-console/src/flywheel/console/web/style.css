@@ -4483,3 +4483,95 @@ a.lineage-box:hover {
 .ladder-table td.num { white-space: nowrap; }
 .ladder-notes { margin: 10px 0 0; padding-left: 18px; color: var(--soft); display: grid; gap: 2px; }
 .ladder-table tbody tr:last-child > * { border-bottom: 0; }
+
+/* ---------------------------------------------------------------- eval videos (#/follow, #/sim) */
+.eval-player {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eval-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 8px;
+}
+
+.eval-player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.eval-player-bar .mode-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.eval-video-block {
+  margin-top: 16px;
+}
+
+.eval-video-block h3 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+
+.eval-video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.eval-video-card {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.eval-video-card.is-ok {
+  border-left: 3px solid var(--success);
+}
+
+.eval-video-card.is-fail {
+  border-left: 3px solid var(--danger);
+}
+
+.eval-video-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eval-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.eval-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.eval-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}

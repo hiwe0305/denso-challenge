@@ -131,6 +131,137 @@ export function failureLabel(code) {
   return code && hasI18nKey(key) ? t(key) : String(code ?? "");
 }
 
+// ---------------------------------------------------------------- eval videos
+// One eval rollout's head-camera video (story.jig rollouts[].video and conditions[].trials[]
+// .video, index/jig.py; served by /evalmedia/, server/evalmedia.py, whitelist of the seed's
+// videos.json). Only a URL of that mount is ever played; anything else shows no player.
+const EVAL_VIDEO_URL = /^\/evalmedia\/[A-Za-z0-9_.-]+\/\d+\/(left|right)$/;
+const EVAL_SIDES = ["left", "right"];
+
+export function safeEvalVideoUrl(url) {
+  return typeof url === "string" && EVAL_VIDEO_URL.test(url) ? url : null;
+}
+
+// The outcome words of a rollout: "Thành công", else its failure label (W1, W10).
+export function rolloutOutcomeText(r) {
+  if (r && r.success) return t("exp.rolloutSuccess");
+  return r && r.failure ? failureLabel(r.failure) : t("exp.rolloutFail");
+}
+
+// <video controls preload="metadata"> with a left/right camera switch. The moov atom sits at
+// the end of these files, so the browser reads it with a Range request (server send_file).
+// Switching camera keeps the time and the play state.
+export function renderEvalPlayer(video, { side = "left" } = {}) {
+  const urls = {};
+  for (const k of EVAL_SIDES) urls[k] = safeEvalVideoUrl(video && video[k]);
+  if (!urls.left && !urls.right) {
+    return el("p", { className: "muted tiny", text: t("video.none") });
+  }
+  let cur = urls[side] ? side : urls.left ? "left" : "right";
+  const player = el("video", {
+    className: "eval-video",
+    controls: true,
+    preload: "metadata",
+    playsinline: true,
+    src: urls[cur],
+  });
+  const buttons = {};
+  const pick = (next) => {
+    if (next === cur || !urls[next]) return;
+    const at = player.currentTime || 0;
+    const playing = !player.paused;
+    cur = next;
+    player.addEventListener(
+      "loadedmetadata",
+      () => {
+        try {
+          player.currentTime = at;
+        } catch {
+          // a time past the other file's end: start from 0
+        }
+        if (playing) player.play().catch(() => {});
+      },
+      { once: true }
+    );
+    player.src = urls[next];
+    for (const k of EVAL_SIDES) {
+      buttons[k].classList.toggle("is-active", k === cur);
+      buttons[k].setAttribute("aria-pressed", String(k === cur));
+    }
+  };
+  for (const k of EVAL_SIDES) {
+    buttons[k] = el("button", {
+      type: "button",
+      className: cls("mode-btn", k === cur && "is-active"),
+      "aria-pressed": String(k === cur),
+      disabled: !urls[k],
+      text: k === "left" ? t("video.sideLeft") : t("video.sideRight"),
+      onClick: () => pick(k),
+    });
+  }
+  return el("div", { className: "eval-player" }, [
+    player,
+    el("div", { className: "eval-player-bar" }, [
+      el("span", { className: "tiny muted", text: t("video.camera") }),
+      el(
+        "div",
+        { className: "mode-seg", role: "group", "aria-label": t("video.camera") },
+        EVAL_SIDES.map((k) => buttons[k])
+      ),
+    ]),
+  ]);
+}
+
+// Stop a player and let go of its file: a closed dialog or a redrawn card keeps no download.
+export function releaseEvalVideos(root) {
+  for (const v of root.querySelectorAll("video")) {
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+  }
+}
+
+// The same player in a modal dialog (rollout cards of #/sim). Closes on Esc, the close button,
+// a click on the backdrop and a route change.
+export function openEvalPlayer(r) {
+  if (!r || typeof document === "undefined") return null;
+  const dlg = el("dialog", {
+    className: "eval-dialog",
+    "aria-label": t("video.dialogLabel", { ep: r.ep || `#${r.i ?? ""}` }),
+  });
+  const close = () => {
+    if (dlg.open) dlg.close();
+  };
+  dlg.addEventListener("close", () => {
+    releaseEvalVideos(dlg);
+    dlg.remove();
+  });
+  dlg.addEventListener("click", (ev) => {
+    if (ev.target === dlg) close();
+  });
+  dlg.append(
+    el("div", { className: "eval-dialog-head" }, [
+      el("b", { className: "mono", text: r.ep || `#${r.i ?? ""}` }),
+      el("span", {
+        className: "mini-tag mono",
+        text: `L${r.level ?? "-"} · seed ${r.seed ?? "-"} · #${r.repeat ?? 0}`,
+      }),
+      el("span", {
+        className: cls("chip", !r.success && "danger"),
+        title: r.failure || "",
+        text: rolloutOutcomeText(r),
+      }),
+      el("span", { className: "grow" }),
+      el("button", { type: "button", className: "btn", text: t("analysis.close"), onClick: close }),
+    ]),
+    renderEvalPlayer(r.video)
+  );
+  document.body.append(dlg);
+  onRouteCleanup(close);
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  return dlg;
+}
+
 // Pure inline markdown cleaner for document quotes (F1): strips **, backticks,
 // outer table pipes, and converts inner pipes to middle dots. Always used with textContent.
 export function cleanInlineMarkdown(raw) {

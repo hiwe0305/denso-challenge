@@ -26,6 +26,9 @@ import {
   renderRoundEmpty,
   renderRoundLinks,
   renderSourceCitation,
+  renderEvalPlayer,
+  releaseEvalVideos,
+  rolloutOutcomeText,
   renderStatStrip,
   renderStateChip,
   scopeStoryForTask,
@@ -2374,6 +2377,34 @@ export function renderBasePage() {
 // ============================================================================
 // #/follow — Follow One Case
 // ============================================================================
+// The repeats of one condition side by side, each with its video (trials[].video, index/jig.py)
+// and its outcome. Nothing when no trial has a video (a round without a videos manifest).
+export function renderFollowVideos(cond) {
+  const trials = (cond && Array.isArray(cond.trials) ? cond.trials : []).slice();
+  if (!trials.some((tr) => tr && tr.video)) return null;
+  trials.sort((a, b) => (a.repeat ?? 0) - (b.repeat ?? 0));
+  return el("div", { className: "eval-video-block" }, [
+    el("h3", { text: t("video.followTitle", { n: formatNumber(trials.length) }) }),
+    el(
+      "div",
+      { className: "eval-video-grid" },
+      trials.map((tr) =>
+        el("article", { className: cls("eval-video-card", tr.success ? "is-ok" : "is-fail") }, [
+          el("div", { className: "eval-video-head" }, [
+            el("b", { className: "mono", text: t("video.repeat", { k: tr.repeat ?? 0 }) }),
+            el("span", {
+              className: cls("chip", !tr.success && "danger"),
+              title: tr.failure || "",
+              text: rolloutOutcomeText(tr),
+            }),
+          ]),
+          renderEvalPlayer(tr.video),
+        ])
+      )
+    ),
+  ]);
+}
+
 export function renderFollowPage(ctx) {
   const wrap = el("div", {});
   wrap.appendChild(renderLoadingView(t("follow.title")));
@@ -2391,7 +2422,26 @@ export function renderFollowPage(ctx) {
       const jigConds =
         story.jig && Array.isArray(story.jig.conditions) ? story.jig.conditions : [];
       const failConds = jigConds.filter((c) => c.pass_k < c.n_rep);
-      const visibleConds = filterMode === "fail" && failConds.length > 0 ? failConds : jigConds;
+      // every repeat successful: with failConds, a split of the 60 conditions
+      const okConds = jigConds.filter((c) => c.n_rep > 0 && c.pass_k === c.n_rep);
+      // failure labels of the trials, most rollouts first (the filter's "by label" options)
+      const labelCounts = new Map();
+      for (const c of jigConds) {
+        for (const tr of c.trials || []) {
+          if (!tr.success && tr.failure) labelCounts.set(tr.failure, (labelCounts.get(tr.failure) || 0) + 1);
+        }
+      }
+      const labels = [...labelCounts.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+      const byLabel = (code) => jigConds.filter((c) => (c.trials || []).some((tr) => !tr.success && tr.failure === code));
+      if (filterMode.startsWith("label:") && !labelCounts.has(filterMode.slice(6))) filterMode = "fail";
+      const visibleConds =
+        filterMode === "fail" && failConds.length > 0
+          ? failConds
+          : filterMode === "ok" && okConds.length > 0
+            ? okConds
+            : filterMode.startsWith("label:")
+              ? byLabel(filterMode.slice(6))
+              : jigConds;
 
       if (!selectedKey || !visibleConds.some((c) => `${c.level}:${c.seed}` === selectedKey)) {
         const pick = visibleConds[0] || jigConds[0] || null;
@@ -2402,6 +2452,7 @@ export function renderFollowPage(ctx) {
         jigConds[0] ||
         null;
 
+      releaseEvalVideos(wrap); // the players of the condition shown before stop downloading
       setChildren(
         wrap,
         ...renderCrumbHeading({
@@ -2437,10 +2488,25 @@ export function renderFollowPage(ctx) {
                       text: t("exp.followFilterFailOnly", { count: formatNumber(failConds.length) }),
                     }),
                     el("option", {
+                      value: "ok",
+                      selected: filterMode === "ok",
+                      text: t("exp.followFilterOkOnly", { count: formatNumber(okConds.length) }),
+                    }),
+                    el("option", {
                       value: "all",
                       selected: filterMode === "all",
                       text: t("exp.followFilterAllConds", { count: formatNumber(jigConds.length) }),
                     }),
+                    ...labels.map(([code]) =>
+                      el("option", {
+                        value: `label:${code}`,
+                        selected: filterMode === `label:${code}`,
+                        text: t("exp.followFilterLabel", {
+                          label: failureLabel(code),
+                          count: formatNumber(byLabel(code).length),
+                        }),
+                      })
+                    ),
                   ]
                 ),
                 el(
@@ -2515,6 +2581,7 @@ export function renderFollowPage(ctx) {
                   )
                 ),
               ]),
+              renderFollowVideos(activeCond),
             ])
           : null,
 
