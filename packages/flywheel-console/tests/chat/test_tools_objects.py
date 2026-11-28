@@ -186,3 +186,25 @@ def test_conditions_sort_hardest_first_and_match_repeat_dist(idx: ConsolePaths) 
     assert "PASS_SPREAD | run=M | level=2 | conditions=30 | repeats=3 | succeeded_in_all=10 | succeeded_in_two=9 | succeeded_in_one=11 | succeeded_in_none=0 | matches_repeat_dist=yes" in t
     assert "C70_R1" not in t
     assert "matching=30" in ask("conditions", "Điều kiện nào khó nhất ở mức 2?")["model"]
+
+
+# ------------------------------------------------------------------ train_log
+def test_train_log_samples_the_loss_and_splits_metric_names(idx: ConsolePaths) -> None:
+    _objects(idx)
+    res = ask("train_log", "Log training của M nói gì?")
+    t = res["model"]
+    loss = [ln for ln in t.splitlines() if ln.startswith("LOSS |")]
+    assert 2 <= len(loss) <= 20 and loss[0] == "LOSS | run=M | step=0 | value=45,0000"
+    assert "METRIC | run=M | name=eval/unknown/err_l1_target_yaw | value=0,05543" in t
+    assert "METRIC | run=M | name=train/epoch | value=1" in t and "METRIC_NOTE | run=M | more_metrics_not_in_tail=5" in t
+    assert "LOG_END | run=M | steps_done=100000 | steps_total=100000 | elapsed=8:24:47 | it_per_s=1,32 | loss_at_end=0,185 | exit_code=0" in t
+    assert "TRAIN_LOG | round=jig-r1 | run=M | steps=100000/100000" in t and "wandb.ai" not in t
+    assert "READING | text=Loss train không phải thước đo kết quả." in t and "flat_from_step=" in t
+    pts = res["ui"]["series"][0]["points"]
+    assert res["ui"]["type"] == "line" and len(pts) == len(loss) and pts[0] == [0, 45.0]
+
+
+def test_train_log_of_the_held_run_gives_training_only(idx: ConsolePaths) -> None:
+    _objects(idx)
+    t = ask("train_log", "Log train của C70_R1", rnd="r1")["model"]
+    assert "TRAIN_LOG | round=r1 | run=C70_R1 | steps=40000/40000" in t and "successes" not in t and "4/60" not in t
