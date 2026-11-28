@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import yaml
 from flywheel.console.paths import active
 
 from .common import (
@@ -40,6 +41,81 @@ def poster_ok(url: Any) -> bool:
 
 def _row(ds: str) -> dict[str, Any]:
     return next(x for x in catalog()["rows"] if x["id"] == ds)
+
+
+def _card(ds: str) -> dict[str, Any] | None:
+    """The dataset card the catalog row names (``fwdata/datasets/_cards/<id>.yaml``), or None."""
+    ref = str(_row(ds).get("card") or "")
+    if not ref.startswith("fwdata/"):
+        return None
+    path = active().fw_root / ref[len("fwdata/") :]
+    if not allowed(path) or not path.is_file():
+        return None
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _catalog_id(name: Any) -> str | None:
+    """The catalog row a card's name points at (its id or an alias); None when not presented."""
+    for r in catalog().get("rows", []):
+        if name == r["id"] or name in (r.get("aliases") or []):
+            return str(r["id"])
+    return None
+
+
+def card_rows(ds: str, ctx: dict[str, Any]) -> list[str]:
+    """What the card of ``ds`` records: counts, parts, QA decisions, known issues, parents with
+    the share taken from each, and the presented runs trained on it (test of 28/11/2026, K2, E5).
+    A parent that is not a presented catalog row is left out; so is a run whose result is held."""
+    from .tools_round import Say, held_runs, manifest
+    from .tools_round import _row as kv
+
+    say = Say(ctx.get("lang"))
+    row, c = _row(ds), _card(ds) or {}
+    counts, q, lin = c.get("counts") or {}, c.get("quality") or {}, c.get("lineage") or {}
+    out: list[str] = []
+    if c:
+        out.append(
+            kv("CARD", dataset=ds, card=c.get("id"), alias=c.get("alias"), status=c.get("status"),
+               kind=c.get("kind"), story=lin.get("story"), episodes=counts.get("episodes"),
+               frames=counts.get("frames"), hours=counts.get("hours"),
+               scene=(c.get("scene") or {}).get("jig"))
+        )  # fmt: skip
+        for part in lin.get("parts") or []:
+            if isinstance(part, dict) and _catalog_id(part.get("release")):
+                rel, n_part = part.get("release"), part.get("n")
+                out.append(kv("PART", dataset=ds, release=rel, episodes=n_part))
+        dec = q.get("qa_decisions") or {}
+        if isinstance(dec, dict) and dec:
+            kept, dropped = dec.get("kept"), dec.get("dropped")
+            out.append(kv("QA_DECISIONS", dataset=ds, kept=kept, dropped=dropped))
+        for issue in q.get("known_issues") or []:
+            out.append(kv("KNOWN_ISSUE", dataset=ds, text=issue))
+        n = counts.get("episodes")
+        for parent in lin.get("parents") or []:
+            pid = _catalog_id(parent)
+            if pid is None:
+                continue
+            pn = _row(pid).get("episodes")
+            cut = isinstance(n, int) and isinstance(pn, int) and n < pn
+            share = say.frac(n, pn) if cut else None
+            out.append(
+                kv("PARENT", dataset=ds, parent=pid, parent_episodes=pn,
+                   episodes=n if share else None, share_of_parent=share)
+            )  # fmt: skip
+        for sup in c.get("superseded_by") or []:
+            if _catalog_id(sup):
+                out.append(kv("SUPERSEDED_BY", dataset=ds, by=sup))
+    names = {ds, str(c.get("id") or ""), *(row.get("aliases") or [])} - {""}
+    held = set(held_runs())
+    for rnd in manifest().get("rounds") or []:
+        for x in rnd.get("runs") or []:
+            if isinstance(x, dict) and x.get("train_set") in names and x.get("id") not in held:
+                out.append(kv("TRAINED_ON", dataset=ds, run=x.get("id"), round=rnd.get("id")))
+    return out
 
 
 def catalog_search(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
@@ -119,6 +195,7 @@ def dataset_stats(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
             "histogram '%s': %d values, mode bin %.4g-%.4g (%d)"  # noqa: UP031
             % (h.get("label"), tot, mid["lo"], mid["hi"], mid["c"])
         )
+    lines += card_rows(ds, ctx)
     return result({"type": "group", "items": specs}, "\n".join(lines))
 
 

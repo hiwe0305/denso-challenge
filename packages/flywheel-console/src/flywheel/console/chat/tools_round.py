@@ -288,6 +288,26 @@ def round_named(question: Any, current: Any = None) -> str:
     return cur
 
 
+# chat shorthand read as the words it stands for ("kq run m sao r": the result of run M; test of
+# 28/11/2026, M2). "k" is left alone: it is also the control run K.
+_SHORTHAND = ((re.compile(r"(?<![\w])kq(?![\w])", re.I), "kết quả"), (re.compile(r"(?<![\w])ntn(?![\w])", re.I), "như thế nào"),
+              (re.compile(r"(?<![\w])ko(?![\w])", re.I), "không"))  # fmt: skip
+
+
+def normalize_question(question: Any) -> str:
+    """The question the router reads: chat shorthand spelled out, and a presented run written in
+    lower case after "run", "lượt" or "bản" ("run m") in its own case ("run M"). A lone "m" is
+    left as it is: it may be another word. Hidden runs are not in the rounds, so never matched."""
+    q = str(question or "")
+    for rx, word in _SHORTHAND:
+        q = rx.sub(word, q)
+    held = set(held_runs())
+    for run in sorted({x for r in _rounds() for x in _plain_runs(r)} - held):
+        if run.lower() != run:
+            q = re.sub(r"(?<![\w])((?i:run|lượt|bản))\s+" + re.escape(run.lower()) + r"(?![\w])", r"\1 " + run, q)
+    return q
+
+
 def strip_round_refs(question: Any) -> str:
     """The question without its round references (round ids, "vòng 1", "run M"), so the router
     does not take them for a dataset or a run lookup."""

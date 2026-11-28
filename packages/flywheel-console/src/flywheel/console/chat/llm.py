@@ -626,6 +626,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         seed_ok = True
     except ManifestUnreadable:
         seed_ok = False
+    if seed_ok:
+        rq = tools_round.normalize_question(rq)  # "kq run m" routes as "kết quả run M" (M2)
     # the round of the turn: one the question names, else the one chosen in the top bar; every
     # tool reads it and every number of the answer is checked against it (A2, A4)
     try:
@@ -641,7 +643,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     mode = str(body.get("mode") or "ask").strip().lower()
     deep = mode == "investigate"
     names = registry.offered_names(context.get("route"), rq) if seed_ok else []
-    forced_all = registry.forced_tools(rq) if seed_ok else []
+    forced_all = registry.forced_tools(rq, context.get("route")) if seed_ok else []
     forced = forced_all[0] if forced_all else None
     if deep and seed_ok:
         # deep analysis always starts from the round's facts; the model may then look further,
