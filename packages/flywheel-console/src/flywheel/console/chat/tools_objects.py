@@ -76,6 +76,7 @@ _FAIL_WORDS = (
     ("L-ONE-HAND", r"một tay|one hand"),
 )
 _FAILED_RX = re.compile(r"lượt hỏng|lượt thất bại|bị hỏng|\bhỏng\b|thất bại|\bfail(ed|ures?|ing)?\b", re.I)
+_RANGE_RX = re.compile(r"\d+(?:[,.]\d+)?\s*(?:đến|tới|-|–|to|and)\s*\d+(?:[,.]\d+)?\s*cm", re.I)
 _VERSUS_RX = re.compile(r"so với|so sánh|khác (gì|nhau)|\bvs\.?\b|versus|compared?|against", re.I)
 _SUCCESS_RX = re.compile(r"thành công|\bsuccess(es|ful)?\b|\bpassed\b", re.I)
 _LEVEL_RX = re.compile(r"(?:mức|level|\bL)\s*([0-9])\b", re.I)
@@ -207,7 +208,9 @@ def _filters(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     A question that sets two groups against each other ("lượt hỏng so với lượt thành công") gets
     no outcome or failure filter: both groups are in the statistics."""
     q = str(ctx.get("question") or "") if not args else ""
-    versus = bool(_VERSUS_RX.search(q))
+    # two groups set against each other, or a distance range ("5 đến 7,5 cm"): every rollout
+    # counts, whatever its label ("đặt lệch 5 đến 7,5 cm" asks where trays ended, P4)
+    versus = bool(_VERSUS_RX.search(q) or _RANGE_RX.search(q))
     f: dict[str, Any] = {}
     lv, seed, rep = args.get("level"), args.get("seed"), args.get("repeat")
     if q and (m := _LEVEL_RX.search(q)):
@@ -271,6 +274,8 @@ def distance_bands(say: Say, rows: list[dict[str, Any]], run: Any = None) -> lis
                                          ("to_cm", say.num(hi, 1) if hi is not None else None), ("rollouts", len(inb)), ("successes", sum(inb))]))  # fmt: skip
     for t in WITHIN_CM:
         out.append(row("DISTANCE_WITHIN", [("run", run), ("within_cm", say.num(t, 1)), ("rollouts", sum(1 for x, _ in have if x <= t))]))
+    std = 5.0  # the success standard of the jig round, the top of the first band
+    out.append(row("DISTANCE_OUTSIDE", [("run", run), ("outside_cm", say.num(std, 1)), ("rollouts", sum(1 for x, _ in have if float(x) > std))]))
     gone = len(d) - len(have)
     out.append(row("DISTANCE_BANDS_TOTAL", [("run", run), ("rollouts", len(d)), ("with_distance", len(have)), ("without_distance", gone or None)]))
     return out
@@ -612,11 +617,20 @@ def train_log(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
                 lines.append(row("METRIC_NOTE", [("run", run), ("more_metrics_not_in_tail", int(m.group(1)))]))
         end = next((m for ln in tail if (m := _END_RX.search(ln))), None)
         ex = next((m for ln in tail if (m := _EXIT_RX.search(ln))), None)
+        covered = None
+        if end:
+            h, mi, se = ([0, 0] + [int(x) for x in end.group(3).split(":")])[-3:]
+            covered = int((3600 * h + 60 * mi + se) * float(end.group(4)))
         if end or ex:
+            resumed = covered is not None and end is not None and covered < 0.9 * int(end.group(1))
             lines.append(row("LOG_END", [("run", run), ("steps_done", int(end.group(1)) if end else None), ("steps_total", int(end.group(2)) if end else None),
                                          ("elapsed", end.group(3) if end else None), ("it_per_s", _num(say, float(end.group(4))) if end else None),
                                          ("loss_at_end", _num(say, float(end.group(5)), 3) if end and end.group(5) else None),
-                                         ("exit_code", int(ex.group(1)) if ex else None)]))  # fmt: skip
+                                         ("exit_code", int(ex.group(1)) if ex else None),
+                                         ("steps_at_bar_rate", covered if resumed else None),
+                                         ("bar_reading", say("thời gian × tốc độ của thanh tiến trình phủ ít bước hơn số nó đếm: thanh bắt đầu từ một checkpoint, run đã chạy tiếp sau gián đoạn",
+                                                             "the bar's elapsed time at its rate covers fewer steps than it counts: it started from a checkpoint, the run was resumed")
+                                          if resumed else None)]))  # fmt: skip
         lines.append(row("LOG_SOURCE", [("run", run), ("tail_lines", len(tail)), ("kind", say("cuối log W&B", "end of the W&B log"))]))
     else:
         lines.append(row("MISSING", [("run", run), ("missing", "train_log_tail")]))

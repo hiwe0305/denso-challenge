@@ -149,6 +149,10 @@ def test_rollouts_read_their_filters_from_the_question(idx: ConsolePaths) -> Non
     assert "matching=180" in far and "sorted_by=dist_cm desc" in far
     assert "sorted_by=sim_s desc" in ask("rollouts", "Lượt nào mất thời gian lâu nhất?")["model"]
     assert "matching=136" in ask("rollouts", "Các lượt thành công lệch bao nhiêu?")["model"]
+    # a distance range counts every rollout, whatever its label (P4)
+    p4 = ask("rollouts", "Bao nhiêu lượt của M đặt lệch trong khoảng 5 đến 7,5 cm?")["model"]
+    assert "matching=180" in p4 and "DISTANCE_BAND | run=M | band=5–7,5 cm | from_cm=5,0 | to_cm=7,5 | rollouts=16" in p4
+    assert "DISTANCE_OUTSIDE | run=M | outside_cm=5,0 | rollouts=34" in p4
     rep = ask("rollouts", "", args={"level": 1, "repeat": 0, "seed": 1000100})["model"]
     assert "matching=1 " in rep and "repeat=0" in rep
     en = ask("rollouts", "Which misplaced rollouts were farthest?", lang="en")["model"]
@@ -200,7 +204,7 @@ def test_train_log_samples_the_loss_and_splits_metric_names(idx: ConsolePaths) -
     assert 2 <= len(loss) <= 20 and loss[0] == "LOSS | run=M | step=0 | value=45,0000"
     assert "METRIC | run=M | name=eval/unknown/err_l1_target_yaw | value=0,05543" in t
     assert "METRIC | run=M | name=train/epoch | value=1" in t and "METRIC_NOTE | run=M | more_metrics_not_in_tail=5" in t
-    assert "LOG_END | run=M | steps_done=100000 | steps_total=100000 | elapsed=8:24:47 | it_per_s=1,32 | loss_at_end=0,185 | exit_code=0" in t
+    assert "LOG_END | run=M | steps_done=100000 | steps_total=100000 | elapsed=8:24:47 | it_per_s=1,32 | loss_at_end=0,185 | exit_code=0 | steps_at_bar_rate=39978 | bar_reading=" in t
     assert "TRAIN_LOG | round=jig-r1 | run=M | steps=100000/100000" in t and "wandb.ai" not in t
     assert "READING | text=Loss train không phải thước đo kết quả." in t and "flat_from_step=" in t
     pts = res["ui"]["series"][0]["points"]
