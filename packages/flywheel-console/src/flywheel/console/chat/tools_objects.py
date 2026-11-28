@@ -29,14 +29,20 @@ from .common import (
     cap,
     cols,
     fail,
+    norm,
     result,
     story,
     table,
     to_int,
 )
 from .tools_project import (
+    LOSS_NOTE,
     _Holds,
+    _loss,
     _num,
+    _phases,
+    _points,
+    _session_of,
     _sources,
     row,
 )
@@ -46,6 +52,7 @@ from .tools_round import (
     STEP,
     WITHHELD,
     Say,
+    manifest,
     round_named,
     runs_named,
 )
@@ -477,4 +484,149 @@ def conditions(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     out["model"] = cap("\n".join(lines), ROOM)
     out["round"] = rid
     out["sources"] = _sources(j.get("doc"))
+    return out
+
+
+# ------------------------------------------------------------------ train_log
+_METRIC_RX = re.compile(r"^wandb:\s+([\w./-]+)\s+(-?\d+(?:\.\d+)?(?:e-?\d+)?)\s*$")
+_MORE_RX = re.compile(r"^wandb:\s+\+(\d+)\s*\.\.\.")
+_END_RX = re.compile(r"(\d+)/(\d+)\s*\[([\d:]+)<[^,\]]*,\s*([\d.]+)it/s(?:,\s*loss=([\d.]+))?")
+_EXIT_RX = re.compile(r"train exit (\d+)")
+
+
+def _train_entries() -> list[tuple[str, dict[str, Any], str]]:
+    """(round, entry, kind) of every training entry: the jig round's runs, then round 1's."""
+    s = story()
+    j = s.get("jig") or {}
+    out = [(str(j.get("round") or ""), e, "jig") for e in j.get("runs") or [] if isinstance(e, dict) and e.get("branch")]
+    pair = next((str(r.get("id")) for r in manifest().get("rounds") or [] if isinstance(r, dict)
+                 and any(k in (r.get("index") or []) for k in ("story.pair", "story.runs"))), "")  # fmt: skip
+    out += [(pair, e, "pair") for e in s.get("runs") or [] if isinstance(e, dict) and e.get("branch")]
+    return out
+
+
+def _tail_of(run: str, entry: dict[str, Any], kind: str) -> list[str] | None:
+    """The log tail of this run: ``jig.train_log_tail`` for ``jig.log_run``; ``story.train_log_tail``
+    when it names the run's job."""
+    s = story()
+    j = s.get("jig") or {}
+    if kind == "jig" and str(j.get("log_run") or "") == run and isinstance(j.get("train_log_tail"), list):
+        return [str(x) for x in j["train_log_tail"]]
+    tail = s.get("train_log_tail")
+    job = str(entry.get("job") or "")
+    if isinstance(tail, list) and job and any(job in str(x) for x in tail):
+        return [str(x) for x in tail]
+    return None
+
+
+def _vm_phases(run: str, entry: dict[str, Any], kind: str) -> Any:
+    if isinstance(entry.get("vm_phases"), dict):
+        return entry["vm_phases"]
+    s = story()
+    j = s.get("jig") or {}
+    if kind == "jig" and str(j.get("log_run") or "") == run:
+        return j.get("vm_phases")
+    ph = s.get("vm_phases")
+    if isinstance(ph, dict) and any(norm(k).endswith(norm(run)) for k in ph if k.startswith("setup")):
+        return ph
+    return None
+
+
+def _sample(pts: list[tuple[float, float]], k: int) -> list[tuple[float, float]]:
+    if len(pts) <= k:
+        return pts
+    idx = sorted({round(i * (len(pts) - 1) / (k - 1)) for i in range(k)})
+    return [pts[i] for i in idx]
+
+
+def _flat_from(pts: list[tuple[float, float]]) -> int | None:
+    """The first step from which the mean loss of every tenth of the steps stays within 25 % of
+    the last tenth's mean (FLAT_BAND); None for a short curve."""
+    if len(pts) < 20:
+        return None
+    top = pts[-1][0]
+    tenths = [[v for s, v in pts if i * top / 10 <= s < (i + 1) * top / 10 or (i == 9 and s == top)] for i in range(10)]
+    means = [sum(t) / len(t) if t else None for t in tenths]
+    last = means[-1]
+    if not last:
+        return None
+    for i in range(10):
+        rest = [m for m in means[i:] if m is not None]
+        if rest and all(abs(m - last) <= FLAT_BAND * last for m in rest):
+            return int(round(i * top / 10, -2)) if top >= 1000 else int(i * top / 10)
+    return None
+
+
+def train_log(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """The training log of one run: the loss sampled to ≤ 20 points, the eval/err metrics at the
+    end of the W&B log, speed, VM phases and GPU. The loss never measures the result."""
+    say = Say(ctx.get("lang"))
+    holds = _Holds()
+    entries = [(rid, e, kind) for rid, e, kind in _train_entries() if holds.trained(str(e.get("branch")))]
+    have = {str(e.get("branch")) for _, e, _ in entries}
+    want = str(args.get("run") or "").strip()
+    if not want:
+        named = sorted(r for r in runs_named(ctx.get("question")) if r in have)
+        cur = round_named(ctx.get("question"), ctx.get("round"))
+        mine = [str(e.get("branch")) for rid, e, kind in entries if rid == cur and _tail_of(str(e.get("branch")), e, kind)]
+        want = (named or mine or [str(story().get("jig", {}).get("log_run") or "")])[0]
+    if holds.hidden.run(want):
+        text = say(*NOT_PRESENTED)
+        out = result({"type": "text", "text": text}, row("HELD", [("result", text)]))
+        out["answer"] = text
+        return out
+    hit = next(((rid, e, kind) for rid, e, kind in entries if str(e.get("branch")) == want or norm(e.get("branch")) == norm(want)), None)
+    if hit is None:
+        return fail(f"No training log of run '{want}' in the index.", sorted(have))
+    rid, e, kind = hit
+    run = str(e.get("branch"))
+    sess = _session_of(e, story()) or {}
+    st, mx = e.get("step"), e.get("max_steps")
+    done_n = st + 1 if isinstance(st, int) else e.get("ckpt_step")
+    lines = [row("TRAIN_LOG", [("round", rid), ("run", run), ("steps", f"{done_n}/{mx}" if done_n is not None and mx else None),
+                               ("machine", "Colab" if sess.get("gpu") else None), ("gpu", sess.get("gpu")),
+                               ("steps_per_s", _num(say, e.get("steps_per_s"))), ("samples_per_s", _num(say, e.get("samples_per_s"))),
+                               ("global_batch", e.get("global_batch_size")), ("vram_max_gb", _num(say, e.get("vram_max"))),
+                               ("train_episodes", e.get("episodes"))])]  # fmt: skip
+    lines.append(row("PHASES", [("run", run), *_phases(say, _vm_phases(run, e, kind), done_n, e.get("steps_per_s"))]))
+    pts = _points(e.get("loss"))
+    shown = _sample(pts, LOSS_POINTS)
+    for s_, v in shown:
+        lines.append(row("LOSS", [("run", run), ("step", int(s_)), ("value", _num(say, v, 4))]))
+    val = _sample(_points(e.get("val")), LOSS_POINTS)
+    for s_, v in val:
+        lines.append(row("VAL_LOSS", [("run", run), ("step", int(s_)), ("value", _num(say, v, 4))]))
+    flat = _flat_from(pts)
+    lines.append(row("LOSS_SUMMARY", [("run", run), ("logged_points", len(pts)), ("shown_points", len(shown)), *_loss(say, e.get("loss")),
+                                      ("loss_last", _num(say, e.get("loss_last"), 4)), ("val_last", _num(say, e.get("val_last"), 4)),
+                                      ("flat_from_step", flat),
+                                      ("flat_rule", say("trung bình từng phần mười số bước nằm trong 25 % của phần mười cuối", "the mean of each tenth of the steps within 25 % of the last tenth") if flat is not None else None)]))  # fmt: skip
+    tail = _tail_of(run, e, kind)
+    if tail:
+        for ln in tail:
+            if m := _METRIC_RX.match(ln.strip()):
+                lines.append(row("METRIC", [("run", run), ("name", m.group(1)), ("value", m.group(2).replace(".", ",") if say.vi else m.group(2))]))
+            elif m := _MORE_RX.match(ln.strip()):
+                lines.append(row("METRIC_NOTE", [("run", run), ("more_metrics_not_in_tail", int(m.group(1)))]))
+        end = next((m for ln in tail if (m := _END_RX.search(ln))), None)
+        ex = next((m for ln in tail if (m := _EXIT_RX.search(ln))), None)
+        if end or ex:
+            lines.append(row("LOG_END", [("run", run), ("steps_done", int(end.group(1)) if end else None), ("steps_total", int(end.group(2)) if end else None),
+                                         ("elapsed", end.group(3) if end else None), ("it_per_s", _num(say, float(end.group(4))) if end else None),
+                                         ("loss_at_end", _num(say, float(end.group(5)), 3) if end and end.group(5) else None),
+                                         ("exit_code", int(ex.group(1)) if ex else None)]))  # fmt: skip
+        lines.append(row("LOG_SOURCE", [("run", run), ("tail_lines", len(tail)), ("kind", say("cuối log W&B", "end of the W&B log"))]))
+    else:
+        lines.append(row("MISSING", [("run", run), ("missing", "train_log_tail")]))
+    lines.append(row("READING", [("text", say(*LOSS_NOTE)), ("eval_metrics", say("eval/err trong log là sai số trên dữ liệu train lúc train, không phải kết quả thi",
+                                                                                  "eval/err in the log are errors on training data during training, not the test result"))]))  # fmt: skip
+    ui: dict[str, Any] = {"type": "line", "title": say(f"Loss của {run}", f"Loss of {run}"), "x_label": "step", "y_label": "loss",
+                          "series": [{"name": "loss", "points": [[int(a), b] for a, b in shown]}]}  # fmt: skip
+    if val:
+        ui["series"].append({"name": "val", "points": [[int(a), b] for a, b in val]})
+    out = result(ui, "\n".join(lines))
+    out["model"] = cap("\n".join(lines), ROOM)
+    out["round"] = rid
+    rnd = next((r for r in manifest().get("rounds") or [] if isinstance(r, dict) and str(r.get("id")) == rid), {})
+    out["sources"] = _sources(rnd.get("doc"))
     return out
