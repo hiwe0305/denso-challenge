@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+from pathlib import Path
 from typing import Any
 
+import pytest
 from chat_index import make_idx  # noqa: F401
 from flywheel.console.chat import registry, tools_objects
 from flywheel.console.paths import ConsolePaths
@@ -220,3 +223,61 @@ def test_benchmark_gives_the_authors_checkpoint_and_no_paper_number(idx: Console
     assert "PRE_ROUND_EVAL | policy=C @40k | level=L0 | successes=5 | n=30 | rate=16,7 % | ci_95=7.3–33.6" in t
     assert "COMPARE60 | run=M | repeat=0 | successes=47 | n=60" in t and "C70_R1" not in t and "C_70 10/60" in t
     assert "docs/he/two-table-diagnosis.md §1" in res["sources"]
+
+
+# ------------------------------------------------------------------ run_card
+def test_run_card_gives_m_end_to_end_with_the_parts_used(idx: ConsolePaths) -> None:
+    from test_chat_test_2811 import _set_m
+
+    _objects(idx)
+    _set_m(idx)
+    p = idx.index / "catalog.json"
+    c = json.loads(p.read_text(encoding="utf-8"))
+    for r in c["rows"]:
+        if r["id"].startswith("tray_s1_"):
+            r.update(kind="release", story="DA-41")
+        if r["id"].startswith("tray_s1place_"):
+            r.update(kind="subset-cut", story="DA-46")
+    p.write_text(json.dumps(c), encoding="utf-8")
+    t = ask("run_card", "Tóm tắt toàn bộ chuỗi của run M")["model"]
+    assert t.startswith("RUN_CARD | run=M | round=jig-r1 | role=")
+    assert "DATA_USED | run=M | train_set=M | kind=episode đầy đủ | story=DA-41 | episodes=498 | parts=356 + 142 | batch=632 lượt chạy, 595 ghi được, giữ 568 episode" in t
+    assert "DATA_USED | run=M | train_set=M | kind=bản cắt đoạn | story=DA-46 | episodes=539 | parts=377 + 162" in t
+    assert "TRAIN | run=M | steps=100000/100000" in t
+    assert "COST | run=M | part=train | story=DA-48 | cu=56,15" in t and "COST | run=M | part=eval | story=DA-47 | cu=6,80" in t
+    assert "RESULT | run=M | round=jig-r1 | successes=136 | n=180 | rate=75,6 %" in t
+    assert "RESULT_LEVEL | run=M | level=2 | successes=59 | n=90" in t and "PLACE_STEP | run=M | passed=89,4 %" in t
+    assert "FAILURE | run=M | failure=Đặt lệch | rollouts=28" in t
+
+
+def test_run_card_never_gives_the_held_result(idx: ConsolePaths) -> None:
+    _objects(idx)
+    t = ask("run_card", "Toàn bộ chuỗi của C70_R1", rnd="r1")["model"]
+    assert "RESULT | run=C70_R1 | result=Kết quả thi lại của lượt này không trình bày ở bản demo." in t
+    assert "successes=4" not in t and "failure=" not in t
+    assert not ask("run_card", "run N end to end")["ok"] or "run=N" not in ask("run_card", "run N end to end")["model"]
+
+
+# ------------------------------------------------------------------ the real index
+def _real_index() -> Path | None:
+    for d in Path(__file__).resolve().parents:
+        p = d / "fwdata" / "console" / "index"
+        if (p / "story.json").is_file() and (p / "tasks.json").is_file():
+            return p
+    return None
+
+
+@pytest.mark.skipif(_real_index() is None, reason="no fwdata index in this checkout")
+def test_real_index_numbers_of_run_m(idx: ConsolePaths) -> None:
+    src = _real_index()
+    assert src is not None
+    for name in ("story.json", "tasks.json", "catalog.json"):
+        shutil.copy(src / name, idx.index / name)
+    rid = json.loads((src / "story.json").read_text(encoding="utf-8"))["jig"]["round"]
+    _check_rollouts(ask("rollouts", "Khoảng cách các lượt phân bố thế nào?", rnd=rid)["model"])
+    t = ask("conditions", "Lỗi tập trung ở những seed nào?", rnd=rid)["model"]
+    assert t.count("matches_repeat_dist=yes") == 2
+    for tool in ("rollouts", "conditions", "train_log", "benchmark", "run_card"):
+        out = ask(tool, "", rnd=rid)["model"]
+        assert "C70_R1" not in out and "jig-n" not in out and "DA-50" not in out, tool
+    assert "successes=6 | n=10" in ask("benchmark", "", rnd=rid)["model"]
