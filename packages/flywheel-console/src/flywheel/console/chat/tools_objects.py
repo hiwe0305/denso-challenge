@@ -27,6 +27,7 @@ from .common import (
     MODEL_CHARS,
     Result,
     cap,
+    catalog,
     cols,
     fail,
     norm,
@@ -683,5 +684,135 @@ def benchmark(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
         return fail("The index has no benchmark result (tasks[*].evals, story.eval, story.jig.compare60).")
     ui = table(say("Kết quả chuẩn", "Benchmarks"), cols("task", "what", "result", "rate"), ui_rows, link="#/tasks")
     out = result(ui, "\n".join(lines))
+    out["sources"] = _sources(*srcs)
+    return out
+
+
+# ------------------------------------------------------------------ run_card
+def _run_spec(run: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    for rnd in manifest().get("rounds") or []:
+        for x in (rnd or {}).get("runs") or []:
+            if isinstance(x, dict) and str(x.get("id")) == run:
+                return rnd, x
+    return None
+
+
+def parts_used(ds: str) -> list[tuple[str, str, list[int]]]:
+    """(kind, story, sizes) of the parts a train set really used, from its card: full episodes of
+    a release and segment cuts of a subset cut, grouped by the story that made them (M: DA-41
+    356 + 142 full jig2 episodes, DA-46 377 + 162 place cuts). Empty without a card."""
+    from .tools_data import _card, _catalog_id
+
+    rows_ = {r["id"]: r for r in catalog().get("rows", []) if isinstance(r, dict) and r.get("id")}
+    cid = _catalog_id(ds) or ds
+    c = (_card(cid) if cid in rows_ else None) or {}
+    used: dict[tuple[str, str], list[int]] = {}
+    for part in (c.get("lineage") or {}).get("parts") or []:
+        rel = _catalog_id((part or {}).get("release"))
+        if rel and isinstance(part.get("n"), int):
+            r = rows_.get(rel) or {}
+            kind = "full" if r.get("kind") == "release" else "cut"
+            used.setdefault((kind, str(r.get("story") or "")), []).append(int(part["n"]))
+    return [(kind, st, ns) for (kind, st), ns in used.items()]
+
+
+def data_used_rows(say: Say, run: str, ds: str) -> list[str]:
+    """DATA_USED rows: what the run trained on by kind and story, beside the batch the story made
+    (the batch is larger: 568 kept by DA-41, of which M used 498)."""
+    from .tools_data import _catalog_id
+
+    cid = _catalog_id(ds) or ds
+    tl = [e for e in story().get("timeline") or [] if isinstance(e, dict)]
+    out = []
+    for kind, st, ns in parts_used(ds):
+        batch = next((e for e in tl if e.get("story") == st), None)
+        out.append(row("DATA_USED", [("run", run), ("train_set", cid), ("kind", say("episode đầy đủ", "full episodes") if kind == "full" else say("bản cắt đoạn", "segment cuts")),
+                                     ("story", st or None), ("episodes", sum(ns)), ("parts", " + ".join(str(x) for x in ns)),
+                                     ("batch", say.name((batch or {}).get("result")) or None)]))  # fmt: skip
+    return out
+
+
+def _data_rows(say: Say, run: str, ds: str, ctx: dict[str, Any]) -> list[str]:
+    """The train set of a run: its card rows, then the parts it really used (``data_used_rows``)."""
+    from .tools_data import _catalog_id, card_rows
+
+    cid = _catalog_id(ds) or ds
+    if cid not in {r.get("id") for r in catalog().get("rows", []) if isinstance(r, dict)}:
+        return [row("DATA", [("run", run), ("train_set", ds), ("missing", "catalog row")])]
+    return card_rows(cid, ctx) + data_used_rows(say, run, ds)
+
+
+def run_card(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """One run end to end: its train set (the parts really used, QA), its training (steps, GPU,
+    CU, loss trend), its test (headline, by level, the place step), failures, cost and sources."""
+    say = Say(ctx.get("lang"))
+    holds = _Holds()
+    s = story()
+    j = s.get("jig") or {}
+    want = str(args.get("run") or "").strip()
+    if not want:
+        named = sorted(runs_named(ctx.get("question")))
+        want = (named or [str(j.get("featured") or j.get("log_run") or "")])[0]
+    if holds.hidden.run(want):
+        text = say(*NOT_PRESENTED)
+        out = result({"type": "text", "text": text}, row("HELD", [("result", text)]))
+        out["answer"] = text
+        return out
+    spec = _run_spec(want)
+    if spec is None:
+        return fail(f"No run '{want}' in the rounds of the index.")
+    rnd, x = spec
+    rid = str(rnd.get("id"))
+    lines = [row("RUN_CARD", [("run", want), ("round", rid), ("role", say.role(x.get("role"))), ("train_set", x.get("train_set")),
+                              ("scene", say.scene(rnd.get("scene")))])]  # fmt: skip
+    srcs: list[Any] = [rnd.get("doc")]
+    if x.get("train_set"):
+        lines += _data_rows(say, want, str(x["train_set"]), ctx)
+    # training: the jig round's run or round 1's
+    entry = next((e for e in (j.get("runs") or []) + (s.get("runs") or []) if isinstance(e, dict) and e.get("branch") == want), None)
+    if entry:
+        sess = _session_of(entry, s) or {}
+        st = entry.get("step")
+        done_n = st + 1 if isinstance(st, int) else entry.get("ckpt_step")
+        lines.append(row("TRAIN", [("run", want), ("steps", f"{done_n}/{entry.get('max_steps')}" if done_n is not None else None),
+                                   ("gpu", sess.get("gpu")), ("steps_per_s", _num(say, entry.get("steps_per_s"))), *_loss(say, entry.get("loss")),
+                                   ("more", "train_log")]))  # fmt: skip
+    cost = j.get("cost") if j.get("round") == rid else None
+    if isinstance(cost, dict):
+        for part in ("train", "eval"):
+            c = cost.get(part) or {}
+            if c.get("cu") is not None:
+                lines.append(row("COST", [("run", want), ("part", part), ("story", c.get("story")), ("cu", _num(say, c.get("cu"))),
+                                          ("usd", _num(say, c.get("usd"))), ("kind", c.get("measure_kind"))]))  # fmt: skip
+                srcs.append((c.get("doc") or {}).get("source"))
+    # the test: never for a held run
+    if want in holds.held:
+        lines.append(row("RESULT", [("run", want), ("result", say(*WITHHELD))]))
+    else:
+        ev = next((e for e in j.get("evals") or [] if isinstance(e, dict) and e.get("run") == want), None) if j.get("round") == rid else None
+        if ev:
+            h = ev.get("headline") or {}
+            lines.append(row("RESULT", [("run", want), ("round", rid), ("successes", h.get("successes")), ("n", h.get("n")),
+                                        ("rate", say.frac(h.get("successes"), h.get("n"))), ("ci_95", say.ci(h.get("ci"))),
+                                        ("conditions", h.get("conditions")), ("more", "round_report")]))  # fmt: skip
+            for lv, v in sorted((ev.get("levels") or {}).items()):
+                lines.append(row("RESULT_LEVEL", [("run", want), ("level", lv), ("successes", v.get("successes")), ("n", v.get("n")),
+                                                  ("rate", say.frac(v.get("successes"), v.get("n"))), ("ci_95", say.ci(v.get("ci")))]))  # fmt: skip
+            sp = (h.get("step_pass") or {}).get("place")
+            if sp is not None:
+                lines.append(row("PLACE_STEP", [("run", want), ("passed", say.rate(sp)), ("ci_95", say.ci((h.get("step_ci") or {}).get("place")))]))
+            fails = h.get("failures") or {}
+        else:
+            pr = next((r for r in (s.get("pair") or {}).get("runs") or [] if isinstance(r, dict) and r.get("run") == want), None)
+            fails = (pr or {}).get("failures") or {}
+            if pr:
+                lines.append(row("RESULT", [("run", want), ("round", rid), ("successes", pr.get("successes")), ("n", pr.get("n")),
+                                            ("rate", say.frac(pr.get("successes"), pr.get("n"))), ("ci_95", say.ci(pr.get("wilson")))]))  # fmt: skip
+        for code, c in sorted(fails.items(), key=lambda kv: -int(kv[1] or 0)):
+            lines.append(row("FAILURE", [("run", want), ("failure", _word(say, FAIL, code)), ("rollouts", c)]))
+    lines.append(row("READING", [("text", say(*LOSS_NOTE)), ("more", "rollouts, conditions, train_log, failure_table")]))
+    out = result({"type": "text", "text": "\n".join(lines[:1])}, "\n".join(lines))
+    out["model"] = cap("\n".join(lines), ROOM)
+    out["round"] = rid
     out["sources"] = _sources(*srcs)
     return out
