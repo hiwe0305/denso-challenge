@@ -72,6 +72,9 @@ class Run:
     rules_block: str | None = None
     results_cmd: str | None = None
     cut: str | None = None  # the run's data cut record (``<name>.tar.json``)
+    # the run's eval video manifest (``videos.json``: rows ``{i, level, seed, repeat, success,
+    # left, right}``, paths relative to its folder); served by ``/evalmedia/`` (server/evalmedia)
+    videos: str | None = None
 
 
 @dataclass(frozen=True)
@@ -348,6 +351,7 @@ def _round(r: Any, i: int) -> Round:
                 rules_block=_opt(x, "rules_block", w, False),
                 results_cmd=_opt(x, "results_cmd", w, jig),
                 cut=_opt(x, "cut", w, False),
+                videos=_opt(x, "videos", w, False),
             )
         )
     ids = [x.id for x in runs]
@@ -382,6 +386,9 @@ def _round(r: Any, i: int) -> Round:
         kept["log_run"] = r["log_run"]
     w_hide = f"{where}.withhold_runs"
     hide, hide_sessions, hide_stories = _withhold_runs(r.get("withhold_runs"), w_hide, ids, kept)
+    for x in runs:  # a run that is not presented never gets eval videos (Hiếu, 29/11/2026)
+        if x.videos is not None and (x.id in hide or x.id in withhold):
+            raise ManifestError(f"{where}.runs '{x.id}'.videos: the run is withheld")
     pair = "story.pair" in index  # the stage-1 reads need one train folder and one eval folder
     sha = _opt(r, "conditions_sha256", where, jig)
     if sha is not None and not _SHA256.match(sha):
