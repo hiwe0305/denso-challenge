@@ -208,3 +208,15 @@ def test_train_log_of_the_held_run_gives_training_only(idx: ConsolePaths) -> Non
     _objects(idx)
     t = ask("train_log", "Log train của C70_R1", rnd="r1")["model"]
     assert "TRAIN_LOG | round=r1 | run=C70_R1 | steps=40000/40000" in t and "successes" not in t and "4/60" not in t
+
+
+# ------------------------------------------------------------------ benchmark
+def test_benchmark_gives_the_authors_checkpoint_and_no_paper_number(idx: ConsolePaths) -> None:
+    _objects(idx)
+    res = ask("benchmark", "Benchmark của checkpoint tác giả là bao nhiêu?", rnd="jig-r1")
+    t = res["model"]
+    assert "BENCH | task=two_table | task_name=Gắp vật giữa hai bàn" in t and "successes=6 | n=10 | rate=60,0 %" in t
+    assert "PAPER | task=two_table | eval=s103-isaac-l0 | missing=paper" in t
+    assert "PRE_ROUND_EVAL | policy=C @40k | level=L0 | successes=5 | n=30 | rate=16,7 % | ci_95=7.3–33.6" in t
+    assert "COMPARE60 | run=M | repeat=0 | successes=47 | n=60" in t and "C70_R1" not in t and "C_70 10/60" in t
+    assert "docs/he/two-table-diagnosis.md §1" in res["sources"]

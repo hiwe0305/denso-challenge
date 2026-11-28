@@ -49,6 +49,7 @@ from .tools_project import (
 from .tools_round import (
     FAIL,
     NOT_PRESENTED,
+    SIDE_BY_SIDE,
     STEP,
     WITHHELD,
     Say,
@@ -629,4 +630,58 @@ def train_log(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     out["round"] = rid
     rnd = next((r for r in manifest().get("rounds") or [] if isinstance(r, dict) and str(r.get("id")) == rid), {})
     out["sources"] = _sources(rnd.get("doc"))
+    return out
+
+
+# ------------------------------------------------------------------ benchmark
+def benchmark(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
+    """The reference results: the authors' checkpoint on the two-table task, the earlier eval of
+    policy C before round 1, and the 60-rollout table of M beside round 1 (summary only)."""
+    say = Say(ctx.get("lang"))
+    holds = _Holds()
+    m = manifest()
+    lines: list[str] = []
+    srcs: list[Any] = []
+    ui_rows: list[dict[str, Any]] = []
+    for t in m.get("tasks") or []:
+        if not isinstance(t, dict):
+            continue
+        for ev in t.get("evals") or []:
+            if not isinstance(ev, dict):
+                continue
+            k, n = ev.get("successes"), ev.get("n")
+            lines.append(row("BENCH", [("task", t.get("id")), ("task_name", say.name(t.get("name"))), ("model", say.name(t.get("model")) or None),
+                                       ("eval", ev.get("id")), ("what", say.name(ev.get("label"))), ("level", ev.get("level")),
+                                       ("sim_mode", ev.get("sim_mode")), ("successes", k), ("n", n), ("rate", say.frac(k, n)),
+                                       ("file", ev.get("source") or ev.get("fw"))]))  # fmt: skip
+            ui_rows.append({"task": t.get("id"), "what": say.name(ev.get("label")), "result": f"{k}/{n}" if n else None, "rate": say.frac(k, n)})
+            srcs.append(ev.get("doc"))
+            paper = ev.get("paper")
+            if isinstance(paper, dict) and paper:
+                lines.append(row("PAPER", [("task", t.get("id")), ("eval", ev.get("id")), *((str(a), b) for a, b in paper.items())]))
+            else:
+                lines.append(row("PAPER", [("task", t.get("id")), ("eval", ev.get("id")), ("missing", "paper"),
+                                           ("note", say("index không có số của paper cho phép thi này", "the index has no paper figure for this eval"))]))  # fmt: skip
+    pe = story().get("eval") or {}
+    for lv in pe.get("levels") or []:
+        if isinstance(lv, dict):
+            lines.append(row("PRE_ROUND_EVAL", [("policy", pe.get("policy")), ("level", lv.get("level")), ("successes", lv.get("successes")),
+                                                ("n", lv.get("n")), ("rate", say.frac(lv.get("successes"), lv.get("n"))), ("ci_95", lv.get("wilson"))]))  # fmt: skip
+    if pe.get("source"):
+        srcs.append(pe.get("source"))
+    c60 = (story().get("jig") or {}).get("compare60") or {}
+    if c60.get("n") and holds.shown(c60.get("run")):
+        reps = [r.get("successes") for r in c60.get("repeats") or [] if isinstance(r.get("successes"), int)]
+        earlier = [e for e in c60.get("earlier") or [] if isinstance(e, dict) and holds.shown(e.get("run"))]
+        lines.append(row("COMPARE60", [("run", c60.get("run")), ("repeat", c60.get("repeat")), ("successes", c60.get("successes")), ("n", c60.get("n")),
+                                       ("repeats_lowest", min(reps) if reps else None), ("repeats_highest", max(reps) if reps else None),
+                                       ("earlier", ", ".join(f"{e.get('run')} {e.get('successes')}/{e.get('n')}" for e in earlier) or None),
+                                       ("more", "compare_runs_60")]))  # fmt: skip
+        lines.append(row("SIDE_BY_SIDE", [("text", say(*SIDE_BY_SIDE))]))
+        srcs.append(c60.get("earlier_doc"))
+    if not lines:
+        return fail("The index has no benchmark result (tasks[*].evals, story.eval, story.jig.compare60).")
+    ui = table(say("Kết quả chuẩn", "Benchmarks"), cols("task", "what", "result", "rate"), ui_rows, link="#/tasks")
+    out = result(ui, "\n".join(lines))
+    out["sources"] = _sources(*srcs)
     return out
