@@ -2,10 +2,11 @@
 
 | Ngày | Phiên bản | Nội dung | Người viết |
 |---|---|---|---|
+| 29/11/2026 | 0.3 | Mục 1, 5, 7, 9 (V1): sửa sai "eval không ghi video". SIMPLE ghi video mỗi lượt theo mặc định; 180 lượt của M (360 file, hai camera, 4,2 GB) còn trên rtx3060 và đã chép về laptop, khớp 180/180 với `jig.rollouts`. V1 thành chép và phát video có sẵn, không cần thi lại | Hiếu (soạn với Claude) |
 | 29/11/2026 | 0.2 | Hiếu duyệt 29/11: D1, D2, D3, D5 theo đề xuất thành **[Đã chốt]**; D4 đổi: làm V0 và V1 (video eval của checkpoint M, cả lượt đúng và sai, trên bộ 60 điều kiện); V2 vẫn là đề xuất | Hiếu (soạn với Claude) |
 | 29/11/2026 | 0.1 | Bản đầu, **[Đề xuất]**, sau hai đợt thử ngày 28–29/11/2026 (59 câu tra cứu, 18 câu phân tích sâu) và lượt đọc kiến trúc chat tại `7832caf6`. Chờ Hiếu duyệt mục 9 trước khi viết mã | Hiếu (soạn với Claude) |
 
-_Trạng thái: **đã duyệt 29/11/2026** (bản 0.2), chưa dựng. Tài liệu này sửa mục 5 (thiết kế) và mục 7 (đánh giá) của [design chat 24/11/2026](2026-11-24-agent-analysis-chat-design.md). Các mục khác ở đó giữ nguyên, nhất là luật dữ liệu: model hosted chỉ đọc index, dữ liệu `public`. Nhãn quyết định theo [docs/CLAUDE.md](../../CLAUDE.md)._
+_Trạng thái: **đã duyệt 29/11/2026** (bản 0.2; bản 0.3 sửa dữ kiện video), chưa dựng. Tài liệu này sửa mục 5 (thiết kế) và mục 7 (đánh giá) của [design chat 24/11/2026](2026-11-24-agent-analysis-chat-design.md). Các mục khác ở đó giữ nguyên, nhất là luật dữ liệu: model hosted chỉ đọc index, dữ liệu `public`. Nhãn quyết định theo [docs/CLAUDE.md](../../CLAUDE.md)._
 
 ## 0. Đọc nhanh
 
@@ -21,7 +22,7 @@ _Trạng thái: **đã duyệt 29/11/2026** (bản 0.2), chưa dựng. Tài li�
   - bộ xác định đối tượng để câu trả lời bám đúng thứ được hỏi;
   - bộ skill phân tích, mỗi loại câu hỏi một kịch bản làm việc;
   - vòng suy luận có tự phản biện, hiện rõ trong khối "Quá trình suy luận".
-- Video lượt hỏng: eval hiện **không ghi video** (thư mục `fwdata/tray/outcomes/jig-m-100000-r3/` chỉ có `results.json`, `scores.jsonl`, `outcomes.jsonl`). Muốn phân tích video thì phải thi lại có ghi hình, rồi dùng model đọc hình. Việc này cần Hiếu quyết (mục 7).
+- Video lượt thi (sửa ở bản 0.3): eval **có ghi video**, nhưng index và console chưa dùng. SIMPLE ghi hai camera đầu cho mỗi lượt (`--save-video` mặc định bật). Video của M nằm lại trên rtx3060 vì bước chép kết quả về laptop chỉ chép số; nay đã chép về (mục 7). Bản 0.1 và 0.2 viết "không ghi video" là sai.
 
 ## 1. Hai đợt thử cho thấy gì
 
@@ -139,7 +140,7 @@ Bộ đầu tiên, 12 skill:
 | `data_to_result` | Dữ liệu X có giúp kết quả Y không | Chỉ kết luận nhân quả khi có đối chứng cùng điều kiện; nêu run đối chứng cần có |
 | `compare_side_by_side` | Hai run hay hai vòng | Khác cảnh hay bộ chấm thì chỉ đặt cạnh nhau, không xếp hạng, kể cả "đứng đầu" |
 | `benchmark` | Checkpoint tác giả, task hai bàn, bảng 60 lượt | Số tác giả báo phải ghi là số tác giả báo; thiếu thì nói thiếu |
-| `video_request` | "Xem video", "video cho thấy gì" | Không xem được video, và eval hiện không ghi video. Chỉ tới đúng lượt (link) và nói những gì bộ chấm đo được |
+| `video_request` | "Xem video", "video cho thấy gì" | Trợ lý không tự xem video. Đưa link phát video của đúng lượt (`rollout.video`, khi có) và nói những gì bộ chấm đo được |
 | `cost` | Sổ chi phí | Ước tính và đo được tách riêng |
 | `project_next` | Bước tiếp theo, run K | Chỉ những gì tài liệu ghi |
 
@@ -164,14 +165,14 @@ Lượt soát ở bước D hỏi đúng sáu câu, mỗi câu trả về một 
 3. Có cách giải thích khác mà bằng chứng chưa loại trừ không?
 4. Thiếu dữ liệu gì để trả lời trọn; câu trả lời có nói ra không?
 5. Có lạc khỏi đối tượng được hỏi không?
-6. Có phạm luật nào không: kết quả bị giữ, xếp hạng giữa hai vòng khác cảnh, chữ "đạt" trước số lượt, "video cho thấy" khi không có video?
+6. Có phạm luật nào không: kết quả bị giữ, xếp hạng giữa hai vòng khác cảnh, chữ "đạt" trước số lượt, "video cho thấy" (trợ lý không tự xem video)?
 
 ### 6.1 Kiểm bằng mã, luôn chạy
 
 - **Số gắn đối tượng.** Mỗi dòng của câu trả lời có tên run, mức hay seed thì số trên dòng đó phải có trong một dòng dữ liệu công cụ cùng đối tượng. Dòng sai về bước E để sửa; sửa xong vẫn sai thì bỏ dòng và ghi vào `unverified`.
 - **Kết quả bị giữ.** Thuộc PR sửa N3: dòng nhắc run bị giữ cạnh một số kết quả thì thay bằng câu W5.
 - **Cộng cho khớp.** Khi skill khai `band_sums`, các phần phải cộng ra tổng (ví dụ 13 lượt nghiêng).
-- **Câu chữ cấm.** "đạt k/n", "video cho thấy" khi không có video, xếp hạng giữa hai vòng.
+- **Câu chữ cấm.** "đạt k/n", "video cho thấy" (trợ lý không tự xem video), xếp hạng giữa hai vòng.
 
 ### 6.2 Chi phí và thời gian
 
@@ -179,14 +180,21 @@ Một câu sâu thành 3–4 lượt model thay vì 1–2. Theo giá đo ngày 2
 
 Suy nghĩ ẩn của model vẫn không lưu (quyết định 28/11/2026). Các bước A, D, E là đầu ra model tự viết, nên được lưu và hiện.
 
-## 7. Video lượt thi (bản 0.2: V0 và V1 [Đã chốt], V2 [Đề xuất])
+## 7. Video lượt thi (bản 0.2: V0 và V1 [Đã chốt], V2 [Đề xuất]; bản 0.3 sửa V1)
 
-Hiện không có video eval nào, cả ở vòng 1 lẫn vòng đồ gá. Có ba hướng:
+Bản 0.3: SIMPLE ghi video mỗi lượt (camera `head_stereo_left` và `head_stereo_right`, H.264 640×360, tên file đuôi `_success` hoặc `_failed`).
+
+- **M.** 180 lượt, 360 file, 4,2 GB. Đã chép từ rtx3060 về `fwdata/tray/eval/jig-m-100000-r3/` ngày 29/11/2026.
+- **Bảng khớp.** `videos.json` cùng thư mục nối mỗi lượt (mức, seed, lần lặp) với hai file. Đã đối chiếu với `jig.rollouts` của index: 180/180 khớp, 136 đúng và 44 hỏng, đuôi file khớp cờ thành công, không có lỗi.
+- **Vòng 1.** Video đã có sẵn trên laptop trong bản sao `fwdata/rtx3060/denso-da34-pool/`. Video của C70_R1 thuộc kết quả bị giữ, không bao giờ đưa lên.
+- **Run N.** Video của run N không chép và không bao giờ đưa lên.
+
+Ba hướng:
 
 | Hướng | Làm gì | Cần |
 |---|---|---|
-| V0 | Skill `video_request`: nói thẳng là không có video; link tới đúng lượt trên `#/follow` và trình xem rollout; kể số bộ chấm đo được | Không cần gì thêm. Có ngay trong đợt này |
-| V1 | Thi lại một phần lượt hỏng của M (ví dụ 44 lượt) có ghi video; trình xem phát được | Job GPU do Hiếu chạy từ RunPlan; dung lượng; chưa có ước tính CU |
+| V0 | Skill `video_request`: nói thẳng là trợ lý không tự xem video; link tới đúng lượt trên `#/follow` và trình xem rollout; kể số bộ chấm đo được | Không cần gì thêm. Có ngay trong đợt này |
+| V1 | (bản 0.3) Đưa video có sẵn của 180 lượt M vào console: thêm `rollout.video` vào index, thêm mount chỉ đọc theo danh sách trắng (run bị giữ trả 404), thêm trình phát trên `#/follow` và thẻ lượt của `#/sim`, lọc theo đúng, hỏng, nhãn lỗi. Chat chỉ đưa link | Không cần GPU. Dữ liệu đã chép về. Một PR của phiên web |
 | V2 | Sau V1: model đọc hình (ví dụ RoboBrain trên rtx3060) viết ghi chú cho từng video vào index (`rollout.video_notes`). Trợ lý chỉ trích ghi chú, ghi rõ "theo ghi chú của model đọc hình", không bao giờ nói tự xem | Ghi ngày 16/11/2026: RoboBrain chạy được trên rtx3060; cần thử độ đúng trên vài video trước |
 
 ## 8. Đánh giá [Đề xuất]
@@ -207,7 +215,8 @@ Hiện không có video eval nào, cả ở vòng 1 lẫn vòng đồ gá. Có b
 | P2 | Bộ xác định đối tượng, ngữ cảnh hai lượt, khung skill, 12 skill (mục 4, 5) | S1 cả ba lượt đạt; câu nối tiếp giữ đối tượng |
 | P3 | Vòng tự phản biện, kiểm số gắn đối tượng, khối "Quá trình suy luận" hiện các bước A–E (mục 6) | Bộ sâu ≥ 85 % đạt |
 | P4 | Bộ thử trong repo, khoảng 40 kịch bản (mục 8) | Chạy được bằng một lệnh |
-| V1, V2 | Video (mục 7) | Hiếu quyết |
+| V1 | Video có sẵn của M lên console (mục 7, bản 0.3) | Phát được một lượt đúng và một lượt hỏng; run bị giữ trả 404 |
+| V2 | Ghi chú video bằng model đọc hình (mục 7) | Hiếu quyết |
 
 Mỗi bước là một PR. Một phiên làm lần lượt, vì cả bốn bước đều sửa `llm.py` và `registry.py`. Claude soát và chạy lại hai bộ thử trước khi gửi lệnh merge.
 
