@@ -369,6 +369,32 @@ CHECKLIST = [
 ]
 
 
+def test_a_bare_rollout_question_keeps_the_previous_object(fx: ConsolePaths) -> None:
+    """S1 turn 3: no object of its own, about rollouts, short: the previous run and label stay, so
+    "lượt tệ nhất" is the worst misplaced rollout of M, not the worst of every label."""
+    prev = Focus(kind="condition", run="M", failure="L-PLACE-POSE", inherited_from="previous")
+    f = resolve("Mở video lượt tệ nhất cho tôi", previous=prev)
+    assert f == Focus(kind="rollouts", run="M", failure="L-PLACE-POSE", inherited_from="previous")
+    assert resolve("Mở video lượt tệ nhất cho tôi") == Focus(kind="rollouts")
+    # other kinds without a word that points back start afresh
+    assert resolve("Tổng chi phí cả dự án là bao nhiêu?", previous=PREV) == resolve("Tổng chi phí cả dự án là bao nhiêu?")
+    # a question across runs never keeps one run, even with a word that points back
+    g = resolve("Số lượt thành công ở mức đó thì sao?", previous=PREV)
+    assert g.run is None and g.rollout is None
+
+
+def test_the_checklist_asked_in_one_conversation_resolves_as_each_alone(fx: ConsolePaths) -> None:
+    """The demo checklist is filmed as one conversation: each question, with the focus of the one
+    before as ``previous``, resolves as it does alone, except a question that points back."""
+    back = re.compile(focus._BACK_RX.pattern, re.I)
+    prev: Focus | None = None
+    for q in CHECKLIST:
+        f = resolve(q, previous=prev)
+        if not back.search(q):
+            assert f == resolve(q), (q, prev.row() if prev else None, f.row())
+        prev = f
+
+
 @pytest.mark.parametrize("q", CHECKLIST, ids=[q[:40] for q in CHECKLIST])
 def test_preload_covers_todays_forced_tools(fx: ConsolePaths, q: str) -> None:
     """A focus never loads less than the turn forces today (``registry.forced_tools``, read live)."""
