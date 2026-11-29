@@ -1180,8 +1180,16 @@ def parse_understand(text: Any) -> dict[str, Any] | None:
 _NO_CHANGE_RX = re.compile(
     r"^(?:(?:không\s+cần\s+(?:sửa|thay\s+đổi|chỉnh(?:\s+sửa)?)(?:\s+gì)?|không\s+có\s+gì\s+(?:cần\s+)?sửa"
     r"|no\s+(?:changes?|fix(?:es)?|edits?)(?:\s+(?:is\s+|are\s+)?(?:needed|required))?|nothing\s+to\s+(?:fix|change))"
-    r"(?:\s*[.;,:—–-].*)?|giữ\s+nguyên|keep\s+(?:it\s+)?as\s+is|none|n/?a)\s*[.!]?$",
+    r"(?:\s*[.;,:—–-](?P<tail>.*))?|giữ\s+nguyên|keep\s+(?:it\s+)?as\s+is|none|n/?a)\s*[.!]?$",
     re.I | re.S,
+)
+# a tail after the no-change phrase that turns or instructs makes it a real fix: "No change needed,
+# but add the CI note.", "Không cần sửa, nhưng thêm ghi chú CI.", "No changes: drop the word best."
+# (Website's review of #300); a bare reason ("the rows agree", "số khớp") stays a no-change
+_FIX_WORD_RX = re.compile(
+    r"(?<!\w)(?:nhưng|tuy\s+nhiên|chỉ|thêm|bỏ|đổi|ghi|sửa|xoá|xóa|thay|viết|nêu|but|however|only|add|drop|remove"
+    r"|change|replace|write|say|state|delete|cut|use|put|move|rephrase|reword|instead)(?!\w)",
+    re.I,
 )
 # an English word for the draft in a Vietnamese point ("Draft khẳng định …", R2 on 4178, 29/11)
 _DRAFT_EN_RX = re.compile(r"(?<!\w)(?:the\s+)?draft(?!\w)", re.I)
@@ -1189,7 +1197,8 @@ _DRAFT_EN_RX = re.compile(r"(?<!\w)(?:the\s+)?draft(?!\w)", re.I)
 
 def no_change(fix: str) -> bool:
     """The reviewer's ``fix`` changes nothing ("không cần sửa", "No change needed.")."""
-    return bool(_NO_CHANGE_RX.match(fix.strip()))
+    m = _NO_CHANGE_RX.match(fix.strip())
+    return m is not None and not _FIX_WORD_RX.search(m.group("tail") or "")
 
 
 def _vi_draft(text: str) -> str:
