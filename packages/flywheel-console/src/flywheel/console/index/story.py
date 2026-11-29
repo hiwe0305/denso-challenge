@@ -644,7 +644,11 @@ def build(paths: ConsolePaths, out: Path) -> dict[str, int]:
     jig_block = jig.build(fw, jrnd, jruns, jtail, jphases, tray_steps, sessions, jlog)
     ledger = _ledger(paths.repo, hide)
     if jig_block:  # AC 11: repeat 0 of the jig baseline beside the story.pair round's runs
-        jig_block["compare60"] = jig.compare60(jig_block, jrnd, pair, rnd, fw)
+        try:  # "Khay trên bàn B" of round 1 (cited), the ladder's "Tới bàn B" row (B4)
+            on_b = next((c.value for c in cited.load(paths) if c.key == jig.ON_B_KEY), None)
+        except (OSError, KeyError, TypeError, ValueError):
+            on_b = None
+        jig_block["compare60"] = jig.compare60(jig_block, jrnd, pair, rnd, fw, on_b)
         jig_block["cost"] = _jig_cost(paths, jrnd, ledger)
     try:
         diag: dict[str, Any] = cited.diag_block(paths)

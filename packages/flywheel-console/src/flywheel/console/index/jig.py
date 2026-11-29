@@ -554,6 +554,22 @@ LADDER_RULE = (
 )
 
 
+# B4 (Hiếu, 29/11/2026): "Tới bàn B" of the ladder is the round-1 report's "Khay trên bàn B", the
+# tray on table B at the end of the rollout (onb.py), never the count of rollouts past the reach_b
+# step. Round 1 has it cited from docs/he/tray.md §20.18 (c); run M has no such count in fwdata
+# (the console cannot run onb.py: it reads files, never adapters), so its cell is missing.
+ON_B_KEY = "demo.ladder.on_table_b"
+REACH_B_RULE = {
+    "vi": "Tới bàn B: khay nằm trên bàn B ở cuối lượt (onb.py: tâm khay trong mặt bàn B, "
+          "đáy cách mặt bàn không quá 3 cm; số của docs/he/tray.md §20.18 (c)), "
+          "không phải số lượt qua bước tới bàn B. Run M chưa có số đo theo cách này.",
+    "en": "Reached table B: the tray lies on table B at the end of the rollout (onb.py: "
+          "tray centre inside table B's top, underside within 3 cm of it; figures of "
+          "docs/he/tray.md §20.18 (c)), not the rollouts past the reach_b step. "
+          "Run M has no count by this rule yet.",
+}
+
+
 def _pct(xs: list[float], p: float) -> float | None:
     """``sorted[round(p * (n - 1))]``, 2 decimals."""
     if not xs:
@@ -596,13 +612,19 @@ def _ladder_run(run: str, round_id: str, scene: str, scorer: str,
 
 
 def ladder60(
-    fw: Path, block: dict[str, Any], rnd: Round, pair_rnd: Round, earlier: list[str]
-) -> dict[str, Any] | None:
+    fw: Path, block: dict[str, Any], rnd: Round, pair_rnd: Round, earlier: list[str],
+    on_b: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:  # fmt: skip
     """Relaxed-tolerance ladder of the 60-rollout comparison (Hiếu, 28/11/2026): every run
     counted by the rule of ``place_error.py`` (``LADDER_RULE``), so both rounds count the same
     way. Round 1 reads ``<eval_dir>/place-error-<run>.json`` ``rows``; the jig baseline reads
     repeat 0 of ``block["rollouts"]`` (``reach_b`` = the first five scorer steps passed).
-    Counts only; the pages format the shares. The 180-rollout ladder is not this one."""
+    Counts only; the pages format the shares. The 180-rollout ladder is not this one.
+
+    ``reach_b`` of each run is the tray on table B at the end (``REACH_B_RULE``): ``on_b[run]``,
+    the cited round-1 counts, for an ``earlier`` run, and None for the jig baseline. ``dev`` still
+    takes the rollouts past the reach_b step that have a distance."""
+    on_b = on_b if isinstance(on_b, dict) else {}
     runs: list[dict[str, Any]] = []
     sources: list[str] = []
     for run in earlier:
@@ -617,7 +639,10 @@ def ladder60(
              "yaw_deg": r.get("yaw_error_deg")}
             for r in rows if isinstance(r, dict)
         ]  # fmt: skip
-        runs.append(_ladder_run(run, pair_rnd.id, "không đồ gá", "bản 1", norm))
+        one = _ladder_run(run, pair_rnd.id, "không đồ gá", "bản 1", norm)
+        k = on_b.get(run)
+        one["reach_b"] = k if isinstance(k, int) and not isinstance(k, bool) else None
+        runs.append(one)
         sources.append(f"fwdata/{f} rows")
     mine = [
         r for r in block.get("rollouts") or []
@@ -632,10 +657,16 @@ def ladder60(
         for r in mine
     ]  # fmt: skip
     scorer = f"bản {rnd.scorer_version}" if rnd.scorer_version else None
-    runs.append(_ladder_run(rnd.baseline, rnd.id, rnd.scene or "", scorer or "", norm))
-    sources.append("story.jig.rollouts (repeat 0; reach_b = steps[:5] all passed)")
-    return {"rule": LADDER_RULE, "n": len(mine), "thresholds_cm": list(LADDER_CM),
-            "runs": runs, "sources": sources}  # fmt: skip
+    base = _ladder_run(rnd.baseline, rnd.id, rnd.scene or "", scorer or "", norm)
+    base["reach_b"] = None  # no tray-on-B count for the jig baseline in fwdata (REACH_B_RULE)
+    runs.append(base)
+    sources.append(
+        "story.jig.rollouts (repeat 0; dev = rollouts past the reach_b step, steps[:5] all passed)"
+    )
+    if any(r["reach_b"] is not None for r in runs):
+        sources.append(f"seed/cited.yaml {ON_B_KEY} (docs/he/tray.md §20.18 (c), onb.py)")
+    return {"rule": LADDER_RULE, "reach_b_rule": dict(REACH_B_RULE), "n": len(mine),
+            "thresholds_cm": list(LADDER_CM), "runs": runs, "sources": sources}  # fmt: skip
 
 
 def compare60(
@@ -644,6 +675,7 @@ def compare60(
     pair: dict[str, Any],
     pair_rnd: Round | None,
     fw: Path | None = None,
+    on_b: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Repeat 0 of the jig round's baseline beside the earlier round's runs, same size.
 
@@ -675,11 +707,12 @@ def compare60(
     if not earlier or any(e["n"] != r0["n"] for e in earlier):
         return None
     folder = (row.get("source") or "").removesuffix("/scores.jsonl")
-    ladder = ladder60(fw, block, rnd, pair_rnd, [str(e["run"]) for e in earlier]) if fw else None
+    names = [str(e["run"]) for e in earlier]
+    ladder = ladder60(fw, block, rnd, pair_rnd, names, on_b) if fw else None
     if ladder is not None:
         succ = [r["successes"] for r in reps]
         ladder["repeats_range"] = [min(succ), max(succ)]
-        order = ("rule", "n", "thresholds_cm", "repeats_range", "runs", "sources")
+        order = ("rule", "reach_b_rule", "n", "thresholds_cm", "repeats_range", "runs", "sources")
         ladder = {k: ladder[k] for k in order}
     return {
         "run": run,

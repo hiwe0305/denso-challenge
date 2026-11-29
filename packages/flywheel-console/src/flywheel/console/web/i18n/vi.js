@@ -1207,7 +1207,7 @@ export default {
   "exp.ladderYaw": "Độ xoay p50 / p90 (°)",
   "exp.ladderYawOk": "Xoay ≤ {deg}°",
   "exp.ladderNoteRelaxed": "Nới: lượt hỏng vì đặt lệch nhưng lệch ≤ ngưỡng và xoay ≤ 10° (luật của vòng 1).",
-  "exp.ladderNoteDistance": "Độ lệch chỉ tính các lượt tới bàn B.",
+  "exp.ladderNoteDistance": "Độ lệch chỉ tính các lượt qua bước tới bàn B của bộ chấm và có khoảng cách.",
   "exp.ladderNoteM": "M khác cảnh (jig2) và bộ chấm (bản 2), chỉ đặt cạnh nhau.",
   "exp.ladderNoteRepeatsThree": "Ba lượt lặp của M: {lo}–{hi}/{n}.",
   "exp.ladderNoteRepeats": "Các lượt lặp của M: {lo}–{hi}/{n}.",

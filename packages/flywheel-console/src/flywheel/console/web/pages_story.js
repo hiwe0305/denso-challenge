@@ -236,8 +236,12 @@ export function renderCompare60Ladder(ladder) {
     [t("exp.ladderYawOk", { deg: formatNumber(10) }), (r) => ladderCount(dev(r).yaw_le_10, dev(r).n)],
   ];
   const range = Array.isArray(ladder.repeats_range) && ladder.repeats_range.length === 2 ? ladder.repeats_range : null;
+  // "Tới bàn B" is the tray on table B at the end (index/jig.py REACH_B_RULE, B4): the index names
+  // the rule, so this page and the chat lookup compare_runs_60 read the same sentence
+  const reachRule = ladder.reach_b_rule && typeof ladder.reach_b_rule === "object" ? pickLang(ladder.reach_b_rule) : "";
   const notes = [
     t("exp.ladderNoteRelaxed"),
+    ...(reachRule ? [reachRule] : []),
     t("exp.ladderNoteDistance"),
     t("exp.ladderNoteM") + (range
       ? " " + t(ladder.repeatCount === 3 ? "exp.ladderNoteRepeatsThree" : "exp.ladderNoteRepeats", {

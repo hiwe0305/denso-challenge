@@ -59,7 +59,7 @@ def test_every_cell_is_a_count_and_its_share(idx: ConsolePaths) -> None:
     assert "MEASURE | measure=Nới ≤ 7,5 cm | C_ALL=12/60 (20,0 %) | C_70=19/60 (31,7 %)" in t and "M=52/60 (86,7 %)" in t
     assert "MEASURE | measure=Tới bàn B | C_ALL=48/60 (80,0 %)" in t and "M=58/60 (96,7 %)" in t
     # the deviation share is yaw within 10 degrees over the rollouts that reached table B
-    assert "DEVIATION | run=M | rollouts_on_table_b=57 | dist_p50_cm=6,12 | dist_p90_cm=14,80 | yaw_p50_deg=3,40 | yaw_p90_deg=11,95 | yaw_le_10_deg=51/57 (89,5 %)" in t
+    assert "DEVIATION | run=M | rollouts_past_reach_b_step=57 | dist_p50_cm=6,12 | dist_p90_cm=14,80 | yaw_p50_deg=3,40 | yaw_p90_deg=11,95 | yaw_le_10_deg=51/57 (89,5 %)" in t
     assert "repeats_count=3 | repeats_min=42 | repeats_max=47" in t and "comparable=no" in t
     assert "RUN | run=M | round=jig-r1 | scene=jig2 | scorer=bản 2" in t and "RUN | run=C_70 | round=r1 | scene=không đồ gá | scorer=bản 1" in t
     assert "NOTE | text=M khác cảnh (jig2) và bộ chấm (bản 2), chỉ đặt cạnh nhau; ba lượt lặp của M: 42–47/60." in t
@@ -132,3 +132,22 @@ def test_the_table_reads_well_and_has_no_duplicate_5_cm_row(idx: ConsolePaths) -
 
     js = (Path(llm.__file__).parent.parent / "web" / "chat.js").read_text(encoding="utf-8")
     assert 'el("th", { text: c.label || c.key })' in js and 'return el("td", { text: valTxt });' in js
+
+
+def test_reached_table_b_is_the_tray_on_b_with_its_rule(idx: ConsolePaths) -> None:
+    """B4 (Hiếu, 29/11/2026): the ladder's "Tới bàn B" is "Khay trên bàn B" of the round-1 report
+    (C_70 50/60); M has no count by that rule and says so, never the reach_b step's count."""
+    from flywheel.console.index import jig
+
+    on_b = {"C_ALL": 43, "C_70": 50, "B_ALL": 44, "B_70": 51, "C70_R1": 49, "N": 50}
+    ladder = {**LADDER, "reach_b_rule": jig.REACH_B_RULE,
+              "runs": [{**r, "reach_b": on_b.get(r["run"])} for r in LADDER["runs"]]}  # fmt: skip
+    _with_ladder(idx, ladder)
+    t = _call()["model"]
+    assert "MEASURE | measure=Tới bàn B | C_ALL=43/60 (71,7 %) | C_70=50/60 (83,3 %) | B_ALL=44/60 (73,3 %) | B_70=51/60 (85,0 %) | M=chưa có số đo" in t
+    assert f"RULE | reached_table_b={jig.REACH_B_RULE['vi']}" in t
+    assert "C70_R1" not in t and "49/60" not in t
+    en = _call("en")["model"]
+    assert "M=not measured" in en and jig.REACH_B_RULE["en"] in en
+    # the success row of the same table: C_70 10/60, as on the round-1 report
+    assert "C_70=10/60 (16,7 %)" in t

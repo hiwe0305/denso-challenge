@@ -1207,7 +1207,7 @@ export default {
   "exp.ladderYaw": "Rotation p50 / p90 (°)",
   "exp.ladderYawOk": "Rotation ≤ {deg}°",
   "exp.ladderNoteRelaxed": "Relaxed: rollouts that failed on placement but landed within the threshold and rotated ≤ 10° (the rule of round 1).",
-  "exp.ladderNoteDistance": "Offsets count only the rollouts that reached table B.",
+  "exp.ladderNoteDistance": "Offsets count only the rollouts past the scorer's reach-table-B step that have a distance.",
   "exp.ladderNoteM": "M differs in scene (jig2) and scorer (version 2); the runs are only placed side by side.",
   "exp.ladderNoteRepeatsThree": "Three repeats of M: {lo}–{hi}/{n}.",
   "exp.ladderNoteRepeats": "Repeats of M: {lo}–{hi}/{n}.",

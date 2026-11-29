@@ -398,6 +398,12 @@ def compare_runs_60(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
                           ("comparable", "no"), ("reading", say("chỉ đặt cạnh nhau", "side by side only"))]),
         row("RULE", [("relaxed", say(LADDER_RULE_VI, LADDER_RULE_EN)), ("index_rule", lad.get("rule"))]),
     ]  # fmt: skip
+    # "Tới bàn B": the tray on table B at the end, the round-1 report's figure (B4); the index names
+    # the rule, and a run without that count says so instead of giving the reach_b step's count
+    rb_rule = lad.get("reach_b_rule") if isinstance(lad.get("reach_b_rule"), dict) else {}
+    if rb_rule:
+        lines.append(row("RULE", [("reached_table_b", rb_rule.get("vi") if say.vi else rb_rule.get("en"))]))
+    no_count = say("chưa có số đo", "not measured")
     def scene(r: dict[str, Any]) -> Any:
         v = r.get("scene")
         return v if say.vi or v != "không đồ gá" else "no jig"
@@ -415,7 +421,8 @@ def compare_runs_60(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     for t in ths:
         measures.append((say(f"Nới ≤ {_cm(say, t)} cm", f"Relaxed ≤ {_cm(say, t)} cm"),
                          {i: _share(say, (r.get("relaxed") or {}).get(t), n) for i, r in zip(ids, runs)}))  # fmt: skip
-    measures.append((say("Tới bàn B", "Reached table B"), {i: _share(say, r.get("reach_b"), n) for i, r in zip(ids, runs)}))
+    measures.append((say("Tới bàn B", "Reached table B"),
+                     {i: _share(say, r.get("reach_b"), n) or (no_count if rb_rule else None) for i, r in zip(ids, runs)}))  # fmt: skip
     ui_rows: list[dict[str, Any]] = []
     for name, cells in measures:
         lines.append(row("MEASURE", [("measure", name), *cells.items()]))
@@ -424,7 +431,7 @@ def compare_runs_60(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
         dev = r.get("dev") or {}
         dn = dev.get("n")
         d, y = dev.get("dist_cm") or {}, dev.get("yaw_deg") or {}
-        lines.append(row("DEVIATION", [("run", i), ("rollouts_on_table_b", dn), ("dist_p50_cm", _num(say, d.get("p50"))),
+        lines.append(row("DEVIATION", [("run", i), ("rollouts_past_reach_b_step", dn), ("dist_p50_cm", _num(say, d.get("p50"))),
                                        ("dist_p90_cm", _num(say, d.get("p90"))), ("yaw_p50_deg", _num(say, y.get("p50"))),
                                        ("yaw_p90_deg", _num(say, y.get("p90"))),
                                        ("yaw_le_10_deg", _share(say, dev.get("yaw_le_10"), dn))]))  # fmt: skip
