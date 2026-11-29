@@ -31,6 +31,8 @@ uv run fw console serve
 
 Console đọc `fwdata/` (hoặc thư mục trong `FW_ROOT`). Cờ `--lock` từ chối mọi việc ghi; `--chat` bật chat. Cách dùng và giới hạn ở [design 15/11/2026](docs/superpowers/specs/2026-11-15-console-one-site-design.md) và [kịch bản video](docs/demo/2026-11-17-kich-ban-video.md).
 
+Chạy bằng Docker (không cần `uv sync` trên máy): [README của console](packages/flywheel-console/README.md#chạy-bằng-docker).
+
 ## Hồ sơ cũ
 
 Hồ sơ của các thiết kế trước Pitch v10 (idea v3/v3.1 với FluxVLA / GR00T N1.5 / GR1, docs 01–14, kế hoạch skill-a1, các bản review, code reference MuJoCo, website đầy đủ) đã được gỡ khỏi thư mục làm việc và giữ trong tag git `archive/v3`.
