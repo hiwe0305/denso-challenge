@@ -329,6 +329,16 @@ def test_video_bodies_never_claim_to_watch() -> None:
                 assert re.search(r"never", line, re.I), (sid, line)
 
 
+@pytest.mark.parametrize("sid", ["failure_analysis", "rollout_drilldown"])
+def test_place_pose_trap_keeps_the_5_cm_band(sid: str) -> None:
+    """A misplaced rollout can end within 5 cm with its yaw off: the skill says so as a trap and
+    asks for the count of each distance band, never "every misplaced rollout is over 5 cm"."""
+    body = dict(_bodies())[sid]
+    traps = body.split("Traps already met:", 1)[1].split("Never conclude:", 1)[0]
+    line = next(x for x in traps.splitlines() if "within 5 cm" in x)
+    assert re.search(r"yaw", line) and re.search(r"[Nn]ever", line), line
+
+
 def test_bodies_name_no_held_or_hidden_run() -> None:
     """No skill names a run, story or folder the seed holds back (``withhold_eval``,
     ``withhold_runs``): the chat's own guards answer those questions."""

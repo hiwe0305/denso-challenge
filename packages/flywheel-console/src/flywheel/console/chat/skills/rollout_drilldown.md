@@ -28,6 +28,7 @@ Traps already met:
 - A band count was made up by adding rows by hand and came out wrong. Quote the code's band counts.
 - "Không có dữ liệu từng lượt" was said while the rollouts lookup had every rollout. Look it up before saying data is missing.
 - A seed was written with thousands separators ("1.000.107"). Ids are digits only.
+- Every misplaced rollout was said to end farther than 5 cm, while the band "≤ 5 cm" held some of them. A misplaced rollout can sit within 5 cm with its yaw off. Never write "cả N lượt" or "tất cả" with a distance unless the bands show every rollout on that side.
 
 Never conclude:
 - a cause of a single bad rollout from its numbers alone; say what the scorer measured.

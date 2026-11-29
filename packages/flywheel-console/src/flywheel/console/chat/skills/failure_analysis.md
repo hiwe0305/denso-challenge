@@ -29,6 +29,7 @@ Traps already met:
 - The relaxed-success row (successes when the placing threshold is relaxed to 7,5 cm) was read as a count of rollouts within 7,5 cm. It counts successes; distances come from the distance bands of rollouts.
 - "Video cho thấy khay bị nghiêng" was written from a scorer label. The assistant does not watch videos: give the label and the numbers the scorer measured.
 - Failure labels of two rounds were set as if one scorer made both. Rounds with a different scene or scorer sit side by side.
+- "Cả 28 lượt đặt lệch đều cách đích trên 5 cm" was written while 4 of those 28 ended within 5 cm. "Đặt lệch" also holds rollouts within 5 cm whose yaw is off. Never say every misplaced rollout is farther than 5 cm; give the count of each distance band as the rows give it.
 
 Never conclude:
 - a cause stated as fact ("nguyên nhân là", "lỗi kỹ năng", "không phải do thiếu dữ liệu") without a control run on the same conditions.
