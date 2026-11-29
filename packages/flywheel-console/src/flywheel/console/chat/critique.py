@@ -909,7 +909,11 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
     a line whose going would empty a part (every text line under its heading is wrong, or it is a
     "**Kết luận:** ..." line, heading and text in one) or a table (every body row is wrong): such a
     line stays, its flagged numbers unverified, its banned clauses cut where any text is left. The rows' own names ("internal") are
-    scrubbed in place (``_scrub``), never a reason to drop a line that says more."""
+    scrubbed in place (``_scrub``), never a reason to drop a line that says more.
+
+    ``unverified`` holds the numbers of a line dropped or kept for a number on the wrong object, and
+    of a line kept as it was because no clean cut was left; a number that goes with cut wording or a
+    scrubbed name is not one (R2 live 29/11: a cut ranking sentence put M's correct 47/60 there)."""
     lines = answer.split("\n")
     by_line: dict[str, list[Issue]] = {}
     scrub: dict[str, list[str]] = {}
@@ -950,14 +954,14 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
         if kinds:  # banned wording: its sentence or clauses go, the rest of the line stays
             row = ln.strip().startswith("|")
             cut = "" if row else _cut_line(ln, its, kinds)
+            # a cut for wording makes no number wrong: what goes is gone, what stays is checked
+            # against the rows like any other number, so neither is unverified here
             if cut and cut != ln:
                 new[i] = cut
                 out["cut"].append(ln)
-                unv += [n for n in numbers_of([ln]) if n not in numbers_of([cut])]
             elif not keep:
                 new[i] = None
                 out["dropped"].append(ln)
-                unv += numbers_of([ln])
                 continue
             else:  # no clean cut: the line stays as it was, its numbers unverified
                 out["kept"].append(ln)
@@ -974,8 +978,7 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
         clean = _scrub(cur, scrub[ln])
         if not clean and _LABEL_RX.match(cur) and not cur.strip().startswith("|"):
             clean = cur  # a bold heading's line never goes
-        unv += [n for n in numbers_of([cur]) if n not in numbers_of([clean])]
-        new[i] = clean if clean else None
+        new[i] = clean if clean else None  # a name scrubbed, like wording cut: no number made unverified
         if ln not in out["cut"]:
             out["cut"].append(ln)
     text = "\n".join(x for x in new if x is not None)
