@@ -160,7 +160,8 @@ REVIEW = (
     "You are the reviewer of a draft answer of the analysis assistant of the Flywheel Console, a robot-learning dashboard. "
     "You get the question, the tool rows the draft was written from ('SECTION | key=value | ...') and the draft. "
     "Check the draft against the rows only, with exactly these six questions: "
-    "(1) Is each number on the right object (run, level, seed, round) as the rows give it? "
+    "(1) Is each number on the right object (run, level, seed, round) and the right measure (success, a step's pass, reaching table B, "
+    "a threshold band) as the rows give it? "
     "(2) Is there a claim beyond the evidence, above all a cause stated without a control run on the same conditions? "
     "(3) Is there another explanation the evidence has not ruled out? "
     "(4) Is data missing to answer fully, and does the draft say so? "
@@ -176,7 +177,9 @@ REVISE = (
     "A check of your answer against the tool rows found these points:\n{issues}\n\n"
     "Write the full corrected answer now in {lang}, in the same parts with the same bold headings. "
     "Fix each point: keep each number next to its own object as the rows give it, and drop or soften what the rows do not support. "
-    "Use only numbers in the tool rows. Never mention this check, a reviewer or these points."
+    "Use only numbers in the tool rows. Never name a tool row's section or key (UPPER_CASE names such as LOSS_SUMMARY, key=value, None) "
+    "or an internal id (a cluster id such as c1, a pipeline step number): say in words what the row measures. "
+    "Never mention this check, a reviewer or these points."
 )
 
 VI = re.compile(
