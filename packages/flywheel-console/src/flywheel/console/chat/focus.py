@@ -363,6 +363,56 @@ def _run_rounds(rounds: Sequence[str]) -> dict[str, str]:
     return out
 
 
+def _round_short(rid: str, lang: str = "vi") -> str:
+    """A round as the answers call it: "vòng 1" / "round 1" when its title opens with its number
+    ("Vòng 1 Failure → Data …"), else its id."""
+    try:
+        for r in manifest().get("rounds") or []:
+            if isinstance(r, dict) and str(r.get("id")) == rid:
+                n, title = r.get("number"), r.get("title")
+                vi = str(title.get("vi") if isinstance(title, dict) else title or "")
+                if isinstance(n, int) and re.match(rf"vòng {n}\b", vi, re.I):
+                    return f"vòng {n}" if lang != "en" else f"round {n}"
+    except ManifestUnreadable:
+        pass
+    return rid
+
+
+def _and(items: Sequence[str], lang: str) -> str:
+    word = " và " if lang != "en" else " and "
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + word + items[-1]
+
+
+def compare_words(f: Focus, lang: str = "vi") -> str:
+    """A comparison's object in a few words, for the answer's opening and "Đối tượng: …":
+    "M so với 4 run vòng 1" (the first run from another round than the others), "C_70 và C_ALL"
+    (runs of one round), "vòng tray-r1 và vòng tray-jig-r1" (rounds without runs). Empty when the
+    focus is no comparison or its runs mix rounds another way."""
+    en = lang == "en"
+    runs = list(f.compare_runs)
+    if not runs:
+        if len(f.compare_rounds) < 2:
+            return ""
+        return _and([("round " if en else "vòng ") + r for r in f.compare_rounds], lang)
+    try:
+        where = _run_rounds(list(f.compare_rounds) or _default_rounds())
+    except ManifestUnreadable:
+        where = {}
+    homes = [where.get(r) for r in runs]
+    first, rest = runs[0], runs[1:]
+    rest_homes = set(homes[1:])
+    if rest and len(rest_homes) == 1 and None not in rest_homes and homes[0] and homes[0] not in rest_homes:
+        if len(rest) == 1:
+            return f"{first} beside {rest[0]}" if en else f"{first} so với {rest[0]}"
+        short = _round_short(str(homes[1]), lang)
+        if en:
+            return f"{first} beside the {len(rest)} {short.replace(' ', '-')} runs" if short.startswith("round ") else f"{first} beside the {len(rest)} runs of {short}"
+        return f"{first} so với {len(rest)} run {short}"
+    if len(set(homes)) == 1:
+        return _and(runs, lang)
+    return ""
+
+
 def _follow_up(q: str) -> bool:
     if not 0 < len(q.strip()) <= FOLLOW_MAX:
         return False

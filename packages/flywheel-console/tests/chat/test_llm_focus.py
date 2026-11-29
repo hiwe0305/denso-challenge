@@ -233,3 +233,61 @@ def test_s1_turn_three_opens_the_worst_misplaced_rollout(idx: ConsolePaths, monk
     t = _tool_text(evs, rec, "rollouts")
     assert t.startswith("ROLLOUTS | round=jig-r1 | run=M | failure=Đặt lệch") and "sorted_by=dist_cm desc" in t
     assert set(rec["skills"]) == {"video_request", "rollout_drilldown"}
+
+
+# ------------------------------------------------------------------ a comparison's opening words
+_ROUNDS = {"rounds": [
+    {"id": "tray-r1", "number": 1, "title": {"vi": "Vòng 1 Failure → Data trên bản 425 bài", "en": "Failure → Data round 1"},
+     "runs": [{"id": r} for r in ("C_ALL", "C_70", "B_ALL", "B_70")]},
+    {"id": "tray-jig-r1", "number": 2, "title": {"vi": "Vòng trên cảnh đồ gá: run M", "en": "Jig-scene round: run M"},
+     "runs": [{"id": "M"}]},
+]}  # fmt: skip
+
+
+@pytest.fixture(name="rounds")
+def _rounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(focus, "manifest", lambda: _ROUNDS)
+
+
+def _both(f: Focus) -> tuple[str, str, str, str]:
+    return (llm.focus_words(f, "vi"), llm.focus_words(f, "en"), trace_view.focus_line(f, "vi"), trace_view.focus_line(f, "en"))
+
+
+def test_a_run_beside_the_runs_of_another_round(rounds: None) -> None:
+    """R2 on 4178 opened "Các run M, C_ALL, C_70, B_ALL, B_70, các vòng tray-jig-r1, tray-r1"."""
+    f = Focus(kind="round", compare_runs=("M", "C_ALL", "C_70", "B_ALL", "B_70"), compare_rounds=("tray-jig-r1", "tray-r1"))
+    assert _both(f) == ("M so với 4 run vòng 1", "M beside the 4 round-1 runs",
+                        "Đối tượng: M so với 4 run vòng 1.", "Object: M beside the 4 round-1 runs.")  # fmt: skip
+
+
+def test_a_round_without_a_short_name_keeps_its_id(rounds: None) -> None:
+    f = Focus(kind="round", compare_runs=("C_70", "M"), compare_rounds=("tray-r1", "tray-jig-r1"))
+    assert llm.focus_words(f, "vi") == "C_70 so với M"
+    g = Focus(kind="round", compare_runs=("C_70", "M", "M2"), compare_rounds=("tray-r1", "tray-jig-r1"))
+    jig = {"rounds": [_ROUNDS["rounds"][0], {**_ROUNDS["rounds"][1], "runs": [{"id": "M"}, {"id": "M2"}]}]}
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(focus, "manifest", lambda: jig)
+        assert focus.compare_words(g, "vi") == "C_70 so với 2 run tray-jig-r1"
+        assert focus.compare_words(g, "en") == "C_70 beside the 2 runs of tray-jig-r1"
+
+
+def test_two_runs_of_one_round(rounds: None) -> None:
+    f = Focus(kind="round", compare_runs=("C_70", "C_ALL"), compare_rounds=("tray-r1",))
+    assert _both(f) == ("C_70 và C_ALL", "C_70 and C_ALL", "Đối tượng: C_70 và C_ALL.", "Object: C_70 and C_ALL.")
+    three = Focus(kind="round", compare_runs=("C_70", "C_ALL", "B_70"), compare_rounds=("tray-r1",))
+    assert llm.focus_words(three, "vi") == "C_70, C_ALL và B_70"
+
+
+def test_two_rounds_without_runs(rounds: None) -> None:
+    f = Focus(kind="round", compare_rounds=("tray-r1", "tray-jig-r1"))
+    assert _both(f) == ("Vòng tray-r1 và vòng tray-jig-r1", "Round tray-r1 and round tray-jig-r1",
+                        "Đối tượng: vòng tray-r1 và vòng tray-jig-r1.", "Object: round tray-r1 and round tray-jig-r1.")  # fmt: skip
+
+
+def test_other_focuses_keep_their_words(rounds: None) -> None:
+    """A run, a single round or runs that mix rounds another way read as before."""
+    assert llm.focus_words(Focus(kind="rollouts", run="M", level=2, failure="L-PLACE-POSE"), "vi") == "Run M, mức 2, đặt lệch"
+    assert focus.compare_words(Focus(kind="round", compare_rounds=("tray-r1",)), "vi") == ""
+    mixed = Focus(kind="round", compare_runs=("C_70", "M", "B_70"), compare_rounds=("tray-r1", "tray-jig-r1"))
+    assert focus.compare_words(mixed, "vi") == ""
+    assert llm.focus_words(mixed, "vi") == "Các run C_70, M, B_70, các vòng tray-r1, tray-jig-r1"
