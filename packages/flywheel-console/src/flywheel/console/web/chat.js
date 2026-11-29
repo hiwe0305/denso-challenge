@@ -1809,6 +1809,8 @@ function reasoningLines(r) {
     const out = [line(t("chat.trace.revised", { list: fixed.join("; ") || "…" }))];
     const dropped = Array.isArray(r.dropped) ? r.dropped.length : 0;
     if (dropped) out.push(line(t("chat.trace.dropped", { n: dropped })));
+    const kept = (Array.isArray(r.kept) ? r.kept.length : 0) + (Array.isArray(r.cut) ? r.cut.length : 0);
+    if (kept) out.push(line(t("chat.trace.kept", { n: kept })));
     return out;
   }
   if (r.kind === "fallback") {

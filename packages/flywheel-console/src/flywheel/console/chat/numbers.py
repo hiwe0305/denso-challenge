@@ -87,7 +87,9 @@ _NUMBER_ANY = re.compile(
     rf"(?:\s?%|(?:{_UNITS})\b)?(?![\w\-/])",
     re.IGNORECASE,
 )
-_FRACTION_ANY = re.compile(r"(?<![\w.,\-/])(\d+(?:[.,]\d+)*)/(\d+(?:[.,]\d+)*)(?![\w\-/])")
+# a side of a fraction: "100 000" (thousands grouped by a space) or "136", "1,5"
+_FRACTION_SIDE = r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d+(?:[.,]\d+)*)"
+_FRACTION_ANY = re.compile(rf"(?<![\w.,\-/]){_FRACTION_SIDE}/{_FRACTION_SIDE}(?![\w\-/])")
 _TOKEN_ANY = re.compile(r"([-+]?)([\d.,]+)(?:e([-+]?\d+))?\s?(%|[a-z]+)?", re.IGNORECASE)
 
 

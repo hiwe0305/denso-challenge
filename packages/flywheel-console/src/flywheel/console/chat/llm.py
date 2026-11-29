@@ -166,7 +166,8 @@ REVIEW = (
     "(4) Is data missing to answer fully, and does the draft say so? "
     "(5) Does the draft drift off the object the question asks about? "
     "(6) Is there a rule break: a result of a run whose result is not presented, a ranking across rounds with a different scene or scorer, "
-    "'đạt' / 'met' before a count, or a description of what a video shows ('video cho thấy')? "
+    "'đạt' / 'met' before a count of successes (a threshold verdict such as 'đạt mốc 70 %' or 'met the 70 % mark' is fine), "
+    "or a description of what a video shows ('video cho thấy')? "
     'Reply with one JSON object and nothing else: {{"issues": [{{"q": <1-6>, "claim": "<the words of the draft, short>", '
     '"problem": "<what is wrong, one sentence>", "fix": "<how to fix it, one sentence>"}}]}}, '
     'or {{"issues": []}} when nothing is wrong. Raise only real problems the rows show, at most six; write problem and fix in {lang}.'
@@ -695,12 +696,6 @@ def _issue_record(issue: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in issue.items() if v is not None}
 
 
-def _wrong_lines(issues: list[dict[str, Any]], text: str) -> list[str]:
-    """The answer lines the code found wrong; "đạt k/n" is left to the count wording (W1)."""
-    lines = set(text.split("\n"))
-    return list(dict.fromkeys(i["line"] for i in issues if i.get("kind") != "count_verb" and i.get("line") in lines and str(i["line"]).strip()))
-
-
 def _understood(rq: str, turn_round: str, got: dict[str, Any] | None, known: list[str]) -> dict[str, Any]:
     """Step A as stored and shown: the model's reading merged with the objects the code finds.
     A run the seed does not list as shown (hidden, held, invented) is never kept."""
@@ -1003,12 +998,13 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     def _fallback(at: str, why: str, draft_h: str, code: list[dict[str, Any]], result: list[Any]) -> Iterator[tuple[str, dict[str, Any]]]:
         """The reviewer or the revise failed: the checked draft is the answer, without the lines
         the code found wrong (their numbers are unverified)."""
-        drop = _wrong_lines(code, draft_h)
-        final = critique.drop_lines(draft_h, drop) if drop else draft_h
-        tr["fallback"] = {"at": at, "reason": why, "dropped": drop}
+        plan = critique.plan_drops(draft_h, code)
+        final = plan["text"]
+        tr["fallback"] = {"at": at, "reason": why, "dropped": plan["dropped"],
+                          **{k: plan[k] for k in ("kept", "cut") if plan[k]}}  # fmt: skip
         yield "step", {"kind": "fallback", "at": at, "reason": why}
         yield from _replay(final)
-        result[:] = [final, critique.numbers_of(drop)]
+        result[:] = [final, plan["unverified"]]
 
     def _self_critique(draft: str, result: list[Any]) -> Iterator[tuple[str, dict[str, Any]]]:
         """D and E of a deep answer: the draft checked by the code and by a reviewer, then written
@@ -1085,9 +1081,9 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         revised_h = _safe(_kept(content))
         if revised_h != _kept(content):
             tr["held_rewrite"] = True
-        drop = _wrong_lines(_checks(revised_h), revised_h)  # still wrong after the revise
-        final = critique.drop_lines(revised_h, drop) if drop else revised_h
-        if drop:
+        plan = critique.plan_drops(revised_h, _checks(revised_h))  # still wrong after the revise
+        final, drop = plan["text"], plan["dropped"]
+        if final != revised_h:
             yield "retract", {"reason": "checks"}
             guard.reset()
             if final:
@@ -1095,9 +1091,10 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         fixed = list(dict.fromkeys(_short(str(i.get("claim") or i.get("problem") or "")) for i in issues))[:8]
         steps["revise"]["dropped"] = len(drop)
         nodes.append({"type": "revise", **steps["revise"]})
-        tr["revise"] = {"changed": True, "fixed": fixed, "dropped": drop, **({"text": revised_h} if drop else {})}
-        yield "step", {"kind": "revise", "changed": True, "fixed": fixed, "dropped": drop, "ms": e_ms}
-        result[:] = [final, critique.numbers_of(drop)]
+        tr["revise"] = {"changed": True, "fixed": fixed, "dropped": drop, **{k: plan[k] for k in ("kept", "cut") if plan[k]},
+                        **({"text": revised_h} if final != revised_h or plan["kept"] else {})}  # fmt: skip
+        yield "step", {"kind": "revise", "changed": True, "fixed": fixed, "dropped": drop, "kept": plan["kept"], "cut": plan["cut"], "ms": e_ms}
+        result[:] = [final, plan["unverified"]]
 
     out: list[Any] = ["", [], 0, 0]
     q_at = len(msgs) - 1  # the user's question: step A's note goes there
