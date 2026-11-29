@@ -967,3 +967,93 @@ def test_a_negated_ranking_left_after_its_cut_clause_goes_with_it() -> None:
         assert _checked(_ED4A["final"] + "\n" + ok)[1]["text"] == _ED4A["final"] + "\n" + ok, ok
     assert not critique._only_negated_ranking("không phải xếp hạng giữa hai vòng")
     assert critique._only_negated_ranking(" và đây không phải xếp hạng.") and critique._only_negated_ranking(" this is not a ranking")
+
+
+def _place_rows(lang: str = "vi", total: bool = True) -> list[str]:
+    """M's 28 misplaced rollouts as the rollouts lookup gives their bands: 4 within 5 cm (off by
+    yaw), 13 in 5–7,5, 6 in 7,5–10, 5 over 10 cm."""
+    from flywheel.console.chat.tools_objects import distance_bands
+    from flywheel.console.chat.tools_round import Say
+
+    dists = [3.55, 4.16, 4.39, 4.46] + [6.0] * 13 + [8.0] * 6 + [12.0] * 5
+    rows = distance_bands(Say(lang), [{"dist_cm": d, "success": False} for d in dists], "M")
+    return ["ROLLOUTS | run=M | matching=28", *rows] if total else rows
+
+
+def test_distance_sets_read_the_band_rows() -> None:
+    (d,) = critique.distance_sets(["\n".join(_place_rows())])
+    assert d[5.0] == 4 and d[7.5] == 17 and d[10.0] == 23 and d[float("inf")] == 28
+    (e,) = critique.distance_sets(["\n".join(_place_rows("en"))])
+    assert e == d
+    assert critique.distance_sets(["STATS | run=M | rollouts=28", "DISTANCE_BAND | band=x | rollouts=?"]) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Phần lớn lượt đặt lệch có khoảng cách từ khay tới đích lúc kết thúc vượt 5 cm ở cả 28 lượt.",
+        "28 lượt kết thúc với khoảng cách tới đích trên 5 cm.",
+        "Mọi lượt đặt lệch đều cách đích hơn 5 cm.",
+        "Tất cả 28 lượt đặt lệch đều nằm ngoài 5 cm.",
+        "All 28 misplaced rollouts ended more than 5 cm from the target.",
+    ],
+)
+def test_all_rollouts_over_a_band_edge_is_caught(line: str) -> None:
+    lang = "en" if line.startswith("All") else "vi"
+    bad = critique.distance_all(line, ["\n".join(_place_rows(lang))], lang=lang)
+    assert len(bad) == 1, line
+    i = bad[0]
+    assert i["check"] == "band_sums" and i["kind"] == "distance_all" and i["source"] == "code"
+    assert "4/28" in i["problem"] and "24" in i["fix"], i
+    # the band_sums hook carries it when it gets the tool rows, and only then
+    assert [x["kind"] for x in critique.band_sums(line, [], lang=lang, rows=["\n".join(_place_rows(lang))])] == ["distance_all"]
+    assert critique.band_sums(line, [], lang=lang) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "4 lượt ở dải ≤ 5 cm, 24 lượt trên 5 cm.",
+        "Trong 28 lượt đặt lệch, 24 lượt kết thúc trên 5 cm.",
+        "Trong 28 lượt đặt lệch có 24 lượt cách đích trên 5 cm.",
+        "24 trong 28 lượt cách đích trên 5 cm.",
+        "| Khoảng cách cuối > 10 cm | 5/28 lượt |",
+        "Không phải cả 28 lượt đều trên 5 cm: 4 lượt nằm trong 5 cm.",
+        "Cả 28 lượt đều trên 3 cm.",  # 3 cm is no band edge
+        "Lỗi đặt lệch có ở cả hai mức, phần lớn trên 5 cm.",
+        "Cả 28 lượt đều hỏng ở bước đặt.",
+    ],
+)
+def test_band_counts_and_other_claims_pass(line: str) -> None:
+    assert critique.distance_all(line, ["\n".join(_place_rows())]) == [], line
+
+
+def test_all_over_a_band_edge_passes_when_the_band_is_empty() -> None:
+    from flywheel.console.chat.tools_objects import distance_bands
+    from flywheel.console.chat.tools_round import Say
+
+    rows = distance_bands(Say("vi"), [{"dist_cm": d, "success": False} for d in [6.0, 8.0, 12.0]], "C_70")
+    assert critique.distance_all("Cả 3 lượt đều trên 5 cm.", ["\n".join(rows)]) == []
+    assert critique.distance_all("Cả 3 lượt đều trên 5 cm.", []) == []
+
+
+@pytest.mark.parametrize("mode", ["ask", "investigate"])
+def test_the_turn_hands_its_tool_rows_to_the_distance_check(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    """Both the quick and the deep checks run band_sums with the turn's tool rows, so a line
+    that puts all 28 misplaced rollouts over 5 cm is a code finding of the turn."""
+    orig, seen = critique.band_sums, []
+
+    def spy(answer: str, declared: Any, *, lang: str = "vi", rows: Any = ()) -> Any:
+        rows = list(rows)
+        seen.append(rows)
+        return orig(answer, declared, lang=lang, rows=[*rows, "\n".join(_place_rows(lang))])
+
+    monkeypatch.setattr(critique, "band_sums", spy)
+    _, _, rec = _run(idx, monkeypatch, mode=mode, draft=f"{HEAD}\nRun M: cả 28 lượt đặt lệch đều cách đích trên 5 cm.")
+    assert seen and all(seen)  # the turn's own tool texts, never empty
+    if mode == "ask":
+        assert ("band_sums", "distance_all") in {(i["check"], i.get("kind")) for i in rec["code_checks"]}
+    else:
+        # the deep critique gets it as a code issue, and the revise leaves the line out
+        assert any(i["source"] == "code" and "4/28" in i["problem"] for i in rec["critique"]["issues"])
+        assert "cả 28 lượt" not in rec["answer"]

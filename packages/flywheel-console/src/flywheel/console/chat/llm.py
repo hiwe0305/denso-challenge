@@ -1225,7 +1225,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     def _checks(text: str) -> list[dict[str, Any]]:
         """§6.1 in code: numbers on their objects, banned wording, band sums."""
         return (critique.check_numbers(text, tool_texts, known, lang=lg) + critique.banned(text, tool_texts, lang=lg)
-                + critique.band_sums(text, bands, lang=lg))  # fmt: skip
+                + critique.band_sums(text, bands, lang=lg, rows=tool_texts))  # fmt: skip
 
     def _fallback(at: str, why: str, draft_h: str, code: list[dict[str, Any]], result: list[Any]) -> Iterator[tuple[str, dict[str, Any]]]:
         """The reviewer or the revise failed: the checked draft is the answer, without the lines
@@ -1589,7 +1589,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         # §6.1 on a quick answer: the text stays as it is; a number on the wrong object is
         # unverified, the other findings are recorded
         num_issues = critique.check_numbers(answer, tool_texts, known, lang=lg)
-        others = critique.banned(answer, tool_texts, lang=lg) + critique.band_sums(answer, bands, lang=lg)
+        others = critique.banned(answer, tool_texts, lang=lg) + critique.band_sums(answer, bands, lang=lg, rows=tool_texts)
         unverified += [t for t in dict.fromkeys(i["number"] for i in num_issues) if t not in unverified]
         if num_issues or others:
             tr["code_checks"] = [_safe_obj(_issue_record(i), _safe) for i in num_issues + others]

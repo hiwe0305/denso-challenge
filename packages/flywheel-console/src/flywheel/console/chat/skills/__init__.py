@@ -51,7 +51,7 @@ FOCUS_KINDS = frozenset({"run", "round", "rollouts", "rollout", "condition", "da
 # each function and kind still exists there.
 KNOWN_CHECKS: dict[str, tuple[str, str | None]] = {
     "entity_bound_numbers": ("check_numbers", None),  # a number put on the wrong run, level or seed
-    "band_sums": ("band_sums", None),  # the parts of a declared band add up to its total
+    "band_sums": ("band_sums", None),  # band parts add up; no "all N over X cm" against the bands
     "no_count_verb": ("banned", "count_verb"),  # "đạt 47/60"
     "no_video_claim": ("banned", "video"),  # "video cho thấy"
     "no_ranking_across_rounds": ("banned", "ranking"),  # "đứng đầu" in an answer naming two rounds
