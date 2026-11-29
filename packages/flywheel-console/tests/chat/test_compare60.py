@@ -170,3 +170,34 @@ def test_m_reached_table_b_reads_its_own_measurement(idx: ConsolePaths) -> None:
     assert f"RULE | reached_table_b={rule['vi']}" in t and "lần lặp 1–2: 56, 51." in t and "không so ngang được với số onb.py 3 cm của vòng 1" in t and "chưa có số đo" not in t
     en = _call("en")["model"]
     assert "M=54/60 (90.0%)" in en and "repeats 1–2: 56, 51." in en and "not like-for-like" in en
+
+
+def test_the_order_of_each_round_is_computed_in_code(idx: ConsolePaths) -> None:
+    """R2 live 29/11/2026 (turn ed4a): the order of round 1 is the tool's, never the model's. One
+    ORDER row per threshold for each round of two runs or more, ties "=", and one ORDER_CHANGE
+    row; M, the only shown run of its round, is in no order, nor a held or hidden run."""
+    _with_ladder(idx)
+    rows = [ln for ln in _call()["model"].splitlines() if ln.startswith("ORDER")]
+    assert rows == [
+        "ORDER | round=r1 | cm=5 | order=C_70 > B_70 > B_ALL > C_ALL",
+        "ORDER | round=r1 | cm=7,5 | order=C_70 > B_70 > B_ALL > C_ALL",
+        "ORDER | round=r1 | cm=10 | order=C_70 > B_70 > B_ALL > C_ALL",
+        "ORDER | round=r1 | cm=15 | order=C_70 > B_70 > C_ALL > B_ALL",
+        "ORDER | round=r1 | cm=20 | order=C_70 > B_70 > C_ALL > B_ALL",
+        "ORDER_CHANGE | round=r1 | changes=yes | swapped=C_ALL ↔ B_ALL",
+    ]
+    assert "cm=7.5" in _call("en")["model"]
+
+
+def test_a_tie_is_one_group_and_no_change(idx: ConsolePaths) -> None:
+    """The ladder of ed4a: B_70 and B_ALL tie at 10 cm, and no pair changes places."""
+    runs = [_run("C_ALL", "r1", "không đồ gá", "bản 1", 5, [5, 9, 12, 14, 17], 43, 40, 30),
+            _run("C_70", "r1", "không đồ gá", "bản 1", 10, [10, 14, 19, 23, 23], 50, 49, 33),
+            _run("B_ALL", "r1", "không đồ gá", "bản 1", 6, [6, 10, 15, 18, 18], 44, 45, 29),
+            _run("B_70", "r1", "không đồ gá", "bản 1", 7, [7, 11, 15, 19, 20], 51, 47, 31),
+            _run("M", "jig-r1", "jig2", "bản 2", 47, [47, 50, 51, 53, 53], 59, 57, 51)]  # fmt: skip
+    _with_ladder(idx, {**LADDER, "runs": runs})
+    rows = [ln for ln in _call()["model"].splitlines() if ln.startswith("ORDER")]
+    assert rows[2] == "ORDER | round=r1 | cm=10 | order=C_70 > B_70 = B_ALL > C_ALL"
+    assert rows[-1] == "ORDER_CHANGE | round=r1 | changes=no | ties=10 cm: B_70 = B_ALL"
+    assert all("M" not in r.split("order=")[-1].split(" > ") for r in rows[:-1])
