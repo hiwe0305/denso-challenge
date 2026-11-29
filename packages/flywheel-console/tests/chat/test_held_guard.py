@@ -238,5 +238,6 @@ def test_a_deep_answer_states_no_cause_without_a_control_run(idx: ConsolePaths, 
         assert rule in llm.DEEP.format(count=count, parts="p", next_rule=nxt)
     _two_rounds(idx)
     _, calls = _turn(L2_Q, L2_ANSWER, monkeypatch, rnd="jig-r1", mode="investigate")
-    system = calls[0][0]["content"]
-    assert "Mode: DEEP ANALYSIS" in system and rule in system
+    # P3: the first call of a deep turn reads the question (step A); the draft call comes after it
+    drafts = [c[0]["content"] for c in calls if "Mode: DEEP ANALYSIS" in c[0]["content"]]
+    assert drafts and rule in drafts[0]
