@@ -774,6 +774,8 @@ def test_a_cut_keeps_an_ordinary_word_that_ends_in_a_subordinator(text: str, kep
 # ------------------------------------------------------------------ 9. the order of round 1 (R2 ed4a, 29/11/2026)
 _ED4A = _FX["order_check"][0]
 _ORDER = "Thứ tự giữa các run vòng 1 có đổi"
+_SUBJECTLESS = ("- M có số lượt thành công cao nhất ở cả năm ngưỡng; chênh so với C_70 là 37/60 lượt ở chuẩn 5 cm và 30/60 "
+                "lượt ở ngưỡng 20 cm, chỉ là đặt cạnh nhau.")  # fmt: skip
 
 
 def _checked(answer: str, rows: list[str] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -789,7 +791,9 @@ def test_the_ed4a_answer_loses_its_wrong_order_and_its_cross_round_ranking() -> 
     issues, plan = _checked(_ED4A["answer"])
     assert plan["text"] == _ED4A["final"] and plan["dropped"] == _ED4A["dropped"]
     [wrong] = [ln for ln in _ED4A["answer"].split("\n") if ln.startswith("- " + _ORDER)]
-    assert plan["dropped"] == [wrong] and "có đổi" not in plan["text"] and "cao nhất" not in plan["text"]
+    [rank] = [ln for ln in _ED4A["answer"].split("\n") if ln == _SUBJECTLESS]
+    assert plan["dropped"] == [rank, wrong] and "có đổi" not in plan["text"] and "cao nhất" not in plan["text"]
+    assert "Chênh so với C_70" not in plan["text"]
     assert plan["text"].startswith("**Kết luận:** Trong phép đặt cạnh nhau trên 60 lượt, M có tỉ lệ đặt khay trong dung sai cao hơn "
                                    "các run vòng 1 ở mọi ngưỡng, nhưng M khác cảnh và bộ chấm nên chưa so ngang được.\n")  # fmt: skip
     # the count on the wrong threshold, with the right one in the fix
@@ -861,3 +865,26 @@ def test_a_cross_round_ranking_is_found_from_the_rows_rounds(line: str, monkeypa
     # a weak "cao nhất" of no run, or of the top run of a round, ranks no run
     for ok in ("- S1-04 có số ước tính cao nhất (848,6 CU).", "- Khoảng cách giữa M và run vòng 1 cao nhất là 37 lượt."):
         assert critique.banned(_ED4A["final"] + "\n" + ok, _ED4A["rows"]) == [], ok
+
+
+def test_a_unit_cut_that_takes_the_only_run_takes_the_sentence() -> None:
+    """Website's #288 review (29/11): cutting "M có … cao nhất …" off this line left "- Chênh so với
+    C_70 là 37/60 lượt …", and nobody can tell whose difference that is. The whole bullet goes."""
+    answer = _ED4A["final"] + "\n" + _SUBJECTLESS
+    issues, plan = _checked(answer)
+    assert [i["kind"] for i in issues] == ["ranking"] and plan["dropped"] == [_SUBJECTLESS]
+    assert plan["text"] == _ED4A["final"] and plan["unverified"] == []
+    # the rest still says whose numbers they are: only the ranking unit goes
+    for line, kept in (
+        ("- M có số lượt thành công cao nhất ở cả năm ngưỡng; chênh của M so với C_70 là 37/60 lượt.",
+         "- Chênh của M so với C_70 là 37/60 lượt."),
+        ("- M có số lượt thành công cao nhất ở cả năm ngưỡng; C_70 có 10/60 lượt ở chuẩn 5 cm.",
+         "- C_70 có 10/60 lượt ở chuẩn 5 cm."),
+        ("- Ở chuẩn 5 cm M có 47/60 lượt; M đứng đầu ở cả năm ngưỡng.", "- Ở chuẩn 5 cm M có 47/60 lượt."),
+    ):  # fmt: skip
+        _, plan = _checked(_ED4A["final"] + "\n" + line)
+        assert plan["text"] == _ED4A["final"] + "\n" + kept, line
+    # a bold heading's line never goes: no clean cut, so it stays as it was
+    bold = "**Kết luận:** M có số lượt thành công cao nhất ở cả năm ngưỡng; chênh so với C_70 là 37/60 lượt."
+    _, plan = _checked(bold + "\n" + _ED4A["final"].split("\n", 1)[1])
+    assert plan["text"].startswith(bold + "\n") and plan["kept"] == [bold]
