@@ -2595,6 +2595,12 @@ main {
   line-height: 1.45;
 }
 
+/* one point of the self-review, under "Tự phản biện: k điểm" */
+.trace-lines .trace-issue {
+  padding-left: 12px;
+  color: var(--soft);
+}
+
 /* Vertical Agent Tool-Call Timeline */
 .agent-steps {
   display: flex;
