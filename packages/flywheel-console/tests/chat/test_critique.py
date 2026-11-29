@@ -996,6 +996,8 @@ def test_distance_sets_read_the_band_rows() -> None:
         "Mọi lượt đặt lệch đều cách đích hơn 5 cm.",
         "Tất cả 28 lượt đặt lệch đều nằm ngoài 5 cm.",
         "All 28 misplaced rollouts ended more than 5 cm from the target.",
+        "28 lượt đặt lệch vẫn tới được đích nhưng lệch quá dung sai 5 cm.",
+        "Cả 28 lượt đều vượt ngưỡng 5 cm.",
     ],
 )
 def test_all_rollouts_over_a_band_edge_is_caught(line: str) -> None:
@@ -1022,6 +1024,8 @@ def test_all_rollouts_over_a_band_edge_is_caught(line: str) -> None:
         "Cả 28 lượt đều trên 3 cm.",  # 3 cm is no band edge
         "Lỗi đặt lệch có ở cả hai mức, phần lớn trên 5 cm.",
         "Cả 28 lượt đều hỏng ở bước đặt.",
+        "Trong 28 lượt có 4 lượt trong 5 cm nhưng 24 lượt trên 5 cm.",
+        "Mức 2 có 20 lượt đặt lệch nhưng chỉ 16 lượt trên 5 cm.",
     ],
 )
 def test_band_counts_and_other_claims_pass(line: str) -> None:
