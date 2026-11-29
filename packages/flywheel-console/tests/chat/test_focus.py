@@ -1,0 +1,277 @@
+"""The object resolver of the chat (design 29/11/2026 §4, P2-1): ``focus.resolve``, ``preload``
+and ``summarize_turns``. Runs come from the package seed (``known_runs``: C_ALL, C_70, B_ALL,
+B_70, M; run N hidden, C70_R1 held), rounds from a two-round index, datasets from the tiny catalog."""
+# ruff: noqa: E501  (one question and its expected focus per line)
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+import pytest
+from chat_index import make_idx  # noqa: F401
+from flywheel.console.chat import focus, registry
+from flywheel.console.chat.focus import Focus, preload, resolve, summarize_turns
+from flywheel.console.paths import ConsolePaths
+
+JIG = "tray-jig-r1"
+
+
+@pytest.fixture(name="fx")
+def _fx(idx: ConsolePaths) -> ConsolePaths:
+    """Two rounds in the index: round 1 (pair) and round 2 on the jig scene (run M)."""
+    tasks = {"tasks": [{"id": "tray", "rounds": ["tray-r1", JIG]}],
+             "rounds": [{"id": "tray-r1", "task": "tray", "number": 1, "runs": [{"id": r} for r in ("C_ALL", "C_70", "B_ALL", "B_70")]},
+                        {"id": JIG, "task": "tray", "number": 2, "scene": "jig2", "index": ["story.jig"], "runs": [{"id": "M"}]}]}  # fmt: skip
+    (idx.index / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
+    return idx
+
+
+def _is(f: Focus, kind: str, **want: Any) -> None:
+    assert f.kind == kind, f.row()
+    got = f.objects()
+    for k, v in want.items():
+        assert got.get(k) == v, (k, f.row())
+
+
+# ------------------------------------------------------------------ each kind, vi and en
+KIND_CASES: list[tuple[str, str, dict[str, Any]]] = [
+    ("Phân tích run M từ đầu đến cuối", "run", {"run": "M"}),
+    ("run m trông thế nào?", "run", {"run": "M"}),
+    ("Analyse run C_70 end to end", "run", {"run": "C_70"}),
+    ("Tóm tắt vòng 1", "round", {"round": "tray-r1"}),
+    ("Nhận xét vòng đồ gá", "round", {"round": JIG}),
+    ("Summarise the jig round", "round", {"round": JIG}),
+    ("Lượt nào tệ nhất của run M?", "rollouts", {"run": "M"}),
+    ("Run M có bao nhiêu lượt đặt lệch ở mức 2?", "rollouts", {"run": "M", "level": 2, "failure": "L-PLACE-POSE"}),
+    ("What is the distribution of place distances for run M?", "rollouts", {"run": "M"}),
+    ("Why does M end with the tray tilted at level 1?", "rollouts", {"run": "M", "level": 1, "failure": "L-TRAY-TILT"}),
+    ("Kể chi tiết lượt M/l2-s1000107-r1", "rollout", {"run": "M", "level": 2, "seed": 1000107, "repeat": 1, "rollout": "M/l2-s1000107-r1"}),
+    ("Show rollout m/l1-s1000100", "rollout", {"run": "M", "level": 1, "seed": 1000100, "repeat": 0, "rollout": "M/l1-s1000100"}),
+    ("Seed nào khó nhất?", "condition", {}),
+    ("Điều kiện 1000107 ở mức 2 ra sao?", "condition", {"seed": 1000107, "level": 2}),
+    ("How stable is seed 1000107 across the three repeats?", "condition", {"seed": 1000107}),
+    ("S70 có bao nhiêu episode?", "dataset", {"dataset": "S70"}),
+    ("What is in the S1 dataset?", "dataset", {"dataset": "tray_s1_41899efb4b27"}),
+    ("Run M train mấy bước, loss cuối bao nhiêu?", "train_log", {"run": "M"}),
+    ("Show the W&B log of run M", "train_log", {"run": "M"}),
+    ("Checkpoint tác giả đạt bao nhiêu trên task hai bàn?", "benchmark", {}),
+    ("How does the Ψ0 checkpoint do on the two-table task?", "benchmark", {}),
+    ("Vòng 1 tốn bao nhiêu CU?", "cost", {"round": "tray-r1"}),
+    ("What did training run M cost?", "cost", {"run": "M"}),
+    ("Dự án đang ở đâu?", "project", {}),
+    ("What is the next step for the project?", "project", {}),
+]
+
+
+@pytest.mark.parametrize(("q", "kind", "want"), KIND_CASES, ids=[c[0][:40] for c in KIND_CASES])
+def test_kind(fx: ConsolePaths, q: str, kind: str, want: dict[str, Any]) -> None:
+    f = resolve(q)
+    _is(f, kind, **want)
+    assert f.inherited_from is None
+
+
+def test_every_kind_has_two_questions() -> None:
+    per: dict[str, int] = {}
+    for _q, kind, _w in KIND_CASES:
+        per[kind] = per.get(kind, 0) + 1
+    assert {k for k in focus.KINDS if k != "none"} <= set(per)
+    # the one-rollout kind is reached by id only; every other kind has at least two questions
+    assert all(n >= 2 for n in per.values()), per
+
+
+def test_no_object_no_focus(fx: ConsolePaths) -> None:
+    for q in ("Xin chào", "Hello there", ""):
+        assert resolve(q) == Focus()
+
+
+# ------------------------------------------------------------------ route hints
+def test_route_dataset(fx: ConsolePaths) -> None:
+    _is(resolve("Bộ này có bao nhiêu episode?", "#/data/S70"), "dataset", dataset="S70")
+    _is(resolve("Tóm tắt giúp tôi", "#/data/S70?tab=episodes"), "dataset", dataset="S70")
+    assert preload(resolve("Tóm tắt giúp tôi", "#/data/S70")) == ["dataset_stats"]
+
+
+def test_route_follow_and_eval(fx: ConsolePaths) -> None:
+    route = f"#/follow?round={JIG}&level=2&seed=1000107"
+    _is(resolve("Giải thích điều kiện này", route), "condition", round=JIG, level=2, seed=1000107)
+    _is(resolve("Lượt ở đây hỏng ở bước nào?", route), "rollouts", round=JIG, level=2, seed=1000107)
+    _is(resolve("Phân tích giúp tôi", "#/eval"), "rollouts")
+    # the question's own names win over the page's
+    _is(resolve("Seed 1000100 thì sao?", route), "condition", seed=1000100, round=JIG)
+    # a round, run or dataset the seed does not present is dropped from the route
+    f = resolve("Giải thích điều kiện này", "#/follow?round=nope&run=N&level=2&seed=1000107")
+    _is(f, "condition", level=2, seed=1000107)
+    assert f.round is None and f.run is None
+    assert resolve("Giải thích", "#/data/da50-cut").dataset is None
+
+
+def test_route_alone_on_a_neutral_page_gives_none(fx: ConsolePaths) -> None:
+    assert resolve("Giải thích giúp tôi", "#/home") == Focus()
+
+
+# ------------------------------------------------------------------ follow-ups
+PREV = Focus(kind="rollouts", run="M", round=JIG, level=2, failure="L-PLACE-POSE")
+
+
+def test_follow_up_inherits_and_changes_the_kind(fx: ConsolePaths) -> None:
+    f = resolve("Lỗi này tập trung ở seed nào?", previous=Focus(kind="run", run="M", failure="L-PLACE-POSE"))
+    assert f == Focus(kind="condition", run="M", failure="L-PLACE-POSE", inherited_from="previous")
+    # the same, from the stored row of the last turn
+    g = resolve("Lỗi này tập trung ở seed nào?", previous=PREV.row())
+    _is(g, "condition", run="M", round=JIG, level=2, failure="L-PLACE-POSE")
+    assert g.inherited_from == "previous"
+
+
+def test_follow_up_keeps_the_kind_or_narrows(fx: ConsolePaths) -> None:
+    f = resolve("Trình bày thành bảng", previous=PREV)
+    assert f == Focus(kind="rollouts", run="M", round=JIG, level=2, failure="L-PLACE-POSE", inherited_from="previous")
+    g = resolve("Còn mức 1 thì sao?", previous=PREV)
+    _is(g, "rollouts", run="M", level=1, failure="L-PLACE-POSE")
+    assert g.inherited_from == "previous"
+    # a kind that has no failure or level drops them
+    h = resolve("Loss của nó thế nào?", previous=PREV)
+    assert h == Focus(kind="train_log", run="M", round=JIG, inherited_from="previous")
+    # the field a follow-up asks for is not kept as a filter
+    k = resolve("Lượt đó ở seed nào khác?", previous=Focus(kind="condition", run="M", seed=1000107))
+    assert k.seed is None and k.run == "M"
+
+
+def test_named_object_does_not_inherit(fx: ConsolePaths) -> None:
+    f = resolve("Còn run C_70 thì lỗi này ở seed nào?", previous=PREV)
+    assert f == Focus(kind="condition", run="C_70")
+    g = resolve("Vòng 1 thì sao?", previous=PREV)
+    assert g.inherited_from is None and g.run is None and g.round == "tray-r1"
+
+
+def test_long_or_unrelated_question_does_not_inherit(fx: ConsolePaths) -> None:
+    long_q = "Seed nào khó nhất trong toàn bộ 60 điều kiện thi, xét cả ba lượt lặp, và vì sao lại khó như vậy theo số đo?"
+    assert len(long_q) > focus.FOLLOW_MAX
+    f = resolve(long_q, previous=PREV)
+    assert f.kind == "condition" and f.inherited_from is None and f.run is None
+    assert resolve("Xin chào", previous=PREV) == Focus()
+    assert resolve("Lỗi này ở seed nào?", previous=Focus()) == Focus(kind="condition")
+
+
+# ------------------------------------------------------------------ hidden and held objects
+@pytest.mark.parametrize("q", [
+    "Run N đạt bao nhiêu?",
+    "run n train mấy bước?",
+    "Phân tích DA-50",
+    "Bộ abc-x9 có bao nhiêu episode?",
+    "So sánh lượt N/l2-s1000107-r1 với M",
+    "Loss của C70_R1 thế nào?",
+    "Kết quả sau khi train lại ra sao?",
+    "Run Z có bao nhiêu lượt đặt lệch?",
+])  # fmt: skip
+def test_hidden_or_unknown_is_none(fx: ConsolePaths, q: str) -> None:
+    assert resolve(q) == Focus()
+    assert resolve(q, previous=PREV) == Focus()  # never inherited either
+    assert preload(resolve(q)) == []
+
+
+def test_hidden_session_and_folder_names_are_none(fx: ConsolePaths) -> None:
+    from flywheel.console.chat.common import hidden_runs
+
+    h = hidden_runs()
+    assert h.ids == frozenset({"N"})
+    for name in h.names:
+        assert resolve(f"Bộ {name} có gì?") == Focus(), name
+
+
+def test_ids_that_are_no_object_still_resolve(fx: ConsolePaths) -> None:
+    # check names, scene words and failure codes look like ids but are no unknown object
+    assert resolve("Vòng 1 kiểm H1-H3 ra sao?").kind == "round"
+    _is(resolve("Lượt L-PLACE-POSE của run M ở mức 2"), "rollouts", run="M", failure="L-PLACE-POSE", level=2)
+    _is(resolve("Phân tích vòng tray-jig-r1"), "round", round=JIG)
+    _is(resolve("Bộ tray_s1_41899efb4b27 có bao nhiêu episode?"), "dataset", dataset="tray_s1_41899efb4b27")
+    assert resolve("psi-0 làm được bao nhiêu trên two-table?").kind == "benchmark"
+
+
+def test_run_list_is_what_may_be_named(fx: ConsolePaths) -> None:
+    # a run outside ``runs`` is not resolved, and with no run presented nothing is
+    assert resolve("Phân tích run M", runs=["C_70"]) == Focus()
+    assert resolve("Phân tích run M", runs=[]) == Focus()
+    _is(resolve("Phân tích run M", runs=["M"]), "run", run="M")
+    # "policy C" is the model family of C_70 and C_ALL, not an unknown run
+    assert resolve("Policy C hỏng nhiều ở vòng 1 không?").kind == "round"
+
+
+def test_unreadable_seed_gives_none(fx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    from flywheel.console.chat.common import ManifestUnreadable
+
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise ManifestUnreadable("x")
+
+    monkeypatch.setattr(focus, "asks_hidden", boom)
+    assert resolve("Phân tích run M") == Focus()
+
+
+# ------------------------------------------------------------------ row, preload
+def test_row_format() -> None:
+    f = Focus(kind="rollouts", run="M", round=JIG, level=2, failure="L-PLACE-POSE", inherited_from="previous")
+    assert f.row() == "FOCUS | kind=rollouts | run=M | round=tray-jig-r1 | level=2 | failure=L-PLACE-POSE | inherited_from=previous"
+    assert Focus().row() == "FOCUS | kind=none"
+    assert Focus(kind="rollout", run="M", repeat=0, rollout="M/l1-s1000100").row() == "FOCUS | kind=rollout | run=M | repeat=0 | rollout=M/l1-s1000100"
+    assert Focus.parse(f.row()) == f
+    assert Focus.parse("FOCUS | kind=whatever | run=M") == Focus()
+    assert Focus.parse("not a row") == Focus()
+
+
+def test_preload_names_exist_and_are_usable() -> None:
+    names = {n for v in focus.PRELOAD.values() for n in v} | {"catalog_search"}
+    assert names <= set(registry.TOOLS), names - set(registry.TOOLS)
+    assert not names & registry.LOCAL_ONLY  # a hosted model may call every one
+    assert set(focus.PRELOAD) == set(focus.KINDS)
+
+
+def test_preload_by_kind() -> None:
+    assert preload(Focus(kind="round", round=JIG)) == ["round_report"]
+    assert [k for k, v in focus.PRELOAD.items() if "round_report" in v] == ["round"]
+    assert preload(Focus(kind="rollouts", run="M")) == ["rollouts"]
+    assert preload(Focus(kind="dataset")) == ["catalog_search"]
+    assert preload(Focus()) == []
+
+
+# ------------------------------------------------------------------ the last turns, in short
+def _answer(n: int) -> str:
+    body = "Run M, mức 2, 28 lượt đặt lệch trên 180 lượt; xa nhất 15,85 cm và 136/180 lượt thành công (75,6 %). "
+    link = "[mở lượt](#/follow?round=tray-jig-r1&level=2&seed=1000107) "
+    return ("**Kết luận.** " + body + link) * n + "\n1. Hướng tiếp theo: xem seed 1000107."
+
+
+def test_summary_is_short_and_keeps_no_answer_text(fx: ConsolePaths) -> None:
+    pairs = [("Tóm tắt vòng 1", _answer(30)),
+             ("Run M có bao nhiêu lượt đặt lệch ở mức 2?", _answer(40)),
+             ("Lỗi này tập trung ở seed nào?", _answer(50))]  # fmt: skip
+    s = summarize_turns(pairs)
+    assert len(s) <= 2 * (focus.SUMMARY_Q_CHARS + 400), len(s)
+    assert "Tóm tắt vòng 1" not in s  # only the last two pairs
+    assert "Kết luận" not in s and "xa nhất" not in s and "#/follow" not in s
+    lines = s.splitlines()
+    assert lines[0].startswith("TURN | ago=2 | q=Run M có bao nhiêu")
+    assert "FOCUS | kind=rollouts | run=M | level=2 | failure=L-PLACE-POSE" in lines
+    assert "FOCUS | kind=condition | run=M | level=2 | failure=L-PLACE-POSE | inherited_from=previous" in lines
+    for row in (x for x in lines if x.startswith("NUMBERS")):
+        vals = row.split(" | ", 1)[1].split("; ")
+        assert len(vals) <= focus.SUMMARY_NUMBERS
+        assert vals[:4] == ["2", "28", "180", "15,85 cm"]
+
+
+def test_summary_takes_a_given_focus_and_limit(fx: ConsolePaths) -> None:
+    pairs = [("q1", "1 2", PREV.row()), ("q2", "3", Focus(kind="cost", run="M")), ("q3", "không có số")]
+    s = summarize_turns(pairs, limit=3)
+    assert s.count("TURN |") == 3 and PREV.row() in s and "FOCUS | kind=cost | run=M" in s
+    assert summarize_turns(pairs, limit=1).count("TURN |") == 1
+    assert summarize_turns([], limit=2) == ""
+    long_q = "Vì sao " + "rất " * 200 + "lâu?"
+    assert len(summarize_turns([(long_q, "")]).splitlines()[0]) <= focus.SUMMARY_Q_CHARS + 30
+
+
+def test_summary_drops_hidden_turns(fx: ConsolePaths) -> None:
+    s = summarize_turns([("Run N đạt bao nhiêu?", "Trong dữ liệu trình bày không có run như vậy. 0,0987"),
+                         ("Phân tích run M", "136/180")])  # fmt: skip
+    assert "Run N" not in s and "0,0987" not in s
+    assert "TURN | ago=2 | q=(not presented)" in s and "FOCUS | kind=run | run=M" in s
+    assert not re.search(r"\bN\b", s)
