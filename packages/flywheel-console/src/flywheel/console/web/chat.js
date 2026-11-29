@@ -1348,7 +1348,9 @@ export async function runSharedTurn(rawQuestion, opts = {}) {
       if (!turnObj.answer && dataObj.no_narration) turnObj.error = t("chat.err.empty");
       turnObj.phase = "done";
       if (turnObj.answer) {
-        sess.messages.push({ role: "assistant", content: turnObj.answer });
+        // the turn's object (FOCUS row) rides on the answer, so the next question can keep it
+        const focusRow = typeof dataObj.focus === "string" && dataObj.focus.startsWith("FOCUS") ? dataObj.focus : null;
+        sess.messages.push({ role: "assistant", content: turnObj.answer, ...(focusRow ? { focus: focusRow } : {}) });
       }
       emitChatStore("done");
       renderSidePanelTurns();
