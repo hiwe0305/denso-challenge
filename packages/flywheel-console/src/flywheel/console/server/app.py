@@ -1,6 +1,8 @@
 """Console HTTP server: static files with Range, read-only media mounts, JSON API, SSE chat.
 
-Bound to 127.0.0.1 only. POST needs a ``Host`` and ``Origin`` that name the console itself.
+Bound to 127.0.0.1 unless ``host`` says otherwise (0.0.0.0 inside a container, published on the
+host's 127.0.0.1 only). Every request needs a ``Host`` of 127.0.0.1 or localhost with the port,
+and a POST an ``Origin`` that names the console itself, whatever address the socket binds.
 Writes only under ``<fw_root>/console/`` (jobs, cache, exports, uploads, config, chat).
 """
 
@@ -115,7 +117,12 @@ class ConsoleServer(ThreadingHTTPServer):
     request_queue_size = 128
 
     def __init__(
-        self, paths: ConsolePaths, port: int, lock: bool = False, chat: bool = False
+        self,
+        paths: ConsolePaths,
+        port: int,
+        lock: bool = False,
+        chat: bool = False,
+        host: str = "127.0.0.1",
     ) -> None:
         self.paths = paths
         self.locked = lock
@@ -123,7 +130,7 @@ class ConsoleServer(ThreadingHTTPServer):
         # the index and starts nothing, so a recording can use one read-only server
         self.chat_on = (not lock) or chat
         self.cache = _Cache()
-        super().__init__(("127.0.0.1", port), Handler)
+        super().__init__((host, port), Handler)
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         if isinstance(sys.exc_info()[1], (*GONE, TimeoutError)):
@@ -724,15 +731,19 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(
-    paths: ConsolePaths | None = None, port: int = 4178, lock: bool = False, chat: bool = False
+    paths: ConsolePaths | None = None,
+    port: int = 4178,
+    lock: bool = False,
+    chat: bool = False,
+    host: str = "127.0.0.1",
 ) -> ConsoleServer:
-    """Bind the console to ``127.0.0.1:port`` (0 = any free port) and init the job runner.
+    """Bind the console to ``host:port`` (0 = any free port) and init the job runner.
 
     ``lock`` refuses every POST and the internal GETs in ``LOCKED_GET`` (demo laptop)."""
     paths = paths if paths is not None else active()
     set_active(paths)
     runner.init(paths)
-    return ConsoleServer(paths, port, lock, chat)
+    return ConsoleServer(paths, port, lock, chat, host)
 
 
 def _warm_chat() -> None:
@@ -744,9 +755,13 @@ def _warm_chat() -> None:
 
 
 def serve(
-    paths: ConsolePaths | None = None, port: int = 4178, lock: bool = False, chat: bool = False
+    paths: ConsolePaths | None = None,
+    port: int = 4178,
+    lock: bool = False,
+    chat: bool = False,
+    host: str = "127.0.0.1",
 ) -> None:
-    srv = make_server(paths, port, lock, chat)
+    srv = make_server(paths, port, lock, chat, host)
 
     def stop(signum: int, frame: Any) -> None:  # `kill`: close the ssh tunnel like Ctrl+C does
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second kill must not cut the cleanup

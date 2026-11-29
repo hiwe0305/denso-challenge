@@ -69,6 +69,11 @@ def _autoload_dotenv_for_serve(paths: object) -> None:
 @app.command()
 def serve(
     port: int = typer.Option(4178, help="Port on 127.0.0.1."),
+    host: str = typer.Option(
+        "127.0.0.1",
+        help="Address to bind. 0.0.0.0 only inside a container published on the host's "
+        "127.0.0.1; requests must still name 127.0.0.1 or localhost with this port.",
+    ),
     lock: bool = typer.Option(False, "--lock", help="Read-only: refuse jobs, uploads, chat."),
     chat: bool = typer.Option(
         False, "--chat", help="With --lock: keep the chat on (it only reads)."
@@ -90,7 +95,7 @@ def serve(
     typer.echo(f"repo: {paths.repo}")
     typer.echo(f"fw_root: {paths.fw_root}")
     try:
-        run(paths, port=port, lock=lock, chat=chat)
+        run(paths, port=port, lock=lock, chat=chat, host=host)
     except OSError as e:
         typer.echo(f"serve: {e}", err=True)
         raise typer.Exit(1) from e
