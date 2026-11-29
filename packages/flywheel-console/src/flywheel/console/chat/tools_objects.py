@@ -370,9 +370,9 @@ def rollouts(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     f = _filters(args, ctx)
     # the scope the user named (run, level, seed, repeat), then the outcome filter on it: a count of
     # failures is read against its scope ("31/90 lượt hỏng ở mức 2"), never as k/k (Website, 29/11)
-    scope = [r for r in pool if (not runs or r.get("run") in runs) and (f["level"] is None or r.get("level") == f["level"])
+    in_scope = [r for r in pool if (not runs or r.get("run") in runs) and (f["level"] is None or r.get("level") == f["level"])
              and (f["seed"] is None or r.get("seed") == f["seed"]) and (f["repeat"] is None or r.get("repeat") == f["repeat"])]  # fmt: skip
-    sel = [r for r in scope if (f["failure"] is None or r.get("failure") == f["failure"])
+    sel = [r for r in in_scope if (f["failure"] is None or r.get("failure") == f["failure"])
            and (f["success"] is None or bool(r.get("success")) == f["success"])]  # fmt: skip
     by_outcome = f["failure"] is not None or f["success"] is not None
     key = f["sort"]
@@ -383,15 +383,15 @@ def rollouts(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     head = row("ROLLOUTS", [("round", rid), ("run", run_label), ("level", f["level"]), ("seed", f["seed"]), ("repeat", f["repeat"]),
                             ("failure", _word(say, FAIL, f["failure"])),
                             ("success", None if f["success"] is None else say.yes(f["success"])),
-                            ("matching", len(sel)), ("scope_rollouts", len(scope) if by_outcome else None), ("of_rollouts", len(pool)),
+                            ("matching", len(sel)), ("scope_rollouts", len(in_scope) if by_outcome else None), ("of_rollouts", len(pool)),
                             ("listed", min(limit, len(sel))), ("sorted_by", f"{key} {'asc' if f['asc'] else 'desc'}")])  # fmt: skip
     # the statistics first (a long answer is cut at its end), then the rows
     lines = [head, *_stats(say, sel, steps, run_label)]
     if by_outcome:
         # STATS on the scope without the outcome filter; the other rows stay on the filtered set
-        k = sum(1 for r in scope if r.get("success"))
+        k = sum(1 for r in in_scope if r.get("success"))
         lines[1] = row("STATS", [("run", run_label), ("level", f["level"]), ("seed", f["seed"]), ("repeat", f["repeat"]),
-                                 ("rollouts", len(scope)), ("successes", k), ("failures", len(scope) - k), ("matching", len(sel)),
+                                 ("rollouts", len(in_scope)), ("successes", k), ("failures", len(in_scope) - k), ("matching", len(sel)),
                                  ("matching_is", say("số lượt khớp bộ lọc, trong rollouts của phạm vi", "rollouts that match the filter, out of the scope's rollouts"))])  # fmt: skip
     if len(sel) != len(pool):
         mine = [r for r in pool if not runs or r.get("run") in runs]
