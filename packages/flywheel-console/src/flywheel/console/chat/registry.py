@@ -484,6 +484,10 @@ OUTCOME_RX = re.compile(r"rollouts? (thất bại|hỏng|thành công)|lượt (
 # ... and only of an eval: a rollout, an eval or a run named ("upload raw team video" is not one)
 _EVAL_CTX_RX = re.compile(r"rollouts?|\blượt\b|lần thi|\beval\b|\bthi\b|\btest\b", re.I)
 _SHARE_RX = re.compile(r"bao nhiêu|tỉ lệ|tỷ lệ|mấy lượt|how many|what share|\brate\b|percent|phần trăm", re.I)
+# ... nor when it asks about runs, not rollouts: their success counts or which run is highest
+# ("Trong vòng 1, run nào có số lượt thành công cao nhất?", demo checklist 29/11): the round's report
+_RUN_LEVEL_RX = re.compile(r"\brun nào\b|\bwhich runs?\b|số lượt|cao nhất|tốt nhất|nhiều nhất|nhiều lượt|"
+                           r"\bmost\b|\bbest\b|\bhighest\b|\bnumber of\b", re.I)  # fmt: skip
 
 
 def object_tool(question: Any) -> str | None:
@@ -495,7 +499,7 @@ def object_tool(question: Any) -> str | None:
         return "benchmark"
     if not _EGO_RX.search(q) and not _dataset_in(strip_round_refs(q)) and (
             (VIDEO_RX.search(q) and (_EVAL_CTX_RX.search(q) or runs_named(q)))
-            or (OUTCOME_RX.search(q) and not _SHARE_RX.search(q))):  # fmt: skip
+            or (OUTCOME_RX.search(q) and not _SHARE_RX.search(q) and not _RUN_LEVEL_RX.search(q))):  # fmt: skip
         return "rollouts"  # an eval rollout's video, or rollouts named by their outcome
     for rx, name in ((RUN_CARD_RX, "run_card"), (TRAIN_LOG_RX, "train_log"),
                      (ROLLOUTS_RX, "rollouts"), (CONDITIONS_RX, "conditions")):  # fmt: skip
@@ -529,6 +533,8 @@ def forced_tools(question: Any, route: Any = None) -> list[str]:
         return ["project_status"]  # a run the docs plan (control run K): the next step that names it
     if obj := object_tool(q):
         return [obj]  # rollouts, conditions, a training log, the benchmarks, one run end to end
+    if OUTCOME_RX.search(q) and _RUN_LEVEL_RX.search(q) and not _dataset_in(strip_round_refs(q)) and not asks_hidden(q):
+        return ["round_report"]  # the runs' success counts, never a listing of rollouts
     if COMPARE60_RX.search(q) and not _dataset_in(strip_round_refs(q)) and not asks_hidden(q):
         return ["compare_runs_60"]  # M beside round 1 on the 60-rollout ladder
     if RANK_RX.search(q) and not _dataset_in(strip_round_refs(q)):

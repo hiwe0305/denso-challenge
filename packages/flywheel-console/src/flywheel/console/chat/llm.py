@@ -1259,6 +1259,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             # a round that asks for tools: run them; any preamble text is dropped
             tool_rounds += 1
             used = tcalls[:MAX_CALLS_PER_ROUND]
+            call_at = len(msgs)
             msgs.append(
                 {
                     "role": "assistant",
@@ -1321,6 +1322,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                         sources.append(src.strip())
                 if res.get("answer"):
                     fixed = str(res["answer"])  # the tool's own answer, shown as it stands
+                if (by_code and name in ("rollouts", "conditions") and res_round and str(res["model"]).startswith("MISSING |")
+                        and not any(x.get("name") == "round_report" for x in used)):  # fmt: skip
+                    # a round with no per-rollout rows (round 1): its report is read in the same turn,
+                    # so the answer never says that round's results are missing (demo checklist 29/11)
+                    used.append({"name": "round_report", "arguments": {}})
+                    msgs[call_at]["tool_calls"].append({"function": {"name": "round_report", "arguments": {}}})
+                    if "round_report" not in prefetch:
+                        prefetch.append("round_report")
             if fixed:
                 answer_parts.append(fixed)
                 fixed_used = True

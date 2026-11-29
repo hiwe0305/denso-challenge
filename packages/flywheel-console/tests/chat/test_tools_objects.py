@@ -459,3 +459,75 @@ def test_other_questions_keep_their_lookup(idx: ConsolePaths) -> None:
     assert {"rollouts", "conditions", "train_log", "benchmark", "run_card"} <= set(registry.DEEP_TOOLS)
     for page, name in (("#/eval", "rollouts"), ("#/follow", "conditions"), ("#/sim", "rollouts"), ("#/runs", "train_log"), ("#/tasks", "benchmark")):
         assert name in registry.tool_names_for(page), page
+
+
+# ------------------------------------------------------------------ runs' success counts are no rollouts (demo, 29/11/2026)
+DEMO_Q7 = "Trong vòng 1, run nào có số lượt thành công cao nhất?"  # docs/demo/2026-11-28-checklist-quay.md, row 7
+
+
+@pytest.mark.parametrize("q", [DEMO_Q7, "Run nào có nhiều lượt thành công nhất?", "Which run has the most successful rollouts?",
+                               "Số lượt thành công của C_70 là bao nhiêu?"])  # fmt: skip
+def test_a_question_about_runs_success_counts_reads_the_round(idx: ConsolePaths, q: str) -> None:
+    """On 4178 (master f98e3c7c) row 7 of the demo checklist went to the rollouts lookup ("lượt
+    thành công"), which round 1 does not have: the answer said its results were missing."""
+    _objects(idx)
+    assert registry.forced_tools(q, "#/home") == ["round_report"]
+
+
+@pytest.mark.parametrize("q", ["Lượt nào của M lệch xa nhất?", "Liệt kê các lượt thành công của M ở mức 2",
+                               "Lượt thành công tệ nhất của M là lượt nào?", "Cho xem video 2 lượt thất bại của M",
+                               "Các lượt thất bại của M có đặc điểm gì chung?", "Show the failed rollouts of M"])  # fmt: skip
+def test_a_question_about_rollouts_still_reads_them(idx: ConsolePaths, q: str) -> None:
+    _objects(idx)
+    assert registry.forced_tools(q, "#/home") == ["rollouts"]
+
+
+def _turn(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, q: str, rnd: str) -> list[dict[str, Any]]:
+    from flywheel.console.chat import llm
+    from test_analysis import _body, _hosted
+
+    _objects(idx)
+    _hosted(monkeypatch)
+
+    def gen(msgs: Any, *a: Any, **k: Any) -> Any:
+        yield "end", ("C_70: 10/60 lượt thành công.", [], 3, 2)
+
+    monkeypatch.setattr(llm, "generate", gen)
+    evs = list(llm.events(_body(q, rnd)))
+    assert evs[-1][0] == "done", evs[-1]
+    rec = [json.loads(ln) for f in sorted(idx.chat.glob("2*.jsonl")) for ln in f.read_text(encoding="utf-8").splitlines()][-1]
+    return [n for n in rec["nodes"] if n.get("type") == "tool"]
+
+
+def test_the_demo_question_gets_round_1s_report(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    tools = _turn(idx, monkeypatch, DEMO_Q7, "r1")
+    assert [t["name"] for t in tools] == ["round_report"]
+    t = tools[0]["model_text"]
+    assert "run=C_70" in t and "successes=10" in t and "MISSING" not in t
+    assert not re.search(r"run=C70_R1 \|[^\n]*successes=", t)  # the held run's result is never given
+
+
+def test_a_round_with_no_rollout_rows_reads_its_report_in_the_same_turn(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Safety net: a forced rollouts call that finds no per-rollout rows for the round is followed
+    by that round's report, so the answer never says the round's results are missing."""
+    tools = _turn(idx, monkeypatch, "Lượt nào của C_70 lệch xa nhất?", "r1")
+    assert [t["name"] for t in tools] == ["rollouts", "round_report"] and all(t.get("by_code") for t in tools)
+    assert tools[0]["model_text"].startswith("MISSING | round=r1 | missing=per-rollout rows")
+    assert "run=C_70" in tools[1]["model_text"] and "successes=10" in tools[1]["model_text"]
+    # a round that has them reads the rollouts only
+    assert [t["name"] for t in _turn(idx, monkeypatch, "Lượt nào của M lệch xa nhất?", "jig-r1")] == ["rollouts"]
+
+
+@pytest.mark.skipif(_real_index() is None, reason="no fwdata index in this checkout")
+def test_real_index_demo_question_gives_four_runs_and_c70(idx: ConsolePaths) -> None:
+    from flywheel.console.chat import tools_round
+
+    src = _real_index()
+    assert src is not None
+    for name in ("story.json", "tasks.json", "catalog.json"):
+        shutil.copy(src / name, idx.index / name)
+    assert registry.forced_tools(DEMO_Q7, "#/home") == ["round_report"]
+    ctx = registry.context_defaults({"task": "tray", "round": "tray-r1", "lang": "vi", "question": DEMO_Q7})
+    t = tools_round.round_report({}, ctx)["model"]
+    assert {"C_70", "C_ALL", "B_ALL", "B_70"} <= set(re.findall(r"\brun=(\w+)", t)) and "C70_R1" not in t
+    assert re.search(r"run=C_70 \|[^\n]*successes=10 \| n=60", t)
