@@ -1175,9 +1175,34 @@ def parse_understand(text: Any) -> dict[str, Any] | None:
     }
 
 
-def parse_issues(text: Any) -> list[Issue] | None:
+# a reviewer's fix that changes nothing: "Không cần sửa.", "No change needed; the rows agree."
+# ("giữ nguyên" / "keep as is" only as the whole fix: "Giữ nguyên số, bỏ chữ X" is a real fix)
+_NO_CHANGE_RX = re.compile(
+    r"^(?:(?:không\s+cần\s+(?:sửa|thay\s+đổi|chỉnh(?:\s+sửa)?)(?:\s+gì)?|không\s+có\s+gì\s+(?:cần\s+)?sửa"
+    r"|no\s+(?:changes?|fix(?:es)?|edits?)(?:\s+(?:is\s+|are\s+)?(?:needed|required))?|nothing\s+to\s+(?:fix|change))"
+    r"(?:\s*[.;,:—–-].*)?|giữ\s+nguyên|keep\s+(?:it\s+)?as\s+is|none|n/?a)\s*[.!]?$",
+    re.I | re.S,
+)
+# an English word for the draft in a Vietnamese point ("Draft khẳng định …", R2 on 4178, 29/11)
+_DRAFT_EN_RX = re.compile(r"(?<!\w)(?:the\s+)?draft(?!\w)", re.I)
+
+
+def no_change(fix: str) -> bool:
+    """The reviewer's ``fix`` changes nothing ("không cần sửa", "No change needed.")."""
+    return bool(_NO_CHANGE_RX.match(fix.strip()))
+
+
+def _vi_draft(text: str) -> str:
+    """"Draft khẳng định …" in a Vietnamese point reads "Bản nháp khẳng định …"."""
+    return _DRAFT_EN_RX.sub(lambda m: "Bản nháp" if m.start() == 0 or text[: m.start()].rstrip()[-1:] in ".!?:" else "bản nháp", text)
+
+
+def parse_issues(text: Any, lang: str | None = None) -> list[Issue] | None:
     """[{q, claim, problem, fix, source: "review"}] from the reviewer's
-    ``{"issues": [{"q": 1-6, "claim", "problem", "fix"}]}``; None when it gave no such object."""
+    ``{"issues": [{"q": 1-6, "claim", "problem", "fix"}]}``; None when it gave no such object.
+    A point whose fix changes nothing is not a point to fix: it is left out, so it is neither
+    counted nor sent to the revise. With ``lang`` "Vietnamese", the problem and the fix call the
+    draft "bản nháp" (Website, 29/11/2026)."""
     d = _first_json(text)
     if not isinstance(d, dict) or not isinstance(d.get("issues"), list):
         return None
@@ -1186,8 +1211,10 @@ def parse_issues(text: Any) -> list[Issue] | None:
         if not isinstance(it, dict):
             continue
         claim, problem, fix = (str(it.get(k) or "").strip()[:300] for k in ("claim", "problem", "fix"))
-        if not (claim or problem):
+        if not (claim or problem) or no_change(fix):
             continue
+        if lang == "Vietnamese":
+            problem, fix = _vi_draft(problem), _vi_draft(fix)
         try:
             q: int | None = int(it.get("q"))  # type: ignore[arg-type]
         except (TypeError, ValueError):

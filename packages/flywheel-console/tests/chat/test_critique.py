@@ -1071,3 +1071,39 @@ def test_the_turn_hands_its_tool_rows_to_the_distance_check(idx: ConsolePaths, m
         # the deep critique gets it as a code issue, and the revise leaves the line out
         assert any(i["source"] == "code" and "4/28" in i["problem"] for i in rec["critique"]["issues"])
         assert "cả 28 lượt" not in rec["answer"]
+
+
+def test_a_review_point_that_changes_nothing_is_no_point_and_names_the_draft_in_its_language() -> None:
+    """R2 on 4178 (29/11): a reviewer point read "→ Draft khẳng định xếp hạng chéo…" in a Vietnamese
+    answer, another ended "Fix: No change needed". The second is not a point to fix: it is left out
+    (not counted, not sent to the revise); the first says "Bản nháp"."""
+    for fix in ("Không cần sửa.", "không cần sửa gì", "No change needed.", "No change needed; the rows agree.", "no fix required",
+                "Nothing to fix.", "Giữ nguyên.", "Keep as is", "N/A", "None"):  # fmt: skip
+        assert critique.no_change(fix), fix
+    for fix in ("Giữ nguyên số, bỏ chữ 'cao nhất'.", "Ghi 58/60 của M.", "Keep the number and drop the ranking.", "No ranking: put them side by side."):
+        assert not critique.no_change(fix), fix
+    raw = json.dumps({"issues": [
+        {"q": 6, "claim": "cao nhất trong năm run", "problem": "Draft khẳng định xếp hạng chéo giữa hai vòng.", "fix": "Bỏ chữ 'cao nhất'; the draft phải đặt cạnh nhau."},
+        {"q": 1, "claim": "none of the 16 … is a success", "problem": "The rows give 0 successes, so no issue here.", "fix": "No change needed."},
+    ]}, ensure_ascii=False)  # fmt: skip
+    vi = critique.parse_issues(raw, "Vietnamese")
+    assert vi is not None and len(vi) == 1
+    assert vi[0]["problem"] == "Bản nháp khẳng định xếp hạng chéo giữa hai vòng." and vi[0]["fix"] == "Bỏ chữ 'cao nhất'; bản nháp phải đặt cạnh nhau."
+    en = critique.parse_issues(raw, "English")
+    assert en is not None and [i["problem"] for i in en] == ["Draft khẳng định xếp hạng chéo giữa hai vòng."]  # English keeps "draft"
+    assert critique.parse_issues('{"issues": [{"claim": "x", "problem": "p", "fix": "Không cần sửa."}]}') == []
+    # the reviewer is told so too
+    for words in ("the language of the answer", "'bản nháp' in Vietnamese", "'the draft' in English", "leave out a point whose fix would be no change"):
+        assert words in llm.REVIEW, words
+
+
+def test_a_no_change_point_is_not_counted_nor_sent_to_the_revise(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    review = json.dumps({"issues": [json.loads(ONE_ISSUE)["issues"][0],
+                                    {"q": 3, "claim": "M khác cảnh", "problem": "Draft đã nói rõ.", "fix": "Không cần sửa."}]}, ensure_ascii=False)  # fmt: skip
+    evs, calls, rec = _run(idx, monkeypatch, review=review)
+    crit = next(d for e, d in evs if e == "step" and d["kind"] == "critique")
+    from_review = [i for i in crit["issues"] if i.get("source") == "review"]
+    assert [i["claim"] for i in from_review] == ["M: 50/60 lượt mang khay tới bàn B"]
+    revise_msg = next(c for k, c in calls if k == "revise")[-1]["content"]
+    assert "M khác cảnh" not in revise_msg and "Không cần sửa" not in revise_msg
+    assert "M khác cảnh" not in json.dumps(crit.get("view"), ensure_ascii=False)
