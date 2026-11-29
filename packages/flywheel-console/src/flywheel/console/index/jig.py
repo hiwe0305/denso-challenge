@@ -577,12 +577,13 @@ REACH_B_RULE = {k: f"{_REACH_B_BASE[k]} {_REACH_B_NONE[k]}" for k in ("vi", "en"
 
 
 # M's count is by the jig rule (Hiếu, 29/11/2026): a tray resting on the jig's guides counts, so it
-# is never like-for-like with round 1's onb.py 3 cm count; the note says so beside the file's
-# geometry text
+# is never like-for-like with round 1's onb.py 3 cm count; the note says so. The file's geometry
+# text is English: the en note and the sources line show it, the vi note states the rule in its
+# own words (Website, 29/11/2026)
 _REACH_B_JIG = {
     "vi": "Run {run} (lần lặp 0) theo luật đồ gá: tâm khay trong mặt bàn B và đáy khay cao "
           "không quá chiều cao gờ dẫn, nên khay tựa trên gờ dẫn của đồ gá vẫn tính là trên "
-          "bàn B; không so ngang được với số onb.py 3 cm của vòng 1. Hình học: {geometry}. "
+          "bàn B; không so ngang được với số onb.py 3 cm của vòng 1. "
           "Số đo: {path}{rest}.",
     "en": "Run {run} (repeat 0) by the jig rule: tray centre inside table B's top and its "
           "underside no higher than the guides, so a tray resting on the jig's guides counts "

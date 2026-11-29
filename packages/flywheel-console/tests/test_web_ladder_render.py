@@ -138,6 +138,11 @@ def test_m_reach_cell_is_its_measurement_with_repeats_1_and_2_in_the_note(lang: 
     assert [c.split(" · ")[0] for c in reach[1:]] == ["43/60", "50/60", "44/60", "51/60", "54/60"]
     note = next(x for x in got["notes"] if x.startswith(("Tới bàn B:", "Reached table B:")))
     assert note == lad["reach_b_rule"][lang] and note.endswith(rest)
+    # the file's geometry text is English: shown in the en note only, never inside the vi sentence
+    if lang == "vi":
+        assert "fixture geometry" not in note and "Hình học" not in note
+    else:
+        assert "Geometry: fixture geometry." in note
 
 
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
