@@ -25,6 +25,11 @@ def _say(lang: str, vi: str, en: str) -> str:
     return en if lang == "en" else vi
 
 
+def _en(n: int, one: str, many: str) -> str:
+    """An English count with its noun: "1 run", "5 runs" (Vietnamese has no plural)."""
+    return f"{n} {one if n == 1 else many}"
+
+
 class Guard:
     """The answer's guards for a text the trace box shows.
 
@@ -167,11 +172,11 @@ def tool_gist(name: str, model_text: str, known: Sequence[str], g: Guard, lang: 
     runs = [r for r in runs if g.line(r)]
     if name == "compare_runs_60" and sections.get("MEASURE"):
         parts = [_say(lang, f"bảng 60 lượt: {len(runs)} run × {sections['MEASURE']} chỉ số",
-                      f"60-rollout table: {len(runs)} runs × {sections['MEASURE']} measures")]  # fmt: skip
+                      f"60-rollout table: {_en(len(runs), 'run', 'runs')} × {_en(int(sections['MEASURE']), 'measure', 'measures')}")]  # fmt: skip
         if sections.get("DEVIATION"):
             parts.append(_say(lang, "độ lệch", "deviation"))
         if sections.get("ORDER"):
-            parts.append(_say(lang, f"thứ tự trong vòng ở {sections['ORDER']} ngưỡng", f"order in the round at {sections['ORDER']} thresholds"))
+            parts.append(_say(lang, f"thứ tự trong vòng ở {sections['ORDER']} ngưỡng", f"order in the round at {_en(int(sections['ORDER']), 'threshold', 'thresholds')}"))
         return g.line(", ".join(parts))
     said = [s for s, _ in sorted(sections.items(), key=lambda x: -x[1]) if s in _SECTION_SAY][:4]
     words = list(dict.fromkeys(_SECTION_SAY[s][1 if lang == "en" else 0] for s in said))
@@ -179,17 +184,17 @@ def tool_gist(name: str, model_text: str, known: Sequence[str], g: Guard, lang: 
     if rounds:
         head.append(_say(lang, "vòng ", "round ") + ", ".join(rounds))
     if runs:
-        head.append(_say(lang, f"{len(runs)} run ({', '.join(runs)})", f"{len(runs)} runs ({', '.join(runs)})"))
+        head.append(_say(lang, f"{len(runs)} run ({', '.join(runs)})", f"{_en(len(runs), 'run', 'runs')} ({', '.join(runs)})"))
     out = " · ".join(head)
     if words:
         out = (out + ": " if out else "") + ", ".join(words)
-    return g.line(out) or _say(lang, f"{len(rows)} dòng", f"{len(rows)} rows")
+    return g.line(out) or _say(lang, f"{len(rows)} dòng", _en(len(rows), "row", "rows"))
 
 
 # ------------------------------------------------------------------ C to E of a deep answer
 def draft_view(draft: str, numbers: int, g: Guard, lang: str = "vi") -> View:
     """Step C: the draft, shown collapsed inside the step."""
-    return _view([_say(lang, f"Bản nháp có {numbers} số, chưa gửi.", f"The draft has {numbers} numbers; not sent yet.")],
+    return _view([_say(lang, f"Bản nháp có {numbers} số, chưa gửi.", f"The draft has {_en(numbers, 'number', 'numbers')}; not sent yet.")],
                  text=g.text(draft))  # fmt: skip
 
 
@@ -199,7 +204,7 @@ def _source(issue: dict[str, Any], lang: str) -> str:
 
 def critique_view(issues: Sequence[dict[str, Any]], g: Guard, lang: str = "vi", *, review: bool = True) -> View:
     """Step D: each point as claim → problem → fix, with where it came from."""
-    lines = [_say(lang, f"{len(issues)} điểm cần sửa.", f"{len(issues)} points to fix.") if issues
+    lines = [_say(lang, f"{len(issues)} điểm cần sửa.", f"{_en(len(issues), 'point', 'points')} to fix.") if issues
              else _say(lang, "Không thấy điểm nào sai.", "Nothing found wrong.")]  # fmt: skip
     if not review:
         lines.append(_say(lang, "Người soát không trả lời kịp; chỉ có phần kiểm bằng mã.", "The reviewer did not answer in time; code checks only."))
@@ -238,7 +243,7 @@ def revise_view(fixed: Sequence[str], revised: str, final: str, issues: Sequence
     with the reason (the code's finding on that line)."""
     lines = []
     if fixed:  # the points themselves are under "Tự phản biện"
-        lines.append(_say(lang, f"Đã viết lại theo {len(fixed)} điểm phản biện.", f"Rewritten for the {len(fixed)} review points."))
+        lines.append(_say(lang, f"Đã viết lại theo {len(fixed)} điểm phản biện.", f"Rewritten for {_en(len(fixed), 'review point', 'review points')}."))
     why = {}
     for i in issues:
         ln = i.get("line")
@@ -253,7 +258,7 @@ def revise_view(fixed: Sequence[str], revised: str, final: str, issues: Sequence
         pairs.append({"before": b, "after": a or _say(lang, "(bỏ cả dòng)", "(line dropped)"),
                       "why": why.get(old) or _say(lang, "vẫn sai sau khi sửa", "still wrong after the revise")})  # fmt: skip
     if pairs:
-        lines.append(_say(lang, f"Mã kiểm lại bản đã sửa và cắt {len(pairs)} dòng:", f"The code checked the revised text and cut {len(pairs)} lines:"))
+        lines.append(_say(lang, f"Mã kiểm lại bản đã sửa và cắt {len(pairs)} dòng:", f"The code checked the revised text and cut {_en(len(pairs), 'line', 'lines')}:"))
     return _view(lines, pairs)
 
 
@@ -264,7 +269,7 @@ def checks_view(numbers: Sequence[dict[str, Any]], unverified: Sequence[str], fi
     unverified, and what the code found (the text stays as it is)."""
     n = len(numbers)
     ok = sum(1 for x in numbers if x.get("grounded"))
-    lines = [_say(lang, f"Đối chiếu {n} số với dữ liệu tra cứu: {ok} khớp.", f"Checked {n} numbers against the lookups: {ok} match.")]
+    lines = [_say(lang, f"Đối chiếu {n} số với dữ liệu tra cứu: {ok} khớp.", f"Checked {_en(n, 'number', 'numbers')} against the lookups: {ok} match.")]
     unv = [x for x in (g.line(str(u)) for u in unverified) if x]
     if unv:
         lines.append(_say(lang, "Chưa kiểm được: ", "Not verified: ") + ", ".join(unv) + ".")

@@ -71,6 +71,10 @@ def test_a_lookup_is_one_readable_line() -> None:
     assert trace_view.tool_gist("x", "", KNOWN, g) == "không có dòng nào"
     en = trace_view.tool_gist("compare_runs_60", COMPARE60, KNOWN, g, "en")
     assert en == "60-rollout table: 5 runs × 6 measures, deviation, order in the round at 5 thresholds"
+    # one of a thing is singular in English (live EN turn on 4197, 29/11: "1 runs", "cut 1 lines")
+    assert trace_view.tool_gist("round_report", REPORT, KNOWN, g, "en").startswith("round tray-jig-r1 · 1 run (M): ")
+    assert trace_view.tool_gist("x", "ROW | a=1", KNOWN, g, "en") == "1 row"
+    assert trace_view._en(1, "line", "lines") == "1 line" and trace_view._en(2, "line", "lines") == "2 lines"
     for gist in (trace_view.tool_gist("compare_runs_60", COMPARE60, KNOWN, g), trace_view.tool_gist("round_report", REPORT, KNOWN, g)):
         assert _raw(gist) == [], gist
 
