@@ -9,6 +9,7 @@ import {
   fetchApiConfig,
   formatArgsChip,
   getActiveSession,
+  hasTrace,
   loadChatDiagnostics,
   openApiConfigModal,
   recordSessionReview,
@@ -20,6 +21,9 @@ import {
   selectSession,
   setSessionMode,
   subscribeChatStore,
+  traceHeadNodes,
+  traceStepCount,
+  traceTailNodes,
 } from "./chat.js";
 // renderSourceChips arrives with the answer-shape change of chat.js (#267); a namespace import
 // keeps this page loading in either merge order (a missing named export would not).
@@ -492,24 +496,33 @@ export function renderChatStudioPage() {
     return [panel];
   };
 
-  // "Quá trình suy luận": the ordered tool steps of one answer (readable label, rows, ms), at the
-  // top of the answer like a thinking block. Built from the saved turn so a locked server shows
-  // it too (traces are refused there); a turn saved without steps shows nothing. Never the
-  // system prompt, the tool instructions or the model's thinking. Open while the answer streams,
-  // collapsed once it is done; a reader's toggle holds only within the phase it was made in.
+  // "Quá trình suy luận": what the agent did for one answer, at the top of the answer like a
+  // thinking block, with the same content as the side box (chat.js): the round and how the
+  // question was read, the ordered lookups (readable label, what each brought back, rows, ms),
+  // then the draft (collapsed), the self-review, the cuts and the number check. Built from the
+  // saved turn so a locked server shows it too (traces are refused there). Only the views the
+  // server built through the answer's guards; never the system prompt, the tool instructions
+  // or the model's thinking. Open while the answer streams, collapsed once it is done; a
+  // reader's toggle holds only within the phase it was made in.
   const renderReasoning = (tr, isRunning, tokMeta) => {
     const choice = reasoningOpen.get(tr.id);
     const box = el("details", { className: cls("analysis-activity", "reasoning-block") });
     box.open = choice && choice.running === isRunning ? choice.open : isRunning;
-    const count = formatNumber(tr.steps.length);
+    const count = formatNumber(traceStepCount(tr));
     const checked = !isRunning && Number(tr.groundedCount) > 0 ? formatNumber(tr.groundedCount) : null;
     const summary = el("summary", { text: checked
       ? t("analysis.reasoningChecked", { count, checked })
       : t("analysis.reasoning", { count }) });
     summary.addEventListener("click", () => reasoningOpen.set(tr.id, { open: !box.open, running: isRunning }));
     const artifacts = getActiveSession().artifacts || [];
+    const steps = tr.steps || [];
+    const head = traceHeadNodes(tr);
+    const tail = traceTailNodes(tr, isRunning);
     // never box.append(null): the DOM writes a null child as the text "null"
-    box.append(...[summary, el("ol", { className: "reasoning-steps" }, tr.steps.map((st) => {
+    box.append(...[summary,
+      head.length ? el("ul", { className: "trace-lines" }, head) : null,
+      steps.length && (head.length || tail.length) ? el("b", { className: "trace-step-title", text: t("chat.trace.tLookups") }) : null,
+      steps.length ? el("ol", { className: "reasoning-steps" }, steps.map((st) => {
       const rows = st.ms === null || st.ok === false ? null : Number.isFinite(st.rows) ? st.rows : stepRows(st.ui);
       return el("li", { className: "reasoning-step" }, [
         el("span", { className: cls("step-status-icon", st.ms === null && "running", st.ms !== null && !st.ok && "err"), "aria-hidden": "true" },
@@ -525,8 +538,12 @@ export function renderChatStudioPage() {
           ? el("button", { type: "button", className: "turn-action-btn",
               onClick: () => openArtifactInWorkbench(st.artifactId) }, [t("studio.openInWorkbench")])
           : null,
+        // what the lookup brought back, in one sentence (the server's gist, never its rows)
+        typeof st.gist === "string" && st.gist ? el("span", { className: "reasoning-gist", text: st.gist }) : null,
       ]);
-    })), tokMeta ? el("small", { className: cls("muted", "reasoning-total"), text: tokMeta }) : null].filter(Boolean));
+    })) : null,
+      tail.length ? el("ul", { className: "trace-lines" }, tail) : null,
+      tokMeta ? el("small", { className: cls("muted", "reasoning-total"), text: tokMeta }) : null].filter(Boolean));
     return box;
   };
 
@@ -584,7 +601,7 @@ export function renderChatStudioPage() {
           : null,
       ]),
 
-      (tr.steps || []).length > 0 ? renderReasoning(tr, isRunning, tokMeta) : null,
+      hasTrace(tr) ? renderReasoning(tr, isRunning, tokMeta) : null,
       tr.answer || isRunning ? mdZone : null,
       isRunning ? null : sourceChips(tr.sources),
       tr.steps?.some((step) => step.ok === false)
