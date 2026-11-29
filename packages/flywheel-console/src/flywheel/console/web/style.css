@@ -2636,8 +2636,8 @@ main {
   font-weight: 400;
 }
 
+/* the draft drawn as markdown (md-body): tables and bold as in the answer, smaller */
 .trace-draft-text {
-  white-space: pre-wrap;
   padding: 6px 8px;
   margin-top: 4px;
   background: var(--surface2);

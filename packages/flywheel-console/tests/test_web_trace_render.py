@@ -29,6 +29,11 @@ try {
       lines: [...node.querySelectorAll(".trace-step .trace-line")].map((x) => x.textContent),
       pairs: [...node.querySelectorAll(".trace-pair")].map((x) => x.textContent),
       drafts: [...node.querySelectorAll(".trace-draft")].map((x) => [x.open, x.textContent]),
+      draftMd: [...node.querySelectorAll(".trace-draft-text.md-body")].map((x) => ({
+        strong: [...x.querySelectorAll("strong")].map((y) => y.textContent),
+        cells: [...x.querySelectorAll("table td, table th")].map((y) => y.textContent),
+        charts: x.querySelectorAll(".md-chart, canvas, svg").length,
+      })),
       plain: [...node.querySelectorAll(":scope > .trace-lines > .trace-line")].map((x) => x.textContent),
     };
   }));
@@ -41,7 +46,7 @@ VIEWED: dict[str, Any] = {
                "args": {"round": "tray-jig-r1"}, "gist": "bảng 60 lượt: 5 run × 6 chỉ số, độ lệch, thứ tự trong vòng ở 5 ngưỡng"}],
     "reasoning": [
         {"kind": "understand", "view": {"lines": ["Câu hỏi: M đặt khay thế nào so với vòng 1?", "Định tra: So sánh 60 lượt."]}},
-        {"kind": "draft", "numbers": 12, "view": {"lines": ["Bản nháp có 12 số, chưa gửi."], "text": "**Kết luận:** M có 47/60."}},
+        {"kind": "draft", "numbers": 12, "view": {"lines": ["Bản nháp có 12 số, chưa gửi."], "text": "**Kết luận:** M có 47/60.\n\n| Run | Tới bàn B |\n|---|---|\n| M | 47/60 |\n\n```chart\n{\"type\": \"bar\", \"title\": \"Tới bàn B\"}\n```"}},
         {"kind": "critique", "issues": [{}], "view": {"lines": ["1 điểm cần sửa.", "“M đứng đầu” → Xếp hạng giữa hai vòng. → Sửa: Bỏ câu. (kiểm bằng mã)"]}},
         {"kind": "revise", "changed": True, "view": {"lines": ["Mã kiểm lại bản đã sửa và cắt 1 dòng:"],
                                                     "pairs": [{"before": "- M đứng đầu; C_70 có 10/60.", "after": "- C_70 có 10/60.", "why": "Xếp hạng giữa hai vòng."}]}},
@@ -59,7 +64,11 @@ def test_each_step_shows_its_content_collapsed() -> None:
     assert viewed["titles"] == ["Hiểu câu hỏi", "Tra cứu", "Bản nháp", "Tự phản biện", "Đã sửa"]
     assert viewed["gists"] == ["bảng 60 lượt: 5 run × 6 chỉ số, độ lệch, thứ tự trong vòng ở 5 ngưỡng"]
     assert "Câu hỏi: M đặt khay thế nào so với vòng 1?" in viewed["lines"]
-    assert viewed["drafts"] == [[False, "Xem bản nháp**Kết luận:** M có 47/60."]]
+    # the draft is drawn by the answer's own markdown renderer: bold, a table, no raw ** or | and no chart
+    (draft_open, draft_text), = viewed["drafts"]
+    assert draft_open is False and draft_text.startswith("Xem bản nháp") and "Kết luận: M có 47/60." in draft_text
+    assert "**" not in draft_text and "|" not in draft_text and "```" not in draft_text and "chart" not in draft_text
+    assert viewed["draftMd"] == [{"strong": ["Kết luận:"], "cells": ["Run", "Tới bàn B", "M", "47/60"], "charts": 0}]
     assert viewed["pairs"] == ["- M đứng đầu; C_70 có 10/60.→ - C_70 có 10/60.Lý do: Xếp hạng giữa hai vòng."]
     assert not [x for x in viewed["lines"] + viewed["gists"] if "=" in x or "{" in x]
     # a turn stored before the views: its counts, as before; the lookup shows no key=value when locked
@@ -77,6 +86,7 @@ try {
   const text = (nodes) => nodes.map((x) => x.textContent);
   out.textContent = JSON.stringify(turns.map((tr) => ({
     head: text(traceHeadNodes(tr)), tail: text(traceTailNodes(tr, false)), count: traceStepCount(tr), has: hasTrace(tr),
+    draftCells: traceTailNodes(tr, false).flatMap((x) => [...x.querySelectorAll(".trace-draft-text.md-body td")].map((y) => y.textContent)),
   })));
 } catch (e) { out.textContent = "ERROR " + e; }
 </script>"""
@@ -97,7 +107,8 @@ def test_the_chat_page_gets_the_same_parts_as_the_side_box(lang: str, say: dict[
     assert viewed["head"][0] == say["round"] + "tray-jig-r1" and viewed["head"][1].startswith(say["understand"])
     assert len(viewed["tail"]) == 4 and viewed["tail"][2].startswith(say["revise"]) and "→ - C_70 có 10/60." in viewed["tail"][2]
     assert viewed["tail"][-1] == say["check"].format(31, 0)
-    assert old == {"head": [say["round"] + "tray-r1"], "tail": [old["tail"][0], say["check"].format(4, 1)], "count": 2, "has": True}
+    assert viewed["draftCells"] == ["M", "47/60"]  # the page draws the draft as markdown too
+    assert old == {"head": [say["round"] + "tray-r1"], "tail": [old["tail"][0], say["check"].format(4, 1)], "count": 2, "has": True, "draftCells": []}
     # a quick turn whose checks step has its view: that view, and no second count line
-    assert q["head"] == [] and q["count"] == 1 and q["has"] is True
+    assert q["head"] == [] and q["count"] == 1 and q["has"] is True and q["draftCells"] == []
     assert len(q["tail"]) == 1 and q["tail"][0] == say["checks"] + "22 khớp."
