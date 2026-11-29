@@ -167,8 +167,14 @@ def test_the_r2_ranking_sentence_is_caught_by_the_code() -> None:
         assert [i["kind"] for i in critique.banned(line, rows)] == ["ranking"], line
     # one round only: ranking the rollouts of one run is the question itself, whatever the rows hold
     assert critique.banned(real, rows) == []
-    one = "**Lượt tệ nhất của M là lượt mức 2, seed 1000107.** Tiêu chí xếp hạng là khoảng cách tới đích.\n\n**So sánh**\n- C_70: 10/60."
+    one = "**Lượt tệ nhất của M là lượt mức 2, seed 1000107.** Tiêu chí xếp hạng là khoảng cách tới đích."
     assert critique.banned(one, rows) == []
+    # the rounds are those of the whole answer, not of the part: R2's conclusion names only M, and
+    # its other parts name the runs of round 1
+    concl = "**Kết luận:** Run M (vòng tray-jig-r1) đặt đúng 47/60 lượt (78,3 %), tỉ lệ cao nhất trong bảng."
+    hit = critique.banned(f"{concl}\n\n**Bằng chứng**\n- C_70: 10/60; C_ALL: 5/60.", rows)
+    assert [(i["kind"], i["line"]) for i in hit] == [("ranking", concl)]
+    assert critique.banned(concl, rows) == []
 
 
 # ------------------------------------------------------------------ 3. a cause without a control run
@@ -362,6 +368,11 @@ def test_run_level_and_seed_rows() -> None:
 
 def test_count_verb_and_video_wording() -> None:
     assert critique.banned("M đạt 47/60 lượt thành công.", [])[0]["kind"] == "count_verb"
+    # "ở" / "tại" between the verb and the count, and a table cell (N4, third run)
+    for line in ("- Bước đặt đạt ở 161/180 lượt.", "| Bước đặt | đạt ở 161/180 lượt (89,4 %) |", "Bước đặt đạt tại 161/180."):
+        assert [i["kind"] for i in critique.banned(line, [])] == ["count_verb"], line
+    for line in ("Mức 1 đạt mốc 70 %.", "| Mức 1 | đạt | 77/90 |", "M đạt ở mức 2 là 59/90.", "M chưa đạt ở 3/5 mốc."):
+        assert critique.banned(line, []) == [], line
     assert critique.banned("M chưa đạt mốc 80 %, mức 1 đạt mốc 70 %.", []) == []
     assert critique.banned("M chưa đạt 3/5 mốc.", []) == []
     assert critique.banned("Video cho thấy khay bị nghiêng.", [])[0]["kind"] == "video"
@@ -500,6 +511,14 @@ def test_the_reviewer_checks_the_measure_and_the_revise_names_no_row() -> None:
 def test_a_real_ranking_of_two_rounds_is_caught(item: dict[str, Any]) -> None:
     hit = [i for i in critique.banned(item["answer"], item["rows"]) if i["kind"] == "ranking"]
     assert [i["line"] for i in hit] == [item["line"]]
+
+
+@pytest.mark.parametrize("item", _FX["count_verb"], ids=[x["case"] for x in _FX["count_verb"]])
+def test_a_real_count_verb_with_o_is_caught(item: dict[str, Any]) -> None:
+    hit = [i["line"] for i in critique.banned(item["answer"], item["rows"]) if i["kind"] == "count_verb"]
+    assert hit == item["lines"]
+    # the count verb is the wording's: never dropped by the checks
+    assert critique.plan_drops(item["answer"], critique.banned(item["answer"], item["rows"]))["dropped"] == []
 
 
 @pytest.mark.parametrize("item", _FX["internal"], ids=[x["case"] for x in _FX["internal"]])
