@@ -13,7 +13,7 @@ which says which runs exist and which are hidden.
   C_70's is caught here, though ``ground`` passes it. A number no row gives at all, a derived
   count such as 90 - 59 = 31, is ``ground``'s (unverified), never a wrong object.
 - ``banned``: wording the answer never uses: "đạt k/n", "video cho thấy", a ranking across rounds
-  with different scenes (a part of the answer that touches two rounds), a cause stated without a
+  with different scenes (an answer that names two rounds), a cause stated without a
   control run, and the tool rows' own names (a section such as LOSS_SUMMARY, key=value, None).
 - ``band_sums``: the parts of a declared band add up to its total, and the answer gives the total.
 - ``parse_understand`` / ``parse_issues``: tolerant JSON readers; malformed output gives None.
@@ -50,8 +50,11 @@ _FENCE = re.compile(r"^\s*```")
 _SEP = re.compile(r"^:?-{2,}:?$")
 
 # ------------------------------------------------------------------ banned wording (§6.1)
+# "đạt 47/60", "đạt được 47/60", "đạt ở 161/180", "| đạt tại 161/180 lượt" (a table cell too: this
+# check only reports it, the stream's W1 rewrite in wording.py still leaves cells alone); never
+# "chưa đạt 3/5" nor "đạt mốc 70 %"
 COUNT_VERB_RX = re.compile(
-    r"(?<!chưa)(?<!not)(?<!\|)(?:^|[\s,])(?:đạt(?:\s+được)?|met)\s+\**\s*\d+\s*/\s*\d", re.I
+    r"(?<!chưa)(?<!not)(?:^|[\s,])(?:đạt(?:\s+được)?|met)\s+(?:(?:ở|tại|at)\s+)?\**\s*\d+\s*/\s*\d", re.I
 )
 VIDEO_RX = re.compile(r"\bvideos?\s+(?:này\s+)?cho\s+thấy|\bthe\s+videos?\s+(?:clearly\s+)?shows?\b", re.I)
 RANKING = ("vị trí cao nhất", "vẫn cao nhất", "đứng đầu", "dẫn đầu", "xếp hạng", "thứ hạng", "tốt nhất", "cao nhất trong",
@@ -504,18 +507,18 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
     """One issue per line with wording the answer never uses (§6.1), and one more per line that
     writes the rows' own names.
 
-    A ranking word counts only in a part of the answer (the lines under one heading) that touches
-    two rounds: runs of two rounds, or a run and a round it does not belong to. Ranking the
-    rollouts of one run ("lượt tệ nhất") is the question itself."""
+    A ranking word counts only in an answer that names two rounds: runs of two rounds, or a run
+    and a round it does not belong to, anywhere in the answer (R2 names C_ALL ... M, so its
+    conclusion "M ... tỉ lệ cao nhất trong bảng" ranks across rounds though its part names only M).
+    Ranking the rollouts of one run ("lượt tệ nhất" of M) is the question itself."""
     rows = [str(e) for e in evidence_rows if e]
     control = has_control(rows)
     names = sections(rows)
     lines = str(answer or "").split("\n")
     runs, numbers = run_rounds()
-    part, _, _ = _layout(lines)
-    touched: dict[int, set[str]] = {}
-    for i, ln in enumerate(lines):
-        touched.setdefault(part[i], set()).update(_rounds_named(ln, runs, numbers))
+    touched: set[str] = set()
+    for ln in lines:
+        touched |= _rounds_named(ln, runs, numbers)
     out: list[Issue] = []
     fence = False
     for i, line in enumerate(lines):
@@ -529,7 +532,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
             kind = "count_verb"
         elif m := VIDEO_RX.search(line):
             kind = "video"
-        elif len(touched.get(part[i], set())) > 1 and (m := _ranking(line)):
+        elif len(touched) > 1 and (m := _ranking(line)):
             kind = "ranking"
         elif not control and (m := _CAUSE_RX.search(line)):
             kind = "causation"
