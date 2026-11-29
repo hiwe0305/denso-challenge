@@ -369,6 +369,10 @@ export function copyText(text, btn) {
   });
 }
 
+// Columns that hold ids (seed, episode index i, step id; chat/wording.py ID_KEYS): written as the
+// row gives them, digits only, never grouped ("1000103", not "1.000.103").
+const ID_COLUMNS = new Set(["seed", "i", "ep", "episode", "episode_index", "episode_id", "step_id", "idx", "index"]);
+
 // ============================================================================
 // Safe DOM Markdown & Route-Entity Renderer (zero innerHTML)
 // ============================================================================
@@ -850,7 +854,7 @@ export function renderToolUi(ui, opts = {}) {
                 {},
                 cols.map((c, cIdx) => {
                   const valTxt =
-                    typeof r[c.key] === "number"
+                    typeof r[c.key] === "number" && !ID_COLUMNS.has(c.key)
                       ? formatNumber(r[c.key], { maximumFractionDigits: 3 })
                       : String(r[c.key] ?? "-");
                   if (cIdx === 0 && rowHref) {
