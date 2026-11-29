@@ -88,13 +88,69 @@ def _rsync(r: dict[str, Any], locs: list[dict[str, str]], view: str, local: bool
     }
 
 
+def _sim_blocks(index_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    """Round blocks of the built ``sim.json`` by their ``source`` (an fw-relative cut path)."""
+    try:
+        doc = json.loads((index_dir / "sim.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    rounds = doc.get("rounds") if isinstance(doc, dict) else None
+    out: dict[str, list[dict[str, Any]]] = {}
+    for rid, block in (rounds or {}).items():
+        if isinstance(block, dict) and block.get("source"):
+            out.setdefault(str(block["source"]), []).append({**block, "round": rid})
+    return out
+
+
+def _sim_samples(row: dict[str, Any], blocks: dict[str, list[dict[str, Any]]]) -> list[Any]:
+    """The sampled sim videos of the cut a row is stored as, one entry per round showing it.
+
+    A row matches a round block when one of its laptop paths is that block's ``source``
+    (``fwdata/da48/cuts/M.tar`` and ``da48/cuts/M.tar``). The cut itself is never unpacked: the
+    samples are the videos ``sim.build`` already copied to the sim media folder."""
+    mine = {
+        str(loc.get("path", "")).removeprefix("fwdata/")
+        for loc in row.get("locations") or []
+        if isinstance(loc, dict) and loc.get("where") == "laptop"
+    }
+    out: list[Any] = []
+    for src in sorted(mine & blocks.keys()):
+        for b in blocks[src]:
+            eps = [e for e in b.get("episodes") or [] if isinstance(e, dict)]
+            samples = [
+                {
+                    "i": e["i"],
+                    "label": e.get("label"),
+                    "video": e["video"],
+                    "poster": e.get("poster"),
+                }
+                for e in eps
+                if e.get("video")
+            ]
+            if samples:
+                out.append(
+                    {
+                        "round": b["round"],
+                        "sha8": b.get("sha8"),
+                        "total": len(eps),
+                        "samples": samples,
+                    }
+                )
+    return out
+
+
 def enrich(index_dir: Path) -> None:
-    """Fill ``thumbs`` and ``qa_counts`` from the built ``ds/<id>/`` folders (idempotent)."""
+    """Fill ``thumbs``, ``qa_counts`` and ``sim_samples`` from the built index (idempotent).
+
+    ``thumbs`` and ``qa_counts`` come from the ``ds/<id>/`` folders; ``sim_samples`` from the
+    round blocks of ``sim.json`` whose cut is the row's laptop path."""
     cat = index_dir / "catalog.json"
     if not cat.is_file():
         return
     doc = json.loads(cat.read_text(encoding="utf-8"))
+    blocks = _sim_blocks(index_dir)
     for row in doc.get("rows", []):
+        row["sim_samples"] = _sim_samples(row, blocks)
         d = index_dir / "ds" / row["id"]
         files = sorted(p.name for p in (d / "posters").glob("*.jpg")) if d.is_dir() else []
         if files:
