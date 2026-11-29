@@ -546,4 +546,59 @@ def test_internal_names_and_what_is_not_one() -> None:
         assert critique.banned(line, rows) == [], line
     plan = critique.plan_drops("**Kết luận:** Theo LOSS_SUMMARY, loss cuối của M là 0,27.\n\n**Giới hạn**\n- Một seed.",
                                critique.banned("**Kết luận:** Theo LOSS_SUMMARY, loss cuối của M là 0,27.", rows))
-    assert plan["text"].startswith("**Kết luận:** loss cuối của M là 0,27.\n") and plan["dropped"] == []
+    assert plan["text"].startswith("**Kết luận:** Loss cuối của M là 0,27.\n") and plan["dropped"] == []
+
+
+# ------------------------------------------------------------------ 9. a bold heading's line never goes (live R2, 29/11/2026)
+@pytest.mark.parametrize("item", _FX["keep_conclusion"], ids=[x["case"] for x in _FX["keep_conclusion"]])
+def test_the_conclusion_keeps_its_line_and_loses_its_ranking_clauses(item: dict[str, Any]) -> None:
+    """After #280 a live R2 lost its whole one-line conclusion: a ranking hit dropped the line."""
+    runs = critique.known_runs()
+    issues = critique.check_numbers(item["answer"], item["rows"], runs) + critique.banned(item["answer"], item["rows"])
+    plan = critique.plan_drops(item["answer"], issues)
+    assert plan["dropped"] == [] and plan["text"].startswith(item["conclusion"] + "\n")
+    for phrase in item["gone"]:
+        assert phrase not in plan["text"], phrase
+    for line in item["stays"]:
+        assert line in plan["text"], line
+
+
+def test_a_bold_heading_line_is_never_dropped_whatever_the_issue() -> None:
+    rank = "**Kết luận:** M vẫn đứng đầu ở mọi ngưỡng."
+    tail = "\n\n**Diễn giải**\n- M: 47/60."
+    for issue in (_rank(rank, "đứng đầu"), {"check": "banned", "kind": "causation", "line": rank, "phrase": "x"},
+                  {"check": "banned", "kind": "video", "line": rank, "phrase": "x"}, _num(rank, "50")):
+        plan = critique.plan_drops(rank + tail, [issue])
+        assert plan["text"].startswith("**Kết luận:**") and plan["dropped"] == [], issue
+    # nothing left once the clause goes: the line stays as it was, shown as kept
+    assert critique.plan_drops(rank + tail, [_rank(rank, "đứng đầu")])["kept"] == [rank]
+    internal = "**Kết luận:** LOSS_SUMMARY."
+    plan = critique.plan_drops(internal + tail, [{"check": "banned", "kind": "internal", "line": internal, "phrases": ["LOSS_SUMMARY"]}])
+    assert plan["text"].startswith("**Kết luận:**")
+    # an ordinary line still goes when nothing is left of it
+    plan = critique.plan_drops("**Diễn giải**\n- M: 47/60.\n- M vẫn đứng đầu.", [_rank("- M vẫn đứng đầu.", "đứng đầu")])
+    assert plan["text"] == "**Diễn giải**\n- M: 47/60." and plan["dropped"] == ["- M vẫn đứng đầu."]
+
+
+def test_an_order_said_to_hold_is_a_ranking_and_one_round_is_fine() -> None:
+    rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
+    two = "| Chỉ số | C_70 | M |\n|---|---|---|\n| 5 cm | 10/60 | 47/60 |\n"
+    for line in ("- Khi nới ngưỡng, thứ tự trong bảng không đổi.", "- Thứ tự các run giữ nguyên ở mọi ngưỡng.",
+                 "- The order is unchanged at every threshold."):
+        assert [i["kind"] for i in critique.banned(two + line, rows)] == ["ranking"], line
+    for line in ("- Chưa thể nói thứ tự không đổi khi chưa có kiểm định.", "- Trong nhóm vòng 1, C_70 có tỉ lệ cao nhất ở mọi ngưỡng.",
+                 "- Within round 1, C_70 has the highest rate at every threshold.", "- Giữa các run tray-r1, C_70 dẫn đầu."):
+        assert critique.banned(two + line, rows) == [], line
+    # a run of another round in a line kept to round 1 is a ranking across rounds
+    assert [i["kind"] for i in critique.banned(two + "- Trong nhóm vòng 1, M có tỉ lệ cao nhất ở mọi ngưỡng.", rows)] == ["ranking"]
+
+
+def test_a_cut_clause_leaves_no_dangling_word() -> None:
+    line = "- M có số cao nhất trong bảng ở mọi ngưỡng, nhưng bảng không phải một thứ hạng vì các run khác cảnh."
+    text = f"**Diễn giải**\n- C_70: 10/60.\n{line}"
+    plan = critique.plan_drops(text, [_rank(line, "cao nhất trong")])
+    assert plan["text"].endswith("\n- Bảng không phải một thứ hạng vì các run khác cảnh.")
+    row = "| Bước hoàn thành | 100000/100000, exit_code=0 |"
+    plan = critique.plan_drops(f"**Bằng chứng**\n| A | B |\n|---|---|\n{row}\n| x | y |",
+                               [{"check": "banned", "kind": "internal", "line": row, "phrases": ["exit_code=0"]}])
+    assert "| Bước hoàn thành | 100000/100000 |" in plan["text"]
