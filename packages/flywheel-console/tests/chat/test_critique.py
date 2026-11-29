@@ -769,3 +769,95 @@ def test_a_cut_keeps_an_ordinary_word_that_ends_in_a_subordinator(text: str, kep
     """#287 review: "lý do", "tự do", "đôi khi" end in a subordinator but are no hanging lead."""
     sentence, clause = critique._kind_hit({"ranking"})
     assert critique._cut_text(text, sentence, clause, whole=True) == kept
+
+
+# ------------------------------------------------------------------ 9. the order of round 1 (R2 ed4a, 29/11/2026)
+_ED4A = _FX["order_check"][0]
+_ORDER = "Thứ tự giữa các run vòng 1 có đổi"
+
+
+def _checked(answer: str, rows: list[str] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    rows = _ED4A["rows"] if rows is None else rows
+    issues = critique.check_numbers(answer, rows, critique.known_runs()) + critique.banned(answer, rows)
+    return issues, critique.plan_drops(answer, issues)
+
+
+def test_the_ed4a_answer_loses_its_wrong_order_and_its_cross_round_ranking() -> None:
+    """R2 live on 4178 (master f98e3c7c, turn t-20261129-183135-ed4a): the draft had round 1's order
+    right; the reviewer invented "C_ALL (12/60) vượt B_ALL (10/60)" and the revise said the order
+    changes, gave B_ALL 10/60 at 10 cm (its 7,5 cm count) and ranked M first at every threshold."""
+    issues, plan = _checked(_ED4A["answer"])
+    assert plan["text"] == _ED4A["final"] and plan["dropped"] == _ED4A["dropped"]
+    [wrong] = [ln for ln in _ED4A["answer"].split("\n") if ln.startswith("- " + _ORDER)]
+    assert plan["dropped"] == [wrong] and "có đổi" not in plan["text"] and "cao nhất" not in plan["text"]
+    assert plan["text"].startswith("**Kết luận:** Trong phép đặt cạnh nhau trên 60 lượt, M có tỉ lệ đặt khay trong dung sai cao hơn "
+                                   "các run vòng 1 ở mọi ngưỡng, nhưng M khác cảnh và bộ chấm nên chưa so ngang được.\n")  # fmt: skip
+    # the count on the wrong threshold, with the right one in the fix
+    [th] = [i for i in issues if i["check"] == "number_threshold"]
+    assert (th["line"], th["number"]) == (wrong, "10") and "B_ALL có 15/60" in th["problem"] and "Ghi 15/60 cho B_ALL" in th["fix"]
+    # the order claim, twice, with the order the tool computed
+    order = [i for i in issues if i.get("kind") == "order"]
+    assert [i["line"][:14] for i in order] == ["**Kết luận:** ", "- " + _ORDER[:12]]
+    assert order[0]["fix"] == "Ghi thứ tự đã tính: C_70 > B_70 > B_ALL > C_ALL ở mọi ngưỡng; chỉ hoà ở 10 cm (B_70 = B_ALL)."
+    assert [i["phrase"] for i in issues if i.get("kind") == "ranking"] == ["cao nhất"]
+    assert "- M mang khay tới bàn B 59/60 lượt" in plan["text"]
+
+
+@pytest.mark.parametrize("line", [
+    "- Thứ tự vòng 1 không đổi, chỉ hoà ở 10 cm.",
+    "- Thứ tự giữa các run vòng 1 không đổi khi nới ngưỡng; ở 10 cm B_70 (15/60) hoà B_ALL (15/60).",
+    "- C_70 đứng trên B_70 ở mọi ngưỡng.",
+    "- C_70 cao nhất, rồi B_70, B_ALL, C_ALL ở mọi ngưỡng.",
+    "- C_70 vượt C_ALL ở mọi ngưỡng; ở 20 cm B_70 vượt C_ALL (20/60 so với 17/60).",
+    "- Ở vòng 1, C_70 có 10/60 lượt thành công (16,7 %), cao nhất nhưng khoảng tin cậy chồng nhau.",
+    "- Ở ngưỡng 10 cm, B_ALL có 15/60 và C_ALL 12/60; C_70 tới bàn B 50/60.",
+    "- Chênh của M so với C_70 là 37/60 lượt ở chuẩn 5 cm.",
+])  # fmt: skip
+def test_a_right_order_and_an_in_round_ranking_pass(line: str) -> None:
+    answer = _ED4A["final"] + "\n" + line
+    issues, plan = _checked(answer)
+    assert issues == [] and plan["text"] == answer, line
+
+
+def test_a_count_must_be_its_runs_count_at_the_threshold_its_clause_names() -> None:
+    for bad, num in (("- Từ 10 cm, C_ALL (12/60) thấp hơn B_ALL (10/60).", "10"), ("- Ở ngưỡng 20 cm, B_70 có 19/60.", "19"),
+                     ("- Nới ≤ 7,5 cm: C_70 có 19/60.", "19"), ("- At 10 cm, B_ALL has 10/60.", "10")):  # fmt: skip
+        [it] = critique.check_numbers(bad, _ED4A["rows"], critique.known_runs(), lang="en" if bad[2] == "A" else "vi")
+        assert (it["check"], it["number"]) == ("number_threshold", num), bad
+    # no threshold in the clause: as before (10/60 is B_ALL's own count, at 7,5 cm)
+    assert critique.check_numbers("- B_ALL có 10/60.", _ED4A["rows"], critique.known_runs()) == []
+    assert critique.thresholds_in("ở chuẩn 5 cm, ngưỡng 20 cm, ≤ 7,5 cm, từ 10 cm, p90 7,91 cm, 5 cm standard") == [5.0, 20.0, 7.5, 10.0, 5.0]
+
+
+def test_the_order_check_is_narrow() -> None:
+    rows = _ED4A["rows"]
+
+    def kinds(line: str, rs: list[str] = rows) -> list[str]:
+        return [str(i.get("kind")) for i in critique.banned(_ED4A["final"] + "\n" + line, rs)]
+
+    assert kinds("- Ở 10 cm, C_ALL vượt B_ALL.") == ["order"]
+    assert kinds("- The order of the round 1 runs changes when the threshold is relaxed.") == ["order"]
+    assert kinds("- B_ALL và C_ALL đổi chỗ khi nới ngưỡng.") == ["order"]
+    for ok in ("- Tỉ lệ của M có đổi khi nới ngưỡng: 47/60 ở 5 cm, 53/60 ở 20 cm.", "- Thứ tự vòng 1 không có thay đổi.",
+               "- B_ALL không vượt B_70 ở ngưỡng nào."):  # fmt: skip
+        assert kinds(ok) == [], ok
+    # a round whose order does change, or rows with no ORDER: no order check
+    changed = [rows[0], rows[1].replace("changes=no", "changes=yes")]
+    assert kinds("- Ở 10 cm, C_ALL vượt B_ALL.", changed) == [] and kinds("- Ở 10 cm, C_ALL vượt B_ALL.", [rows[0]]) == []
+    # the cut takes the ";" unit of the claim and keeps the rest of the line
+    line = "- Thứ tự vòng 1 có đổi khi nới ngưỡng; C_70 đứng trên B_70 ở mọi ngưỡng."
+    _, plan = _checked(_ED4A["final"] + "\n" + line)
+    assert plan["text"].endswith("\n- C_70 đứng trên B_70 ở mọi ngưỡng.") and plan["unverified"] == []
+
+
+@pytest.mark.parametrize("line", ["- M có số lượt thành công cao nhất ở cả năm ngưỡng.", "- M đứng đầu ở cả năm ngưỡng."])
+def test_a_cross_round_ranking_is_found_from_the_rows_rounds(line: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Website (29/11) found no flag for these on the stored answer: the rows' round= fields say
+    M is of tray-jig-r1 and C_70 of tray-r1, whatever the seed gives."""
+    monkeypatch.setattr(critique, "run_rounds", lambda: ({}, {}))
+    answer = _ED4A["final"] + "\n" + line
+    assert [i["kind"] for i in critique.banned(answer, _ED4A["rows"])] == ["ranking"]
+    assert critique.row_rounds(_ED4A["rows"])["M"] == "tray-jig-r1" and critique.row_rounds(_ED4A["rows"])["C_70"] == "tray-r1"
+    # a weak "cao nhất" of no run, or of the top run of a round, ranks no run
+    for ok in ("- S1-04 có số ước tính cao nhất (848,6 CU).", "- Khoảng cách giữa M và run vòng 1 cao nhất là 37 lượt."):
+        assert critique.banned(_ED4A["final"] + "\n" + ok, _ED4A["rows"]) == [], ok
