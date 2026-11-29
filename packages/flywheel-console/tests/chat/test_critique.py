@@ -668,3 +668,17 @@ def test_a_name_in_a_table_cell_takes_its_theo_along() -> None:
     plan = critique.plan_drops(f"**Bằng chứng**\n| A | B |\n|---|---|\n{row}\n| x | y |",
                                [{"check": "banned", "kind": "internal", "line": row, "phrases": ["TRAIN_LOG"]}])
     assert "| Tốc độ | 1,44 bước/s; 1,32 it/s ở cuối log |" in plan["text"]
+
+
+def test_a_hedged_comparative_across_rounds_is_allowed() -> None:
+    """Hiếu (29/11): "cao hơn" across rounds with a hedge in the same sentence is fine; ranking
+    words stay banned across rounds."""
+    rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
+    two = "| Chỉ số | C_70 | M |\n|---|---|---|\n| 5 cm | 10/60 | 47/60 |\n"
+    ok = ("**Kết luận:** Trên 60 lượt, M có tỉ lệ thành công cao hơn các run vòng 1 ở mọi ngưỡng, nhưng vì khác cảnh, "
+          "tập eval và bộ chấm nên các số chỉ đặt cạnh nhau, không xếp hạng chung.")
+    assert critique.banned(two + ok, rows) == []
+    assert critique.plan_drops(two + ok, critique.banned(two + ok, rows))["text"] == two.strip() + "\n" + ok
+    for bad in ("- M có tỉ lệ cao nhất ở mọi ngưỡng, nhưng các số chỉ đặt cạnh nhau.",
+                "- M đứng đầu, nhưng các số chỉ đặt cạnh nhau.", "- Thứ tự không đổi khi nới ngưỡng: M rồi C_70."):
+        assert [i["kind"] for i in critique.banned(two + bad, rows)] == ["ranking"], bad
