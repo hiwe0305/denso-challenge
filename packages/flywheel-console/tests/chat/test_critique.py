@@ -6,6 +6,7 @@ quick answer. The model is a fake that answers by the system prompt of each call
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,7 +23,8 @@ WRONG_RUN = "- M: 50/60 lượt mang khay tới bàn B."  # 50/60 is C_70's
 HEAD = "**Kết luận:** Trên 60 lượt, M: 47/60 lượt thành công (78,3 %); C_70: 10/60 (16,7 %)."
 TABLE = "| Chỉ số | C_70 | M |\n|---|---|---|\n| Thành công (chuẩn 5 cm) | 10/60 (16,7 %) | 47/60 (78,3 %) |"
 TAIL = "**Giới hạn**\n- M khác cảnh và bộ chấm, chỉ đặt cạnh nhau."
-DRAFT = f"{HEAD}\n\n**Bằng chứng**\n\n{TABLE}\n\n**Diễn giải**\n{RANK_1}\n{RANK_2}\n{WRONG_RUN}\n\n{TAIL}"
+GOOD = "- C_70: 10/60 lượt thành công (16,7 %)."  # a right line: the part never empties when the wrong ones go
+DRAFT = f"{HEAD}\n\n**Bằng chứng**\n\n{TABLE}\n\n**Diễn giải**\n{GOOD}\n{RANK_1}\n{RANK_2}\n{WRONG_RUN}\n\n{TAIL}"
 REVISED = f"{HEAD}\n\n**Bằng chứng**\n\n{TABLE}\n\n**Diễn giải**\n- M: 58/60 lượt mang khay tới bàn B.\n\n{TAIL}"
 UNDERSTOOD = json.dumps({"question": "M đặt khay thế nào so với các run vòng 1 trên 60 lượt?",
                          "sub_questions": ["M thành công bao nhiêu lượt?", "Nới ngưỡng thì sao?"],
@@ -185,13 +187,14 @@ def test_a_paired_comparison_is_a_control() -> None:
 
 # ------------------------------------------------------------------ 4. a number on the wrong run
 def test_a_number_on_the_wrong_run_is_caught_and_dropped(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
-    draft = f"{HEAD}\n\n**Diễn giải**\n{WRONG_RUN}\n\n{TAIL}"
+    draft = f"{HEAD}\n\n**Diễn giải**\n{GOOD}\n{WRONG_RUN}\n\n{TAIL}"
     evs, _, rec = _run(idx, monkeypatch, draft=draft, revise=draft)  # the revise keeps it
     crit = next(s for s in _steps(evs) if s["kind"] == "critique")
     hit = [i for i in crit["issues"] if i["claim"] == WRONG_RUN]
     assert hit and hit[0]["source"] == "code" and "run M" in hit[0]["problem"] and "50" in hit[0]["problem"]
+    assert "run C_70" in hit[0]["problem"]  # whose number it is
     final = _screen(evs)
-    assert "50/60" not in final and final == rec["answer"] == f"{HEAD}\n\n**Diễn giải**\n\n{TAIL}".replace("\n\n\n", "\n\n")
+    assert "50/60" not in final and final == rec["answer"] == f"{HEAD}\n\n**Diễn giải**\n{GOOD}\n\n{TAIL}"
     done = evs[-1][1]
     assert "50" in done["unverified"] and "60" in done["unverified"]
     assert rec["revise"]["dropped"] == [WRONG_RUN]
@@ -329,15 +332,25 @@ def test_a_run_cell_gives_its_numbers_to_that_run() -> None:
 def test_run_level_and_seed_rows() -> None:
     rows = ["RESULT | run=M | successes=136 | n=180 | rate=75,6 % | mark=50 %",
             "LEVEL | run=M | level=2 | successes=59 | n=90",
-            "ROLLOUT | ep=M/l2-s1000103-r1 | seed=1000103 | level=2 | dist_cm=15,85"]  # fmt: skip
+            "LEVEL | run=M | level=1 | successes=77 | n=90",
+            "FAILURES | run=M | scope=mức 2 | failed=31 | n=90 | Đặt lệch=20",
+            "ROLLOUT | ep=M/l2-s1000103-r1 | seed=1000103 | level=2 | dist_cm=15,85",
+            "ROLLOUT | run=M | level=1 | seed=1000118 | dist_cm=9,50"]  # fmt: skip
     ok = "M: 136/180 lượt thành công (75,6 %); ở mức 2, 59/90; seed 1000103 lệch 15,85 cm."
     assert critique.check_numbers(ok, rows, RUNS, hide=_HideN()) == []
-    # a share never backs a count: "mark=50 %" is no 50 of M
-    assert [i["number"] for i in critique.check_numbers("M: 50/180 lượt.", rows, RUNS, hide=_HideN())] == ["50"]
-    # the level digit and the seed are ids, not numbers to check; a level gets its rows' numbers
-    assert critique.check_numbers("Mức 2: 59/90 lượt.", rows, RUNS, hide=_HideN()) == []
-    assert [i["number"] for i in critique.check_numbers("Mức 2: 77/90 lượt.", rows, RUNS, hide=_HideN())] == ["77"]
-    assert [i["number"] for i in critique.check_numbers("Seed 1000103 lệch 9,5 cm.", rows, RUNS, hide=_HideN())] == ["9,5"]
+    # a number no row gives is ground's (unverified), not a wrong object: "mark=50 %" is no 50/180,
+    # and 28/31 is derived from the rows
+    assert critique.check_numbers("M: 50/180 lượt.", rows, RUNS, hide=_HideN()) == []
+    assert critique.check_numbers("Mức 2: 20/31 lượt hỏng là đặt lệch.", rows, RUNS, hide=_HideN()) == []
+    # the level digit and the seed are ids, not numbers to check; a level gets its rows' numbers,
+    # "scope=mức 2" rows too; another level's count is caught
+    assert critique.check_numbers("Mức 2: 59/90 lượt; 31/90 lượt hỏng.", rows, RUNS, hide=_HideN()) == []
+    bad = critique.check_numbers("Mức 2: 77/90 lượt.", rows, RUNS, hide=_HideN())
+    assert [(i["number"], i["other"]) for i in bad] == [("77", "mức 1")]
+    bad = critique.check_numbers("Seed 1000103 lệch 9,50 cm.", rows, RUNS, hide=_HideN())
+    assert [(i["number"], i["other"]) for i in bad] == [("9,50", "seed 1000118")]
+    # a plain integer tells no object: it sits in the rows of every one
+    assert critique.check_numbers("Mức 2: 77 lượt.", rows, RUNS, hide=_HideN()) == []
     # run ids with digits are not numbers
     assert critique.check_numbers("C_70 và B_70.", rows, RUNS, hide=_HideN()) == []
 
@@ -377,8 +390,95 @@ def test_the_parsers_read_the_first_json_block() -> None:
     assert critique.parse_issues('{"issues": []}') == []
 
 
-def test_drop_lines_and_their_numbers() -> None:
-    text = "A: 1/2.\n\n- M: 50/60.\n\nB."
-    assert critique.drop_lines(text, ["- M: 50/60."]) == "A: 1/2.\n\nB."
-    assert critique.drop_lines(text, []) == text
+def _num(line: str, n: str) -> dict[str, Any]:
+    return {"check": "number_object", "line": line, "number": n}
+
+
+def _rank(line: str, phrase: str) -> dict[str, Any]:
+    return {"check": "banned", "kind": "ranking", "line": line, "phrase": phrase}
+
+
+def test_plan_drops_never_empties_a_part() -> None:
+    text = "**Kết luận**\nM: 50/60 lượt.\n\n**Diễn giải**\n- M: 47/60.\n- M: 50/60.\n\nB."
+    plan = critique.plan_drops(text, [_num("- M: 50/60.", "50")])
+    assert plan["text"] == "**Kết luận**\nM: 50/60 lượt.\n\n**Diễn giải**\n- M: 47/60.\n\nB." and plan["dropped"] == ["- M: 50/60."]
+    assert plan["unverified"] == ["50", "60"] and plan["kept"] == []
+    # the only line under a heading stays; its flagged number is unverified
+    plan = critique.plan_drops(text, [_num("M: 50/60 lượt.", "50")])
+    assert plan["text"] == text and plan["kept"] == ["M: 50/60 lượt."] and plan["unverified"] == ["50"]
+    # a "**Kết luận:** ..." line is heading and text in one: it stays
+    one = "**Kết luận:** M: 50/60 lượt.\n\n**Giới hạn**\n- Một seed."
+    assert critique.plan_drops(one, [_num("**Kết luận:** M: 50/60 lượt.", "50")])["text"] == one
+    # every body row of a table wrong: the rows stay
+    table = "| Chỉ số | M |\n|---|---|\n| Tới bàn B | 50/60 |"
+    plan = critique.plan_drops(f"**Bằng chứng**\n{table}\n- M: 47/60.", [_num("| Tới bàn B | 50/60 |", "50")])
+    assert table in plan["text"] and plan["kept"] == ["| Tới bàn B | 50/60 |"]
+    # "đạt k/n" is the wording's, never dropped here; nothing flagged leaves the text as it is
+    assert critique.plan_drops(text, [{"check": "banned", "kind": "count_verb", "line": "- M: 47/60."}])["text"] == text
+    assert critique.plan_drops(text, [])["text"] == text
+
+
+def test_plan_drops_cuts_a_banned_sentence_where_the_line_must_stay() -> None:
+    concl = "**Kết luận:** M vẫn đứng đầu ở mọi ngưỡng. M: 47/60 lượt (78,3 %), C_ALL 5/60."
+    plan = critique.plan_drops(f"{concl}\n\n**Giới hạn**\n- Một seed.", [_rank(concl, "đứng đầu")])
+    assert plan["text"].startswith("**Kết luận:** M: 47/60 lượt (78,3 %), C_ALL 5/60.\n") and plan["cut"] == [concl]
+    # a ranking line with something else beside it goes whole
+    text = "**Diễn giải**\n- M: 47/60.\n- M vẫn giữ vị trí cao nhất ở mọi ngưỡng."
+    plan = critique.plan_drops(text, [_rank("- M vẫn giữ vị trí cao nhất ở mọi ngưỡng.", "vị trí cao nhất")])
+    assert plan["text"] == "**Diễn giải**\n- M: 47/60." and plan["cut"] == []
     assert critique.numbers_of(["- M: 50/60.", "x 50"]) == ["50", "60"]
+
+
+# ------------------------------------------------------------------ 8. the deep-25 run of #279 (29/11/2026)
+_FX = json.loads((Path(__file__).parent / "fixtures" / "deep25_dropped.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("turn", _FX["turns"], ids=[t["case"] for t in _FX["turns"]])
+def test_the_right_lines_the_deep25_run_dropped_survive(turn: dict[str, Any]) -> None:
+    """26 lines of 10 turns went to the code checks though each was right against the rows (derived
+    counts, a level keyed "scope=mức 2", "100 000/100 000", "vòng 62,95 CU", a ranking word after
+    a negation). With the same rows and answer, every one stays."""
+    runs = critique.known_runs()
+    issues = critique.check_numbers(turn["answer"], turn["rows"], runs) + critique.banned(turn["answer"], turn["rows"])
+    plan = critique.plan_drops(turn["answer"], issues)
+    lines = plan["text"].split("\n")
+    assert [ln for ln in turn["survive"] if ln not in lines] == []
+    assert plan["dropped"] == [] and plan["cut"] == []
+
+
+def test_a_real_misattribution_is_still_caught() -> None:
+    """R2's own rows: 10/60 is C_70's (SIDE_BY_SIDE, COMPARISON), 47/60 is M's."""
+    rows = next(t for t in _FX["turns"] if t["case"] == "R2.0")["rows"]
+    runs = critique.known_runs()
+    bad = critique.check_numbers("- M: 10/60 lượt thành công ở dung sai 5 cm.", rows, runs)
+    assert [(i["number"], i["object"], i["other"]) for i in bad] == [("10", "run M", "run C_70")]
+    assert "là số của run C_70" in bad[0]["problem"]
+    for ok in ("- M: 47/60 lượt (78,3 %), C_ALL 5/60.", "- C_70 so với C_ALL: +8,3 điểm (−1,7 → +18,3).", "- Ở ngưỡng 10 cm M có 51/60."):
+        assert critique.check_numbers(ok, rows, runs) == [], ok
+    text = "**Diễn giải**\n- M: 47/60 lượt (78,3 %).\n- M: 10/60 lượt thành công ở dung sai 5 cm."
+    plan = critique.plan_drops(text, critique.check_numbers(text, rows, runs))
+    assert plan["text"] == "**Diễn giải**\n- M: 47/60 lượt (78,3 %)." and "10" in plan["unverified"]
+
+
+def test_numbers_keep_their_thousands_and_a_round_never_eats_a_figure() -> None:
+    from flywheel.console.chat.numbers import numbers_any
+
+    assert numbers_any("100 000/100 000 bước") == ["100 000", "100 000"]
+    assert numbers_any("1 037 episode, 948 639 frame") == ["1 037", "948 639"]
+    assert numbers_any(critique._clean("cả vòng 62,95 CU; vòng 1, mức 2", None)) == ["62,95"]
+    assert critique.objects_in("mức 2,5 cm", ["M"])["levels"] == []
+    rows = ["TRAIN | steps=100000/100000 | cost_cu=62,95"]
+    assert critique.check_numbers("| Train | M: 100 000/100 000 bước; cả vòng 62,95 CU |", rows, ["M"], hide=_HideN()) == []
+
+
+def test_a_ranking_word_after_a_negation_is_no_ranking() -> None:
+    rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
+    for line in ("- Các số chỉ đặt cạnh nhau, không phải xếp hạng, và không có kiểm định để khẳng định thứ hạng đổi hay giữ nguyên.",
+                 "Khi nới ngưỡng, các con số chỉ đặt cạnh nhau: chưa có kiểm định thứ hạng theo từng ngưỡng."):
+        assert critique.banned(line, rows) == [], line
+    for line in ("- M vẫn cao nhất ở mọi ngưỡng.", "M dẫn đầu ở mọi ngưỡng, không đổi.", "Không có kiểm định, nhưng M vẫn đứng đầu."):
+        assert [i["kind"] for i in critique.banned(line, rows)] == ["ranking"], line
+
+
+def test_the_reviewer_lets_a_threshold_verdict_stand() -> None:
+    assert "'đạt mốc 70 %'" in llm.REVIEW and "is fine" in llm.REVIEW

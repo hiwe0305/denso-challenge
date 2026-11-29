@@ -6,14 +6,18 @@ Pure logic: no model, no tool, no file but the seed manifest (``known_runs``, ``
 which says which runs exist and which are hidden.
 
 - ``objects_in``: the runs, levels and seeds a text names.
-- ``check_numbers``: a line that names a run, a level or a seed gives only numbers that the tool
-  rows give to that object (a row with ``run=X``, ``ep=X/...``, ``level=N`` or ``seed=S``, or a
-  cell ``X=value``); "M: 50/60" when 50/60 is C_70's is caught here, though ``ground`` passes it.
+- ``check_numbers``: a number put on the wrong object. A clause that names a run, a level or a
+  seed gives a count (k/n), a decimal or a percent that no row of the objects its line names
+  gives, while a row of another object of the same kind does (a row with ``run=X``, ``ep=X/...``,
+  ``level=N``, ``scope=mức N`` or ``seed=S``, or a cell ``X=value``): "M: 50/60" when 50/60 is
+  C_70's is caught here, though ``ground`` passes it. A number no row gives at all, a derived
+  count such as 90 - 59 = 31, is ``ground``'s (unverified), never a wrong object.
 - ``banned``: wording the answer never uses: "đạt k/n", "video cho thấy", a ranking across rounds
   with different scenes, and a cause stated without a control run.
 - ``band_sums``: the parts of a declared band add up to its total, and the answer gives the total.
 - ``parse_understand`` / ``parse_issues``: tolerant JSON readers; malformed output gives None.
-- ``drop_lines``: the answer without the lines that stayed wrong after the revise.
+- ``plan_drops``: the answer without the lines that stayed wrong after the revise, never emptying
+  a part or a table: such a line stays, its numbers unverified (a banned phrase is cut instead).
 """
 
 from __future__ import annotations
@@ -28,10 +32,19 @@ from .numbers import _matches, numbers_any, readings
 
 Issue = dict[str, Any]
 
-LEVEL_RX = re.compile(r"\b(?:mức|level)\s+(\d+)\b", re.I)
+LEVEL_RX = re.compile(r"\b(?:mức|level)\s+(\d+)(?![.,]?\d)", re.I)
 SEED_RX = re.compile(r"(?<![\w.,])\d{7}(?![\w]|[.,]\d)")
-# a round named by its number ("vòng 1", "round 2"): an id, not a figure of the object
-ROUND_RX = re.compile(r"\b(?:vòng|round)\s+\d+\b", re.I)
+# a round named by its number ("vòng 1", "round 2"): an id, not a figure of the object; never
+# "vòng 62,95 CU" (a figure of the whole round)
+ROUND_RX = re.compile(r"\b(?:vòng|round)\s+\d+(?![.,]?\d)", re.I)
+# a count "k/n", the thousands grouped by a space or not ("100 000/100 000")
+_SIDE = r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d+(?:[.,]\d+)*)"
+FRACTION_RX = re.compile(rf"(?<![\w.,\-/]){_SIDE}/{_SIDE}(?![\w\-/])")
+# where a clause ends inside a line: ", " "; " ". " (never a decimal comma), a dash between spaces,
+# or a word that starts the other side of a comparison
+CLAUSE_RX = re.compile(r"[,;.!?…](?=\s)|\s[—–]\s|\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?)\s", re.I)
+# a negation before a ranking word in its clause: "không phải xếp hạng", "chưa có kiểm định thứ hạng"
+NEGATION_RX = re.compile(r"(?<!\w)(?:không|chưa|chẳng|not|no|without|never|cannot|can't)(?!\w)", re.I)
 _FENCE = re.compile(r"^\s*```")
 _SEP = re.compile(r"^:?-{2,}:?$")
 
@@ -40,7 +53,7 @@ COUNT_VERB_RX = re.compile(
     r"(?<!chưa)(?<!not)(?<!\|)(?:^|[\s,])(?:đạt(?:\s+được)?|met)\s+\**\s*\d+\s*/\s*\d", re.I
 )
 VIDEO_RX = re.compile(r"\bvideos?\s+(?:này\s+)?cho\s+thấy|\bthe\s+videos?\s+(?:clearly\s+)?shows?\b", re.I)
-RANKING = ("vị trí cao nhất", "đứng đầu", "xếp hạng", "thứ hạng", "tốt nhất", "cao nhất trong",
+RANKING = ("vị trí cao nhất", "vẫn cao nhất", "đứng đầu", "dẫn đầu", "xếp hạng", "thứ hạng", "tốt nhất", "cao nhất trong",
            "ranks first", "ranked first", "the best", "highest of", "ranking")  # fmt: skip
 CAUSATION = ("không phải do thiếu dữ liệu", "không phải lỗi do thiếu dữ liệu", "lỗi kỹ năng",
              "nguyên nhân là", "not a data problem", "a skill error", "is caused by")  # fmt: skip
@@ -50,8 +63,8 @@ _CAUSE_RX = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(p) for p in CAUSATION)
 _CONTROL_RX = re.compile(r"^COMPARISON \|.*\bvariant=[^|]+\|.*\bbaseline=[^|\s]", re.M)
 
 _TEXT = {
-    "number": ("Số {nums} không có trong dòng dữ liệu của {obj}.",
-               "{nums} is not in the tool rows of {obj}."),
+    "number": ("Số {nums} là số của {other}, không có trong dòng dữ liệu của {obj}.",
+               "{nums} is {other}'s number, not in the tool rows of {obj}."),
     "number_fix": ("Ghi đúng số của {obj} theo dòng dữ liệu, hoặc bỏ số này.",
                    "Give {obj}'s own number from the rows, or leave the number out."),
     "count_verb": ("Chữ 'đạt' đứng trước số lượt.", "'met' stands before a count."),
@@ -147,13 +160,19 @@ def _cells(row: str) -> list[tuple[str, str]]:
     return out
 
 
+NO_OBJECT = ("", "")  # the key of the rows that give their numbers to no object
+
+
 def attribute(evidence_rows: Iterable[str], runs: Sequence[str]) -> dict[tuple[str, str], list[str]]:
     """{(kind, id): texts} of the tool rows: the texts whose numbers belong to each object.
 
     A row with ``run=X`` or ``ep=X/...`` gives all its numbers to run X (``ep`` also to the level
     and seed its id names), ``level=N`` to level N, ``seed=S`` to seed S; a cell ``X=value`` gives
     its value to run X, with the cells of the row that name no run (the measure, its threshold);
-    in a row with none of these, a text value that names exactly one run gives its numbers to it."""
+    a cell whose value is a run (``variant=C_70``) gives that run the cells named after it
+    (``variant_successes``) and the cells of no role (``n``, ``diff_pts``); in a row with none of
+    these, a text value that names exactly one run gives its numbers to it.
+    The rows that give their numbers to no object are under ``NO_OBJECT``."""
     known = set(runs)
     rx = _run_rx(list(known))
     out: dict[tuple[str, str], list[str]] = {}
@@ -180,11 +199,21 @@ def attribute(evidence_rows: Iterable[str], runs: Sequence[str]) -> dict[tuple[s
                         whole.append(("seed", m.group(1)))
                 elif k == "level" and (m := re.search(r"\d+", v)):
                     whole.append(("level", m.group(0)))
+                elif k == "scope" and (m := LEVEL_RX.search(v)):  # "FAILURES | run=M | scope=mức 2"
+                    whole.append(("level", m.group(1)))
                 elif k == "seed" and (m := re.search(r"\d{7}", v)):
                     whole.append(("seed", m.group(0)))
             for key in dict.fromkeys(whole):
                 add(key, row)
-            if not whole:  # a text value that names one run (a NOTE the answer copies) is that run's
+            # a run in a role ("COMPARISON | variant=C_70 | baseline=C_ALL | variant_successes=10 |
+            # baseline_successes=5 | n=60 | diff_pts=+8,3"): its own cells, and the shared ones
+            roles = {k: v for k, v in cells if k not in ("run", "ep", "episode") and v in known}
+            if not whole and roles:
+                own = {k: [f"{c}={x}" for c, x in cells if c.startswith(k + "_")] for k in roles}
+                common = [f"{c}={x}" for c, x in cells if c not in roles and not any(c.startswith(k + "_") for k in roles)]
+                for k, r in roles.items():
+                    add(("run", r), " | ".join(own[k] + common))
+            if not whole and not roles:  # a text value that names one run (a NOTE the answer copies) is that run's
                 for k, v in cells:
                     named = set(rx.findall(v)) if rx and k not in known else set()
                     if len(named) == 1:
@@ -194,6 +223,8 @@ def attribute(evidence_rows: Iterable[str], runs: Sequence[str]) -> dict[tuple[s
                 shared = " | ".join(f"{k}={v}" for k, v in cells if k not in known)
                 for k, v in run_cells:
                     add(("run", k), v + " | " + shared)
+            if not whole and not run_cells and not roles:  # a row of no object: the dataset card, the train log
+                add(NO_OBJECT, row)
     return out
 
 
@@ -236,10 +267,21 @@ def _objs(d: dict[str, list[str]]) -> list[Obj]:
             + [("seed", x) for x in d["seeds"]])  # fmt: skip
 
 
-def _units(answer: str, runs: Sequence[str]) -> Iterator[tuple[str, str, list[Obj]]]:
-    """(line, text, objects) for each part of the answer that is checked: a line with the objects
-    it names, or a table cell with the objects of its row and of its column header. Code blocks
-    (```chart) are skipped: ``ground`` reads their values."""
+def _clauses(line: str) -> list[str]:
+    """The clauses of a line: "M có 47/60, trong khi C_70 có 10/60" is two."""
+    out, last = [], 0
+    for m in CLAUSE_RX.finditer(line):
+        out.append(line[last : m.start()])
+        last = m.end()
+    out.append(line[last:])
+    return [c for c in out if c.strip()]
+
+
+def _units(answer: str, runs: Sequence[str]) -> Iterator[tuple[str, str, list[Obj], list[Obj]]]:
+    """(line, text, objects, named) for each part of the answer that is checked: a clause of a line
+    with the objects it names, and every object of its line; or a table cell with the objects of
+    its row and of its column header (both). Code blocks (```chart) are skipped: ``ground`` reads
+    their values."""
     fence = False
     header: list[list[Obj]] | None = None
     for line in answer.split("\n"):
@@ -251,18 +293,20 @@ def _units(answer: str, runs: Sequence[str]) -> Iterator[tuple[str, str, list[Ob
         row_objs = _objs(objects_in(line, runs, _NONE))
         if not line.strip().startswith("|"):
             header = None
-            yield line, line, row_objs
+            for c in _clauses(line):
+                yield line, c, _objs(objects_in(c, runs, _NONE)), row_objs
             continue
         cells = _table_cells(line)
         if all(_SEP.match(c.strip()) for c in cells if c.strip()):
             continue
         if header is None:  # the header row: checked as a line; its cells name the columns
             header = [_objs(objects_in(c, runs, _NONE)) for c in cells]
-            yield line, line, row_objs
+            yield line, line, row_objs, row_objs
             continue
         for j, c in enumerate(cells):
             col = header[j] if j < len(header) else []
-            yield line, c, list(dict.fromkeys(row_objs + col))
+            objs = list(dict.fromkeys(row_objs + col))
+            yield line, c, objs, objs
 
 
 class _NoHide:
@@ -276,33 +320,91 @@ class _NoHide:
 _NONE = _NoHide()
 
 
+def _candidates(text: str) -> list[tuple[str, str | None]]:
+    """(number, denominator) of a clause that can name an object: the k of each count "k/n" (with
+    its n), and each decimal or percent. A plain integer ("3", "21 giờ", "1 037") is left out:
+    small integers sit in the rows of every object, so they never tell a wrong one."""
+    out: list[tuple[str, str | None]] = []
+    for m in FRACTION_RX.finditer(text):
+        out.append((m.group(1), m.group(2)))
+    rest = FRACTION_RX.sub(" ", text)
+    for tok in numbers_any(rest):
+        r = readings(tok)
+        if r and any(pct or dec > 0 for _, pct, dec in r):
+            out.append((tok, None))
+    return out
+
+
+def _count_in(text: str, k: str, n: str) -> bool:
+    """``text`` gives the count k/n: as a fraction ("10/60"), or as two cells whose whole value is
+    a number ("successes=10 | n=60"). A number inside a longer value ("Nới ≤ 10 cm") is no part
+    of a count, and a count is exact: "yaw_p90_deg=9,61" is no 10."""
+
+    def ints(tok: str) -> set[float]:
+        return {v for v, pct, dec in readings(tok) if not pct and dec == 0}
+
+    want_k, want_n = ints(k), ints(n)
+    for m in FRACTION_RX.finditer(text):
+        if ints(m.group(1)) & want_k and ints(m.group(2)) & want_n:
+            return True
+    whole: set[float] = set()
+    for part in text.split("|"):
+        v = part.split("=", 1)[1] if "=" in part else part
+        toks = numbers_any(v)
+        if len(toks) == 1 and toks[0].strip() == v.strip():
+            whole |= ints(toks[0])
+    return bool(whole & want_k and whole & want_n)
+
+
+def _in_one(texts: Iterable[str], tok: str, den: str | None) -> bool:
+    """One text gives ``tok``; for a count, gives k/n (``_count_in``)."""
+    for t in texts:
+        if _count_in(t, tok, den) if den is not None else _backed(tok, _values([t])):
+            return True
+    return False
+
+
 def check_numbers(answer: str, evidence_rows: Iterable[str], runs: Iterable[str], *, lang: str = "vi",
                   hide: Any = None) -> list[Issue]:  # fmt: skip
-    """One issue per number of a line (or table cell) that names a run, level or seed, when no
-    tool row of any object it names gives that number. Lines that name no object are left to
-    ``ground``. The objects' own ids (run ids, "mức N", seeds, "vòng N") are not numbers here."""
+    """One issue per number put on the wrong object: in a clause (or table cell) that names a run,
+    a level or a seed, a count k/n, a decimal or a percent that
+
+    - no row of an object its line names gives (for a cell: its row and column; for a count, k and
+      n in one row),
+    - no row of no object gives (the dataset card, the train log: rows not keyed to a run),
+    - and a row of another object of the same kind, which the line does not name, does give
+      (for a count, k and n in one row).
+
+    A number no row gives is left to ``ground`` (unverified): a count derived from the rows
+    (90 - 59 = 31 failures) is no wrong object. The objects' own ids (run ids, "mức N", seeds,
+    "vòng N") are not numbers here."""
     shown = _shown(runs, hide)
     rows = [str(e) for e in evidence_rows if e]
     if not rows or not answer:
         return []
-    vals = {o: _values(texts) for o, texts in attribute(rows, shown).items()}
+    texts = attribute(rows, shown)
+    free = texts.get(NO_OBJECT, [])
     rx = _run_rx(shown)
     issues: list[Issue] = []
     seen: set[tuple[str, str]] = set()
-    for line, text, objs in _units(answer, shown):
+    for line, text, objs, named in _units(answer, shown):
         if not objs:
             continue
-        for tok in numbers_any(_clean(text, rx)):
-            if not readings(tok):
-                continue
-            if any(_backed(tok, vals[o]) for o in objs if o in vals):
-                continue
+        kinds = {k for k, _ in objs}
+        others = [o for o in texts if o != NO_OBJECT and o[0] in kinds and o not in named]
+        for tok, den in _candidates(_clean(text, rx)):
             if (line, tok) in seen:
+                continue
+            if any(_in_one(texts.get(o, []), tok, den) for o in named) or _in_one(free, tok, den):
+                continue
+            owner = next((o for o in others if _in_one(texts[o], tok, den)), None)
+            if owner is None:
                 continue
             seen.add((line, tok))
             obj = ", ".join(_label(k, v, lang) for k, v in objs)
-            issues.append({"check": "number_object", "line": line, "number": tok, "object": obj,
-                           "claim": line.strip()[:200], "problem": _say("number", lang, nums=tok, obj=obj),
+            other = _label(owner[0], owner[1], lang)
+            issues.append({"check": "number_object", "line": line, "number": tok, "object": obj, "other": other,
+                           "claim": line.strip()[:200], "problem": _say("number", lang, nums=tok, obj=obj, other=other),
                            "fix": _say("number_fix", lang, obj=obj), "source": "code"})  # fmt: skip
     return issues
 
@@ -330,6 +432,18 @@ def has_control(evidence_rows: Iterable[str]) -> bool:
     return any(_CONTROL_RX.search(str(ev or "")) for ev in evidence_rows)
 
 
+def _ranking(line: str) -> re.Match[str] | None:
+    """The first ranking word of ``line`` that no negation before it in its clause takes back:
+    "M vẫn đứng đầu" and "thứ hạng không đổi" rank; "không phải xếp hạng" and "chưa có kiểm định
+    thứ hạng" do not."""
+    for m in _RANK_RX.finditer(line):
+        head = line[: m.start()]
+        cut = max((x.end() for x in CLAUSE_RX.finditer(head)), default=0)
+        if not NEGATION_RX.search(head[cut:]):
+            return m
+    return None
+
+
 def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> list[Issue]:
     """One issue per line with wording the answer never uses (§6.1)."""
     rows = [str(e) for e in evidence_rows if e]
@@ -342,7 +456,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
             kind = "count_verb"
         elif m := VIDEO_RX.search(line):
             kind = "video"
-        elif rank and (m := _RANK_RX.search(line)):
+        elif rank and (m := _ranking(line)):
             kind = "ranking"
         elif not control and (m := _CAUSE_RX.search(line)):
             kind = "causation"
@@ -460,13 +574,111 @@ def parse_issues(text: Any) -> list[Issue] | None:
 
 
 # ------------------------------------------------------------------ dropping lines
-def drop_lines(answer: str, lines: Iterable[str]) -> str:
-    """``answer`` without the given lines (matched as whole lines, spaces aside)."""
-    gone = {str(x).strip() for x in lines if str(x).strip()}
-    if not gone:
-        return answer
-    kept = [ln for ln in answer.split("\n") if ln.strip() not in gone]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+_HEADING_RX = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*:?\s*$)")  # a heading alone on its line
+_LABEL_RX = re.compile(r"^\s*(?:[-*]\s+)?\*\*[^*\n]+\*\*\s*:?")  # "**Kết luận:** text": heading and text
+_SENTENCE_RX = re.compile(r"(?<=[.!?…])\s+")
+_BANNED_KINDS = ("ranking", "causation", "video")
+
+
+def _layout(lines: list[str]) -> tuple[list[int], list[int], list[int]]:
+    """For each line: its part (a new one at each heading or bold label), its table (-1 for none),
+    and whether it is text of the part (1) or not (0: blank, a heading alone, a table header or
+    separator row)."""
+    part, table, body = [], [], []
+    p, t, in_table, header_done, fence = 0, -1, False, False, False
+    for ln in lines:
+        s = ln.strip()
+        if _FENCE.match(ln):
+            fence = not fence
+        is_row = s.startswith("|") and not fence
+        if not is_row:
+            in_table = False
+        if _HEADING_RX.match(ln) or (_LABEL_RX.match(ln) and not is_row):
+            p += 1
+        if is_row and not in_table:
+            in_table, header_done, t = True, False, t + 1
+        part.append(p)
+        table.append(t if is_row else -1)
+        if not s or _HEADING_RX.match(ln):
+            body.append(0)
+        elif is_row:
+            sep = all(_SEP.match(c.strip()) for c in _table_cells(ln) if c.strip())
+            body.append(0 if sep or not header_done else 1)
+            header_done = True
+        else:
+            body.append(1)
+    return part, table, body
+
+
+def _cut(line: str, phrases: list[str]) -> str:
+    """``line`` without its sentences that hold one of ``phrases``; a bold label stays."""
+    m = _LABEL_RX.match(line)
+    head, text = (line[: m.end()].rstrip(), line[m.end() :]) if m else ("", line)
+    low = [p.lower() for p in phrases if p]
+    kept = [x for x in _SENTENCE_RX.split(text) if not any(p in x.lower() for p in low)]
+    rest = " ".join(x.strip() for x in kept if x.strip())
+    lead = re.match(r"^\s*(?:[-*]\s+)?", text).group(0) if not m else " "  # type: ignore[union-attr]
+    return (head + (lead + rest if rest else "")).rstrip() if (rest or m) else ""
+
+
+def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
+    """What becomes of the lines the code found wrong (§6.1; "đạt k/n" is left to the wording):
+    {"text", "dropped", "kept", "cut", "unverified"}.
+
+    A wrong line goes, unless its going would empty a part (every text line under its heading is
+    wrong, or it is a "**Kết luận:** ..." line, heading and text in one) or a table (every body row
+    is wrong). Such a line stays and its flagged numbers are unverified; when it holds a banned
+    phrase (ranking, cause, video), the sentences with the phrase are cut instead, and the line
+    goes only when nothing but its label would be left."""
+    lines = answer.split("\n")
+    by_line: dict[str, list[Issue]] = {}
+    for it in issues:
+        ln = it.get("line")
+        if it.get("kind") != "count_verb" and isinstance(ln, str) and ln.strip() and ln in lines:
+            by_line.setdefault(ln, []).append(it)
+    out: dict[str, Any] = {"text": answer, "dropped": [], "kept": [], "cut": [], "unverified": []}
+    if not by_line:
+        return out
+    part, table, body = _layout(lines)
+    wrong = [ln in by_line for ln in lines]
+
+    def empties(i: int) -> bool:
+        if _LABEL_RX.match(lines[i]) and table[i] < 0:
+            return True
+        same = [j for j in range(len(lines)) if body[j] and (table[j] == table[i] if table[i] >= 0 else part[j] == part[i] and table[j] < 0)]
+        return all(wrong[j] for j in same)
+
+    new: list[str | None] = list(lines)
+    unv: list[str] = []
+    for i, ln in enumerate(lines):
+        if not wrong[i]:
+            continue
+        its = by_line[ln]
+        if not empties(i):
+            new[i] = None
+            out["dropped"].append(ln)
+            unv += numbers_of([ln])
+            continue
+        phrases = [str(x.get("phrase") or "") for x in its if x.get("kind") in _BANNED_KINDS]
+        if phrases:
+            cut = _cut(ln, phrases)
+            if cut.strip() and re.search(r"\w", _LABEL_RX.sub("", cut)):
+                new[i] = cut
+                out["cut"].append(ln)
+                gone = [n for n in numbers_of([ln]) if n not in numbers_of([cut])]
+                unv += gone
+            else:
+                new[i] = None
+                out["dropped"].append(ln)
+                unv += numbers_of([ln])
+            continue
+        out["kept"].append(ln)
+        for x in its:
+            unv += [str(x["number"])] if x.get("number") else numbers_of([ln])
+    text = "\n".join(x for x in new if x is not None)
+    out["text"] = re.sub(r"\n{3,}", "\n\n", text).strip()
+    out["unverified"] = list(dict.fromkeys(unv))
+    return out
 
 
 def numbers_of(lines: Iterable[str]) -> list[str]:
@@ -490,13 +702,13 @@ def summary(issues: Iterable[Issue]) -> list[Issue]:
             if hit is not None:
                 hit["_nums"].append(it["number"])
                 continue
-            row["_nums"], row["_obj"] = [it["number"]], it.get("object")
+            row["_nums"], row["_obj"], row["_other"] = [it["number"]], it.get("object"), it.get("other")
             by_line[it["line"]] = row
         out.append(row)
     for row in out:
         if "_nums" in row:
             nums = ", ".join(row.pop("_nums"))
-            obj = row.pop("_obj")
+            obj, other = row.pop("_obj"), row.pop("_other")
             lang = "vi" if str(row.get("problem") or "").startswith("Số") else "en"
-            row["problem"] = _say("number", lang, nums=nums, obj=obj)
+            row["problem"] = _say("number", lang, nums=nums, obj=obj, other=other)
     return out

@@ -1191,6 +1191,7 @@ export default {
   "chat.trace.revised": "Đã sửa: {list}",
   "chat.trace.noRevise": "Không cần sửa",
   "chat.trace.dropped": "Đã bỏ {n} dòng vẫn sai sau khi sửa",
+  "chat.trace.kept": "Giữ {n} dòng để phần trả lời không trống; số của dòng đó chưa khớp",
   "chat.trace.stepCritique": "tự phản biện",
   "chat.trace.stepRevise": "sửa",
   "chat.trace.fallback": "Hết thời gian ở bước {step}, dùng bản nháp đã kiểm bằng mã",

@@ -1191,6 +1191,7 @@ export default {
   "chat.trace.revised": "Revised: {list}",
   "chat.trace.noRevise": "No change needed",
   "chat.trace.dropped": "Dropped {n} lines still wrong after the revise",
+  "chat.trace.kept": "Kept {n} lines so no part is left empty; their numbers are unverified",
   "chat.trace.stepCritique": "self-review",
   "chat.trace.stepRevise": "revise",
   "chat.trace.fallback": "Out of time at the {step} step; using the draft checked by code",
