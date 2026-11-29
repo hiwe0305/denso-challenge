@@ -167,7 +167,7 @@ def run_case(url: str, case: dict[str, Any], chat_log: Path | None) -> dict[str,
     for q in case["turns"]:
         msgs.append({"role": "user", "content": q})
         got = _post(url, list(msgs), case)
-        start = next((e["data"] for e in got["events"] if e["event"] == "trace_start"), {})
+        start: Any = next((e["data"] for e in got["events"] if e["event"] == "trace_start"), {})
         rec = None
         for _ in range(10):  # the server writes the record just after the stream ends
             if rec := _record(
@@ -221,8 +221,8 @@ def _pct(xs: list[float], p: float) -> str:
 def print_table(results: list[dict[str, Any]], checks: list[dict[str, Any]]) -> None:
     for r, c in zip(results, checks):
         why = "; ".join(x for t in c["turns"] for x in t["fails"] + t["warns"])
-        walls = ",".join(f"{t['wall_s']:.0f}" for t in r["results"])
-        print(f"{c['id']:<5} {c['mode']:<11} {c['verdict']:<5} {walls:>9}s  {why[:120]}")
+        secs = ",".join(f"{t['wall_s']:.0f}" for t in r["results"])
+        print(f"{c['id']:<5} {c['mode']:<11} {c['verdict']:<5} {secs:>9}s  {why[:120]}")
     print()
     print(
         f"{'mode':<11} {'n':>3} {'pass':>5} {'warn':>5} {'fail':>5}   wall p50/p90 (s)   first token p50/p90 (s)"
