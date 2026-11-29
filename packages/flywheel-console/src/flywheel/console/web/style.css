@@ -2601,6 +2601,51 @@ main {
   color: var(--soft);
 }
 
+/* a step of "Quá trình suy luận" with its readable content (chat/trace_view.py) */
+.trace-step {
+  margin-top: 6px;
+}
+
+.trace-step-title {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.trace-step .trace-lines {
+  padding-left: 10px;
+  margin-top: 2px;
+}
+
+.trace-pair {
+  margin: 3px 0;
+}
+
+.trace-before {
+  text-decoration: line-through;
+  text-decoration-color: var(--line);
+}
+
+.trace-after,
+.trace-why {
+  padding-left: 12px;
+}
+
+.trace-draft summary {
+  cursor: pointer;
+  font-weight: 400;
+}
+
+.trace-draft-text {
+  white-space: pre-wrap;
+  padding: 6px 8px;
+  margin-top: 4px;
+  background: var(--surface2);
+  border-radius: 4px;
+  max-height: 260px;
+  overflow: auto;
+}
+
 /* Vertical Agent Tool-Call Timeline */
 .agent-steps {
   display: flex;
@@ -2661,6 +2706,11 @@ main {
   white-space: nowrap;
   flex: 1;
   min-width: 0;
+}
+
+/* what a lookup brought back, in one sentence: it wraps rather than ends in "…" */
+.step-args-preview.step-gist {
+  white-space: normal;
 }
 
 .step-ms {

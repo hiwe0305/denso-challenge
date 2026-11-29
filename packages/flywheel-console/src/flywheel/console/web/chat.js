@@ -99,6 +99,7 @@ function persistSessions() {
           name: st.name,
           label: st.label || null,
           rows: st.rows ?? null,
+          gist: st.gist || null,
           args: st.args,
           ms: st.ms,
           ok: st.ok,
@@ -1261,6 +1262,7 @@ export async function runSharedTurn(rawQuestion, opts = {}) {
         name: dataObj.name,
         label: dataObj.label || null,
         rows: null,
+        gist: null,
         args: dataObj.args || {},
         ms: null,
         ok: true,
@@ -1281,6 +1283,7 @@ export async function runSharedTurn(rawQuestion, opts = {}) {
         st.ok = Boolean(dataObj.ok);
         st.rows = Number.isFinite(dataObj.rows) ? dataObj.rows : null;
         if (dataObj.label) st.label = dataObj.label;
+        if (typeof dataObj.gist === "string") st.gist = dataObj.gist;
         st.ui = dataObj.ui || null;
         st.artifactId = artId;
       }
@@ -1787,8 +1790,57 @@ function understandLine(r) {
   return parts.length ? parts.join(" · ") : t("chat.trace.understood");
 }
 
-// steps C to E of a deep answer, the fallback, and the code checks of a quick answer
+// the readable content of a step the server built (chat/trace_view.py, already through the
+// answer's guards): sentences, "before → after" of each cut line, and the draft collapsed
+const STEP_TITLE = {
+  understand: "chat.trace.tUnderstand",
+  draft: "chat.trace.tDraft",
+  critique: "chat.trace.tCritique",
+  revise: "chat.trace.tRevise",
+  fallback: "chat.trace.tFallback",
+  checks: "chat.trace.tChecks",
+};
+
+export function viewNodes(r) {
+  const v = r && r.view && typeof r.view === "object" ? r.view : null;
+  if (!v) return null;
+  const str = (x) => (typeof x === "string" ? x : "");
+  const items = [];
+  for (const ln of Array.isArray(v.lines) ? v.lines : []) {
+    if (str(ln)) items.push(el("li", { className: "trace-line", text: str(ln) }));
+  }
+  for (const p of Array.isArray(v.pairs) ? v.pairs : []) {
+    if (!p || !str(p.before)) continue;
+    items.push(
+      el("li", { className: cls("trace-line", "trace-pair") }, [
+        el("div", { className: "trace-before", text: str(p.before) }),
+        el("div", { className: "trace-after", text: `→ ${str(p.after)}` }),
+        str(p.why) ? el("div", { className: "trace-why", text: t("chat.trace.why", { why: str(p.why) }) }) : null,
+      ])
+    );
+  }
+  if (str(v.text)) {
+    items.push(
+      el("li", { className: "trace-line" }, [
+        el("details", { className: "trace-draft" }, [
+          el("summary", { text: t("chat.trace.draftShow") }),
+          el("div", { className: "trace-draft-text", text: str(v.text) }),
+        ]),
+      ])
+    );
+  }
+  const key = STEP_TITLE[r.kind];
+  return el("li", { className: "trace-step" }, [
+    key ? el("b", { className: "trace-step-title", text: t(key) }) : null,
+    items.length ? el("ul", { className: "trace-lines" }, items) : null,
+  ]);
+}
+
+// steps C to E of a deep answer, the fallback, and the code checks of a quick answer (a turn
+// stored before the readable view: its counts only)
 function reasoningLines(r) {
+  const viewed = viewNodes(r);
+  if (viewed) return [viewed];
   const line = (text, extra) => el("li", { className: cls("trace-line", extra), text });
   if (r.kind === "draft") return [line(t("chat.trace.draft", { n: Number(r.numbers) || 0 }))];
   if (r.kind === "critique") {
@@ -1830,7 +1882,7 @@ export function renderTraceBox(tr, isRunning) {
   const head = [];
   if (tr.traceRound) head.push(el("li", { className: "trace-line", text: t("chat.trace.round", { round: tr.traceRound }) }));
   for (const r of reasoning) {
-    if (r.kind === "understand") head.push(el("li", { className: "trace-line", text: understandLine(r) }));
+    if (r.kind === "understand") head.push(viewNodes(r) || el("li", { className: "trace-line", text: understandLine(r) }));
   }
   const stepNodes = steps.map((st) => {
     const meta = [];
@@ -1846,7 +1898,9 @@ export function renderTraceBox(tr, isRunning) {
             text: st.ms === null ? "⚙" : st.ok ? "✓" : "!",
           }),
           el("b", { text: st.label || toolLabel(st.name), title: state.locked ? null : st.name }),
-          el("span", { className: cls("step-args-preview", "mono"), text: formatArgsChip(st.args) }),
+          st.gist
+            ? el("span", { className: cls("step-args-preview", "step-gist"), text: st.gist })
+            : el("span", { className: cls("step-args-preview", "mono"), text: state.locked ? "" : formatArgsChip(st.args) }),
           el("span", { className: cls("step-ms", "mono"), text: meta.join(" · ") }),
         ]),
         st.ui ? el("div", { className: "agent-step-body" }, [renderToolUi(st.ui)]) : null,
@@ -1857,19 +1911,24 @@ export function renderTraceBox(tr, isRunning) {
   for (const r of reasoning) {
     if (r.kind !== "understand") tail.push(...reasoningLines(r));
   }
-  if (!isRunning && tr.kind !== "slash") {
+  // a quick answer whose checks step has its view says the count there already
+  const checksViewed = reasoning.some((r) => r.kind === "checks" && r.view);
+  if (!isRunning && tr.kind !== "slash" && !checksViewed) {
     const n = tr.groundedCount || 0;
     const bad = (tr.unverified || []).length;
     tail.push(
       el("li", { className: "trace-line", text: t("chat.trace.check", { ok: n, bad }) })
     );
   }
-  const summaryText = `💭 ${t("chat.reasoningTitle")} · ${t("chat.trace.steps", { n: steps.length + reasoning.length })}`;
+  const checked = !isRunning && tr.kind !== "slash" ? ` · ${t("chat.trace.checked", { n: tr.groundedCount || 0 })}` : "";
+  const summaryText = `💭 ${t("chat.reasoningTitle")} · ${t("chat.trace.steps", { n: steps.length + reasoning.length })}${checked}`;
   const hasChart = steps.some((st) => st.ui && ["bar", "line", "thumbs", "confirm"].includes(st.ui.type));
   return el("details", { className: "reasoning-box", open: Boolean(isRunning) || hasChart }, [
     el("summary", { text: summaryText }),
     head.length ? el("ul", { className: "trace-lines" }, head) : null,
-    stepNodes.length ? el("div", { className: "agent-steps" }, stepNodes) : null,
+    stepNodes.length
+      ? el("div", { className: "agent-steps" }, [el("b", { className: "trace-step-title", text: t("chat.trace.tLookups") }), ...stepNodes])
+      : null,
     tail.length ? el("ul", { className: "trace-lines" }, tail) : null,
   ]);
 }
