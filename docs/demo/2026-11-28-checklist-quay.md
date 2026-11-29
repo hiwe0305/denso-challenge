@@ -2,6 +2,7 @@
 
 | Ngày | Phiên bản | Nội dung | Người viết |
 |---|---|---|---|
+| 29/11/2026 | 0.4 | Câu so sánh 60 lượt: M tới bàn B sửa từ 60/60 thành 59/60, theo số đo `fwdata/tray/eval/jig-m-100000-r3/on-table-b.json` (luật đồ gá, cả ba lượt lặp) và câu trả lời của chat từ PR #278 | Hiếu (soạn với Claude) |
 | 28/11/2026 | 0.3 | Theo PR #265–#267 và quyết định tối 28/11 của Hiếu: vòng mặc định đổi sang `tray-jig-r1`, mạch quay đi vòng đồ gá trước; thêm bảng so sánh 60 lượt, tập train run M ở trang Dữ liệu và khối "Quá trình suy luận"; bảng câu đã thử hỏi lại trên bản `dea4e6de` | Hiếu (soạn với Claude) |
 | 28/11/2026 | 0.2 | Câu "run nào tốt nhất" đã sửa (PR #263, xếp theo kết quả thi): bỏ dòng "tránh hỏi khi quay", thêm câu này vào bảng câu đã thử | Hiếu (soạn với Claude) |
 | 28/11/2026 | 0.1 | Bản đầu, sau đợt đánh giá console ngày 28/11/2026 và các PR #258–#261. Thay mục 6 của [kịch bản 17/11](2026-11-17-kich-ban-video.md) về cách bật server, chat và những gì không được lộ | Hiếu (soạn với Claude) |
@@ -56,7 +57,7 @@ Các câu đã hỏi lại trên server 4178 khóa, bản `dea4e6de`, tối 28/1
 |---|---|---|---|
 | `tray-jig-r1` | Hỏi nhanh | Run M đạt mốc ở những mức nào? | 136/180 lượt thành công (75,6 %), CI 70,0–81,1, chưa đạt mốc 80 %; mức 1 đạt mốc 70 %; mức 2 chưa đạt mốc 70 %; bước đặt CI 85,0–93,9, đạt mốc 50 % |
 | `tray-jig-r1` | Hỏi nhanh | Run nào tốt nhất, vì sao? | "M: 136/180 lượt thành công (75,6 %)", chưa đạt mốc 80 %; bảng năm run, không có C70_R1; dòng "M đến từ đâu" (C_70 tới bàn B 50/60 nhưng đặt đúng 10/60; đồ gá jig2, dữ liệu bước đặt, 100 000 bước); "Lưu ý" chỉ đặt cạnh nhau, chưa có run đối chứng K |
-| `tray-jig-r1` | Phân tích sâu | So sánh run M với các run vòng 1 trên 60 lượt: thành công, nới ≤ 7,5/10/15/20 cm, tới bàn B và độ lệch | Bảng có số lượt và phần trăm, M 47/60 (78,3 %), tới bàn B 60/60; bảng độ lệch p50/p90; biểu đồ cột; "M khác cảnh (jig2) và bộ chấm (bản 2), chỉ đặt cạnh nhau; ba lượt lặp của M: 42–47/60" |
+| `tray-jig-r1` | Phân tích sâu | So sánh run M với các run vòng 1 trên 60 lượt: thành công, nới ≤ 7,5/10/15/20 cm, tới bàn B và độ lệch | Bảng có số lượt và phần trăm, M 47/60 (78,3 %), tới bàn B 59/60 (theo luật đồ gá, khay tựa trên gờ dẫn vẫn tính; không so ngang với số tới bàn B của vòng 1); bảng độ lệch p50/p90; biểu đồ cột; "M khác cảnh (jig2) và bộ chấm (bản 2), chỉ đặt cạnh nhau; ba lượt lặp của M: 42–47/60" |
 | `tray-r1` | Hỏi nhanh | Vòng 1 so với vòng đồ gá khác nhau thế nào? | Khác cảnh, tập eval, bộ chấm và số bước train nên "chỉ đứng cạnh nhau, không so sánh trực tiếp"; chưa có run đối chứng K |
 | `tray-r1` | Hỏi nhanh | Vì sao run C_70 hỏng nhiều ở bước đặt? | 32/50 lượt thất bại là đặt lệch; tới bàn B 50/60 nhưng đặt đúng 10/60; "nguyên nhân… chưa được kiểm tra… phỏng đoán". Không còn khuyên đóng phiếu DA-38, DA-37 (đã đóng) |
 | `tray-r1` | Hỏi nhanh | Tổng chi phí cả dự án là bao nhiêu? | Ước tính và đo được tách riêng, không cộng gộp; dòng "Thí nghiệm khác (không trình bày)" |
