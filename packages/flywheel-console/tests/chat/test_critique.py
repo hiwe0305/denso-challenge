@@ -917,3 +917,28 @@ def test_a_lead_phrase_hangs_only_when_short_and_naming_no_run() -> None:
     assert not critique._hangs("Ở vòng 1 C_70 có 10/60") and not critique._hangs("Trong vòng 1 thì C_70 có 10/60 lượt thành công cao")
     assert not critique._hangs("M có 47/60") and critique._hangs("khi nới ngưỡng")
     assert critique._cap("**thứ tự không đổi") == "**Thứ tự không đổi" and critique._cap("chỉ có") == "Chỉ có"
+
+
+_2CFE = ("**Kết luận:** Trong bảng đặt cạnh nhau trên 60 lượt, M có 47/60 lượt (78,3 %) ở lần lặp 0 và 136/180 lượt (75,6 %) cho cả task; "
+         "khi nới ngưỡng từ 7,5 đến 20 cm, thứ hạng trong vòng 1 giữ nguyên, còn số của M chỉ được đọc cạnh nhau vì khác cảnh và bộ chấm.")  # fmt: skip
+
+
+def test_a_ranking_scoped_in_its_own_clause_to_one_round_is_in_round() -> None:
+    """R2 live 29/11 (turn 2cfe, master 08a8ac95): the conclusion is right, but its sentence names M
+    and says "thứ hạng", so it was flagged; no clean cut was left, the line stayed and its ten
+    numbers went to unverified. A ranking word that its own clause keeps to one round is in-round."""
+    answer = _ED4A["final"].replace(_ED4A["final"].split("\n")[0], _2CFE)
+    issues, plan = _checked(answer)
+    assert issues == [] and plan["text"] == answer and plan["unverified"] == []
+    for ok in ("- M có 47/60; thứ tự trong nội bộ vòng 1 không đổi.", "- M có 47/60; thứ hạng của vòng 1 giữ nguyên.",
+               "- M has 47/60, and the ranking within round 1 is unchanged.", "- M has 47/60; the order among round-1 runs holds.",
+               "- M has 47/60; the order inside round 1 holds."):  # fmt: skip
+        assert _checked(_ED4A["final"] + "\n" + ok)[0] == [], ok
+    # a ranking word that applies to M is still caught; a unit cut that takes the only run takes the
+    # line (#288 /3), a clause cut keeps the in-round clause
+    for bad, kept in (("- M có số cao nhất trong bảng đặt cạnh nhau ở mọi ngưỡng.", None),
+                      ("- M đứng đầu; thứ hạng trong vòng 1 giữ nguyên.", None),
+                      ("- M cao nhất, thứ hạng trong vòng 1 giữ nguyên.", "- Thứ hạng trong vòng 1 giữ nguyên.")):  # fmt: skip
+        issues, plan = _checked(_ED4A["final"] + "\n" + bad)
+        assert [i["kind"] for i in issues] == ["ranking"], bad
+        assert plan["text"] == _ED4A["final"] + ("\n" + kept if kept else ""), bad
