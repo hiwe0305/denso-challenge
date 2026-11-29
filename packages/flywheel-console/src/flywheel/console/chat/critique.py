@@ -1050,12 +1050,13 @@ def band_sums(answer: str, declared: Iterable[Any], *, lang: str = "vi", rows: I
 # ------------------------------------------------------------------ distance bands vs "all N"
 _DIST_BAND_RX = re.compile(r"^(DISTANCE_BAND(?:_ALL)?) \|")
 _OVER_RX = re.compile(r"(?:trên|vượt(?: quá)?|xa hơn|hơn|quá|ngoài|>|more than|over|above|beyond|farther than|outside)"
-                      r"\s*(\d+(?:[.,]\d+)?)\s*cm\b", re.I)  # fmt: skip
+                      r"\s*(?:(?:dung sai|ngưỡng|mức|chuẩn|the|a|tolerance(?: of)?|threshold(?: of)?)\s+)?(\d+(?:[.,]\d+)?)\s*cm\b",
+                      re.I)  # fmt: skip
 _COUNT_RX = re.compile(r"(?<![\d.,])(?:(\d+)\s*(?:/|trong số|trong|out of|of)\s*)?(\d+)\s+(?:lượt|rollouts?|episodes?)\b", re.I)
 _ALL_RX = re.compile(r"\b(?:cả|tất cả|toàn bộ|mọi)\s+(?:(\d+)\s+)?(?:các\s+)?lượt\b"
                      r"|\b(?:all|every)\s+(?:(\d+)\s+)?(?:[a-z-]+\s+){0,2}?(?:rollouts?|episodes?)\b", re.I)  # fmt: skip
 _NOT_ALL_RX = re.compile(r"không phải (?:cả|tất cả|mọi)|\bnot (?:all|every)\b", re.I)
-_CLAUSE_RX = re.compile(r";\s+|,\s+|\s+(?:nhưng|còn|but|while)\s+", re.I)
+_CLAUSE_RX = re.compile(r";\s+|,\s+")
 
 
 def _cm(text: str | None) -> float | None:
