@@ -15,7 +15,9 @@ which says which runs exist and which are hidden.
 - ``banned``: wording the answer never uses: "đạt k/n", "video cho thấy", a ranking across rounds
   with different scenes (an answer that names two rounds), a cause stated without a
   control run, and the tool rows' own names (a section such as LOSS_SUMMARY, key=value, None).
-- ``band_sums``: the parts of a declared band add up to its total, and the answer gives the total.
+- ``band_sums``: the parts of a declared band add up to its total, and the answer gives the total;
+  with the tool rows, a line that puts every rollout of a set over X cm ("ở cả 28 lượt") while the
+  set's distance bands hold rollouts within X cm (``distance_all``).
 - ``parse_understand`` / ``parse_issues``: tolerant JSON readers; malformed output gives None.
 - ``plan_drops``: the answer without the lines that stayed wrong after the revise, never emptying
   a part or a table: such a line stays, its numbers unverified (a banned phrase is cut instead).
@@ -111,6 +113,10 @@ _TEXT = {
     "band_line": ("'{label}' có tổng {total}, câu trả lời ghi {nums}.",
                   "'{label}' totals {total}; the answer gives {nums}."),
     "band_line_fix": ("Ghi tổng {total}.", "Give the total {total}."),
+    "band_all": ("Câu trả lời đặt cả {n} lượt trên {x} cm, nhưng dải khoảng cách có {k}/{n} lượt trong {x} cm.",
+                 "The answer puts all {n} rollouts over {x} cm, while the distance bands hold {k}/{n} within {x} cm."),
+    "band_all_fix": ("Ghi số lượt theo từng dải khoảng cách: {k} lượt ≤ {x} cm, {o} lượt trên {x} cm.",
+                     "Give the count of each distance band: {k} within {x} cm, {o} over {x} cm."),
 }  # fmt: skip
 
 
@@ -1007,11 +1013,12 @@ def _ints(text: str) -> list[float]:
     return [r[0] for t in numbers_any(text) for r in readings(t)[:1]]
 
 
-def band_sums(answer: str, declared: Iterable[Any], *, lang: str = "vi") -> list[Issue]:
+def band_sums(answer: str, declared: Iterable[Any], *, lang: str = "vi", rows: Iterable[str] = ()) -> list[Issue]:
     """Declared bands ({"label", "total", "parts"}, from a tool result's ``band_sums``): a band
     whose parts do not add up to its total, and an answer line that names the label with a number
-    that is neither the total nor one of its parts."""
-    out: list[Issue] = []
+    that is neither the total nor one of its parts. With the tool ``rows``, also
+    ``distance_all``."""
+    out: list[Issue] = distance_all(answer, rows, lang=lang)
     lines = str(answer or "").split("\n")
     for b in declared or []:
         if not isinstance(b, dict) or not str(b.get("label") or "").strip():
@@ -1037,6 +1044,84 @@ def band_sums(answer: str, declared: Iterable[Any], *, lang: str = "vi") -> list
                 out.append({"check": "band_sums", "line": line, "claim": line.strip()[:200],
                             "problem": _say("band_line", lang, label=label, total=f"{total:g}", nums=nums),
                             "fix": _say("band_line_fix", lang, total=f"{total:g}"), "source": "code"})  # fmt: skip
+    return out
+
+
+# ------------------------------------------------------------------ distance bands vs "all N"
+_DIST_BAND_RX = re.compile(r"^(DISTANCE_BAND(?:_ALL)?) \|")
+_OVER_RX = re.compile(r"(?:trên|vượt(?: quá)?|xa hơn|hơn|quá|ngoài|>|more than|over|above|beyond|farther than|outside)"
+                      r"\s*(\d+(?:[.,]\d+)?)\s*cm\b", re.I)  # fmt: skip
+_COUNT_RX = re.compile(r"(?<![\d.,])(?:(\d+)\s*(?:/|trong số|trong|out of|of)\s*)?(\d+)\s+(?:lượt|rollouts?|episodes?)\b", re.I)
+_ALL_RX = re.compile(r"\b(?:cả|tất cả|toàn bộ|mọi)\s+(?:(\d+)\s+)?(?:các\s+)?lượt\b"
+                     r"|\b(?:all|every)\s+(?:(\d+)\s+)?(?:[a-z-]+\s+){0,2}?(?:rollouts?|episodes?)\b", re.I)  # fmt: skip
+_NOT_ALL_RX = re.compile(r"không phải (?:cả|tất cả|mọi)|\bnot (?:all|every)\b", re.I)
+_CLAUSE_RX = re.compile(r";\s+|,\s+|\s+(?:nhưng|còn|but|while)\s+", re.I)
+
+
+def _cm(text: str | None) -> float | None:
+    try:
+        return float(str(text).replace(",", ".")) if text is not None else None
+    except ValueError:
+        return None
+
+
+def distance_sets(rows: Iterable[str]) -> list[dict[float, int]]:
+    """The distance-band sets of the tool rows (DISTANCE_BAND on the filtered set,
+    DISTANCE_BAND_ALL on every rollout of a run), one per tool result, section and run: the count
+    of rollouts within each band's upper edge, with ``inf`` for the set's total."""
+    sets: dict[tuple[int, str, str], list[tuple[float | None, int]]] = {}
+    for i, text in enumerate(rows or ()):
+        for line in str(text or "").splitlines():
+            m = _DIST_BAND_RX.match(line.strip())
+            if not m:
+                continue
+            kv = dict(p.split("=", 1) for p in line.strip().split(" | ")[1:] if "=" in p)
+            try:
+                n = int(kv.get("rollouts", ""))
+            except ValueError:
+                continue
+            sets.setdefault((i, m.group(1), kv.get("run", "")), []).append((_cm(kv.get("to_cm")), n))
+    out = []
+    for bands in sets.values():
+        d = {hi: sum(n for h, n in bands if h is not None and h <= hi + 1e-9) for hi, _ in bands if hi is not None}
+        d[float("inf")] = sum(n for _, n in bands)
+        out.append(d)
+    return out
+
+
+def distance_all(answer: str, rows: Iterable[str], *, lang: str = "vi") -> list[Issue]:
+    """A clause that puts every rollout of a set over X cm ("vượt 5 cm ở cả 28 lượt", "28 lượt
+    kết thúc trên 5 cm" when 28 is the set's total, "mọi lượt đặt lệch đều trên 5 cm") while that
+    set's distance bands hold rollouts within X cm: a misplaced rollout can end within 5 cm with
+    its yaw off. X must be a band edge; a clause with two counts ("24 trong 28 lượt", "trong 28
+    lượt có 24 lượt") is left alone."""
+    sets = distance_sets(rows)
+    if not sets:
+        return []
+    out: list[Issue] = []
+    for line in str(answer or "").split("\n"):
+        for clause in _CLAUSE_RX.split(line):
+            over = _OVER_RX.search(clause)
+            if not over or _NOT_ALL_RX.search(clause):
+                continue
+            x = _cm(over.group(1))
+            alls = [int(g) if g else None for m in _ALL_RX.finditer(clause) for g in [m.group(1) or m.group(2)]]
+            counts = [int(m.group(1) or m.group(2)) for m in _COUNT_RX.finditer(clause)]
+            hit = None
+            for d in sets:
+                if x is None or x not in d or not d[x]:
+                    continue
+                n = d[float("inf")]
+                if any(a is None or a == n for a in alls) or (not alls and counts == [n]):
+                    hit = (d[x], n)
+                    break
+            if hit:
+                k, n = hit
+                xs = over.group(1)
+                out.append({"check": "band_sums", "kind": "distance_all", "line": line, "claim": clause.strip()[:200],
+                            "problem": _say("band_all", lang, n=n, x=xs, k=k), "fix": _say("band_all_fix", lang, k=k, o=n - k, x=xs),
+                            "source": "code"})  # fmt: skip
+                break
     return out
 
 
