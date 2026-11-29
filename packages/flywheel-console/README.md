@@ -56,6 +56,7 @@ docker compose -f docker/console/compose.yaml down
 | `FW_ENV_FILE` | `<repo>/.env` | File có `CKEY_*` cho chat hosted. Không có file thì chat dùng provider đã lưu trong `fwdata/console/config`. |
 | `FW_UID`, `FW_GID` | `1000` | Chủ của file ghi vào `fwdata`. Máy có uid khác 1000 thì đặt `FW_UID=$(id -u) FW_GID=$(id -g)`. |
 | `CONSOLE_MEM_LIMIT` | `2g` | Trần RAM của container. |
+| `TZ` | `Asia/Ho_Chi_Minh` | Múi giờ của container (image có sẵn tzdata). Quyết định giờ trong bản ghi chat, lúc file chat theo ngày sang file mới và giờ "built at" của index; mặc định +07:00 như khi chạy trực tiếp (image gốc chạy UTC, lệch 7 giờ). |
 
 Ghi chú:
 
