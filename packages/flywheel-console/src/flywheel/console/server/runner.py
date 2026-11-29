@@ -1679,6 +1679,8 @@ def agent_stats() -> dict[str, Any]:
     nem = [r for r in runs if r["nemotron"]]
     return {
         "runs": runs[:30], "nemotron_runs": len(nem), "findings": sum(r["findings"] for r in nem),
+        # every finished agentqa.run job in this console's job folder (load_registry), any model
+        "runs_total": len(runs), "findings_total": sum(r["findings"] for r in runs),
         "last_time": runs[0]["time"] if runs else None,
         "last_job": runs[0]["id"] if runs else None,
         "last_with_findings": next((r["id"] for r in runs if r["findings"]), None),

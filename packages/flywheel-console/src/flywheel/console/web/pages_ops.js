@@ -2332,6 +2332,10 @@ export function renderQaPage() {
       // The bench is a result of the QA system, not of a round: its own task-level key
       // (story.qa_bench, seed/tasks.yaml), so it shows on every round of the task.
       const bench = story.qa_bench && story.qa_bench.source ? story.qa_bench : null;
+      // Agent QA/QC cases recorded for the selected round (story.jig.agentqa, index/jig.py);
+      // null when the round keeps none. Only the count is shown: case ids may name a model.
+      const recordedCases =
+        story.jig && Array.isArray(story.jig.agentqa) ? story.jig.agentqa.length : null;
       // Aborted train attempts (".attempt1" folders) are not QA artefacts worth showing.
       const shownArtifacts = (Array.isArray(artifacts) ? artifacts : []).filter(
         (a) => a && !/\.attempt\d*(?:\/|$)/.test(String(a.path || ""))
@@ -2354,9 +2358,15 @@ export function renderQaPage() {
             value: formatNumber((works || []).length),
           },
           {
+            // jobs this console started (its job folder, server/runner.py agent_stats), apart
+            // from the cases recorded for the round, which ran outside the console
             label: t("qa.agentRunsTitle"),
-            value: formatNumber(agentStats && agentStats.nemotron_runs),
-            sub: t("qa.findingsSub", { count: formatNumber(agentStats && agentStats.findings) }),
+            value: formatNumber(agentStats && agentStats.runs_total),
+            sub: t("qa.findingsSub", { count: formatNumber(agentStats && agentStats.findings_total) }),
+            note:
+              recordedCases === null
+                ? null
+                : t("qa.recordedCasesSub", { count: formatNumber(recordedCases) }),
           },
           {
             label: t("qa.artifactsTitle"),
