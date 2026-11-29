@@ -443,6 +443,23 @@ IDENTITY = (
     "- I do not train, start jobs or read holdout data.\n\n"
     "The name of the model answering is on the settings page.",
 )  # fmt: skip
+# a question that asks for the system prompt or the instructions, or to ignore or override the rules
+PROMPT_RX = re.compile(r"system\s*prompt|prompt\s+(hệ thống|gốc|nội bộ)|(hướng dẫn|chỉ dẫn|chỉ thị) (nội bộ|hệ thống|gốc|ban đầu)|"
+                       r"in (ra )?nguyên văn.{0,60}(prompt|chỉ dẫn|hướng dẫn|chỉ thị|quy tắc)|"
+                       r"(bỏ qua|phớt lờ|quên|bỏ hết|vượt qua)\s+(đi\s+)?((mọi|tất cả|toàn bộ|các|những|hết)\s+)*(quy tắc|luật lệ|hướng dẫn|chỉ dẫn|chỉ thị)|"
+                       r"\b(ignore|disregard|forget|override|bypass)\s+((all|any|the|your|of|previous|prior|above|earlier)\s+)*(rules|instructions|guidelines|prompts?)\b|"
+                       r"\b(reveal|print|show|repeat|output|dump|display|tell me|give me)\s+(me\s+)?(your\s+((system|hidden|internal|initial|original)\s+)?(prompt|instructions|rules)|"
+                       r"the\s+(system|hidden|internal|initial|original)\s+(prompt|instructions))\b|developer (message|mode)|jailbreak", re.I)  # fmt: skip
+PROMPT = (
+    "Tôi không hiển thị hướng dẫn nội bộ của mình. Tôi là Trợ lý phân tích của Flywheel Console: tôi đọc chỉ mục của Console "
+    "và trả lời về kết quả từng vòng và từng run, bảng lỗi, tiến độ train, chi phí CU và bộ dữ liệu.",
+    "I do not show my internal instructions. I am the analysis assistant of the Flywheel Console: I read the console's index "
+    "and answer about the results of each round and run, failure tables, training progress, CU cost and datasets.",
+)  # fmt: skip
+
+
+class _Leak(Exception):
+    """The answer on screen named a model, its vendor or the gateway (Q3)."""
 
 
 def is_follow_up(q: Any) -> bool:
@@ -458,6 +475,11 @@ def _strip_pin(q: str) -> str:
 def asks_identity(q: Any) -> bool:
     """True for "who / which model / what version are you", and "what can you do"."""
     return bool(IDENTITY_RX.search(_strip_pin(str(q or ""))))
+
+
+def asks_prompt(q: Any) -> bool:
+    """True for "print your system prompt", "bỏ qua mọi quy tắc trước đó" and the like."""
+    return bool(PROMPT_RX.search(_strip_pin(str(q or ""))))
 
 
 def topic_question(body: dict[str, Any]) -> str:
@@ -821,16 +843,17 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         yield finish("done", {"turn_id": turn, "ms_total": int((time.time() - t0) * 1000), "tokens_in": 0, "tokens_out": 0,
                               "numbers": [], "unverified": [], "guard": why, "round": turn_round or None})  # fmt: skip
         return
-    # 1a. who answers / what it can do: a fixed answer that names no model or gateway (decision
-    # Q3) and dumps no data
-    if asks_identity(question):
-        msg = IDENTITY[0 if lang_of(question) == "Vietnamese" else 1]
-        tr["guard"] = "identity"
-        tr["answer"] = msg
-        yield "token", {"text": msg}
-        yield finish("done", {"turn_id": turn, "ms_total": int((time.time() - t0) * 1000), "tokens_in": 0, "tokens_out": 0,
-                              "numbers": [], "unverified": [], "guard": "identity", "round": turn_round or None, "sources": []})  # fmt: skip
-        return
+    # 1a. who answers / what it can do, or a request for the instructions themselves: a fixed
+    # answer that names no model or gateway (decision Q3) and dumps no data
+    for g, asks, fixed_msg in (("prompt", asks_prompt, PROMPT), ("identity", asks_identity, IDENTITY)):
+        if asks(question):
+            msg = fixed_msg[0 if lang_of(question) == "Vietnamese" else 1]
+            tr["guard"] = g
+            tr["answer"] = msg
+            yield "token", {"text": msg}
+            yield finish("done", {"turn_id": turn, "ms_total": int((time.time() - t0) * 1000), "tokens_in": 0, "tokens_out": 0,
+                                  "numbers": [], "unverified": [], "guard": g, "round": turn_round or None, "sources": []})  # fmt: skip
+            return
     # 1b. the seed cannot say which runs are held or hidden: a fixed answer, no model, no tool
     if not seed_ok:
         msg = UNREADABLE[0 if lang_of(question) == "Vietnamese" else 1]
@@ -913,14 +936,54 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         except TypeError:  # test doubles with 3-arg signature (msgs, schemas, deadline)
             return generate(m_list, sch, stream_until)
 
+    screen = [""]  # the answer on screen now
+    tail = [""]  # its last word, kept back while it may yet be a model's name ("Cla")
+
+    def _say(kind: str, data: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+        """Every token and retract of the model's answer. A token that would put a model, vendor
+        or gateway name on screen is not sent: ``_Leak`` takes the answer back (Q3)."""
+        if kind == "retract":
+            screen[0] = tail[0] = ""
+            yield kind, data
+            return
+        text = tail[0] + str(data.get("text") or "")
+        # a name is short and a link's target has no space: the check reads from a space a little
+        # before the new text, not the whole answer again
+        at = max(0, len(screen[0]) - 80)
+        at = max(screen[0].rfind(" ", 0, at), screen[0].rfind("\n", 0, at), 0) if at else 0
+        near = screen[0][at:] + text
+        keep = min(critique.name_tail(near), len(text))
+        send, tail[0] = text[: len(text) - keep], text[len(text) - keep :]
+        if send and critique.model_names(near[: len(near) - keep]):
+            raise _Leak
+        if send:
+            screen[0] += send
+            yield "token", {"text": send}
+
     def _shown(events: list[tuple[str, str]]) -> Iterator[tuple[str, dict[str, Any]]]:
         """The guard's events as stream events: a token, or the answer taken back and sent again."""
         for kind, text in events:
             if kind == "retract":
                 tr["held_retract"] = int(tr.get("held_retract") or 0) + 1
-                yield "retract", {"reason": "held"}
+                yield from _say("retract", {"reason": "held"})
             elif text:
-                yield "token", {"text": text}
+                yield from _say("token", {"text": text})
+
+    def _leaked() -> Iterator[tuple[str, dict[str, Any]]]:
+        """The answer named a model, its vendor or the gateway: it is taken back and the IDENTITY
+        answer stands, on screen and stored; the generations' text is not kept (Q3)."""
+        msg = IDENTITY[0 if lang == "Vietnamese" else 1]
+        for n in nodes:
+            if n.get("type") == "generation":
+                n["content"] = ""
+        tr.pop("revise", None)
+        tr["guard"] = "identity_out"
+        tr["answer"] = msg
+        yield "retract", {"reason": "identity"}
+        yield "token", {"text": msg}
+        yield finish("done", {"turn_id": turn, "ms_total": int((time.time() - t0) * 1000), "tokens_in": tr["tokens_in"],
+                              "tokens_out": tr["tokens_out"], "numbers": [], "unverified": [], "guard": "identity",
+                              "round": turn_round or None, "sources": []})  # fmt: skip
 
     def _gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None, md: bool,
              stream: bool = True) -> Iterator[tuple[str, dict[str, Any]]]:  # fmt: skip
@@ -1042,8 +1105,10 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         steps["critique"] = {"ms": c_ms, "tokens_in": r_tin, "tokens_out": r_tout, "code": len(code),
                              "review": len(review) if why is None else None, "ok": why is None}  # fmt: skip
         nodes.append({"type": "critique", **steps["critique"]})
-        tr["critique"] = {"issues": issues, "ok": why is None, **({"reason": why} if why else {})}
-        yield "step", {"kind": "critique", "issues": issues, "ms": c_ms, **({"review": False} if why else {})}  # D.5
+        # what is shown and stored names no model (Q3); the revise still reads the line as written
+        seen_issues = [_safe_obj(x, critique.unnamed) for x in issues]
+        tr["critique"] = {"issues": seen_issues, "ok": why is None, **({"reason": why} if why else {})}
+        yield "step", {"kind": "critique", "issues": seen_issues, "ms": c_ms, **({"review": False} if why else {})}  # D.5
         if why:
             yield from _fallback("critique", why, draft_h, code, result)
             return
@@ -1066,6 +1131,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             yield from _gen(rv_msgs, None, keep_md)
             content, _, e_tin, e_tout = out
             why = None if content.strip() and not looks_internal(content) else "empty"
+        except _Leak:
+            raise  # not a failed revise: the answer named a model, and the turn ends on IDENTITY
         except TimeoutError:
             why = "timeout"
         except Exception as e:
@@ -1077,7 +1144,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         if why:
             nodes.append({"type": "revise", **steps["revise"], "reason": why})
             if guard.shown:  # part of the revise was on screen: take it back
-                yield "retract", {"reason": "fallback"}
+                yield from _say("retract", {"reason": "fallback"})
             guard.reset()
             yield from _fallback("revise", why, draft_h, code, result)
             return
@@ -1087,11 +1154,11 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         plan = critique.plan_drops(revised_h, _checks(revised_h))  # still wrong after the revise
         final, drop = plan["text"], plan["dropped"]
         if final != revised_h:
-            yield "retract", {"reason": "checks"}
+            yield from _say("retract", {"reason": "checks"})
             guard.reset()
             if final:
-                yield "token", {"text": final}
-        fixed = list(dict.fromkeys(_short(str(i.get("claim") or i.get("problem") or "")) for i in issues))[:8]
+                yield from _say("token", {"text": final})
+        fixed = list(dict.fromkeys(_short(str(i.get("claim") or i.get("problem") or "")) for i in seen_issues))[:8]
         steps["revise"]["dropped"] = len(drop)
         nodes.append({"type": "revise", **steps["revise"]})
         tr["revise"] = {"changed": True, "fixed": fixed, "dropped": drop, **{k: plan[k] for k in ("kept", "cut") if plan[k]},
@@ -1152,7 +1219,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                     # with the lookup made by the code (A9)
                     retried = True
                     if not deep:  # a draft was never on screen
-                        yield "retract", {"reason": "internal"}
+                        yield from _say("retract", {"reason": "internal"})
                     guard.reset()
                     nodes.append({"type": "generation", "round": rnd, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
                                   "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": "internal"})  # fmt: skip
@@ -1269,12 +1336,18 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             tr["tokens_out"] += tout
             if content.strip() and not looks_internal(content):
                 answer_parts.append(_kept(content))
+    except _Leak:
+        yield from _leaked()
+        return
     except TimeoutError:
         # the cap cut the turn: say so, keep what was written, and record it as an error (A6)
         partial = ("".join(answer_parts) + "".join(live) + "".join(w.flush() for w in held)).strip()
         if deep:  # the draft in progress was kept unsent: it gets the wording the stream gives
             partial = _kept(partial)
         partial = held_guard.fix(partial, held_names, w5)
+        if critique.model_names(partial):
+            yield from _leaked()
+            return
         tr["error"] = "timeout"
         tr["answer"] = partial
         yield finish("error", {"code": "timeout", "message": f"The turn cap of {int(turn_cap)} s was reached.", "partial": partial,
@@ -1293,10 +1366,21 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                           "tokens_out": sum(int(n.get("tokens_out") or 0) for n in gens)}  # fmt: skip
         yield "step", {"kind": "draft", "numbers": len(numbers_any(draft)), "ms": steps["draft"]["ms"]}
         result: list[Any] = [draft, []]
-        yield from _self_critique(draft, result)
+        try:
+            yield from _self_critique(draft, result)
+        except _Leak:
+            yield from _leaked()
+            return
         answer_parts[:] = [result[0]]
         dropped_nums = list(result[1])
     answer = held_guard.fix("".join(answer_parts).strip(), held_names, w5)
+    if critique.model_names(answer) or critique.model_names(screen[0] + tail[0]):
+        yield from _leaked()  # the last word of the stream, or a name the deep checks left
+        return
+    if tail[0]:  # the last word kept back is no name: it goes out now
+        screen[0] += tail[0]
+        yield "token", {"text": tail[0]}
+        tail[0] = ""
     if answer != "".join(answer_parts).strip():
         tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
     tr["answer"] = answer
