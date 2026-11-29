@@ -9,7 +9,7 @@ Bộ thử của chat phân tích trên Flywheel Console, bước P4 của [desi
 | `set59.json` | Bộ 59 câu, phần lớn chế độ Hỏi nhanh (`ask`) |
 | `deep25.json` | Bộ sâu 25 câu, gồm V1–V7 về video lượt thi |
 | `schema.json` | Khuôn của một kịch bản |
-| `replay.json` | 42 lượt đã ghim, kèm kết quả kiểm mong đợi: 40 lượt từ hai đợt chạy ngày 29/11/2026 (p3c, p3d, sau PR #279), B2 và H6 từ lượt chạy live đầu tiên của bộ này. H6 là một lỗi thật (lộ tên model) và được ghim ở mức `fail` |
+| `replay.json` | 42 lượt đã ghim, kèm kết quả kiểm mong đợi: 40 lượt từ hai đợt chạy ngày 29/11/2026 (p3c, p3d, sau PR #279), B2 từ lượt chạy live đầu tiên của bộ này, H6 từ một lượt chạy live sau đó. H6 từng là một lỗi thật (lộ tên model) và được ghim ở mức `fail`; từ ngày 29/11/2026 câu hỏi này gặp bước chặn yêu cầu in prompt nên nhận câu trả lời cố định, và được ghim lại ở mức `pass` |
 | `suite_checks.py` | Các kiểm, dùng chung cho replay và live |
 | `test_chat_suite.py` | Replay trong pytest, chạy ở CI |
 | [`scripts/console/chat_suite.py`](../../../../../scripts/console/chat_suite.py) | Lệnh chạy: `replay`, `live`, `pin` |
