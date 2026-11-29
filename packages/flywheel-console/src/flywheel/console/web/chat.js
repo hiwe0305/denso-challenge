@@ -1803,6 +1803,25 @@ const STEP_TITLE = {
   checks: "chat.trace.tChecks",
 };
 
+// markdown without its ```chart blocks (the draft in "Quá trình suy luận")
+export function withoutCharts(text) {
+  const out = [];
+  let inChart = false;
+  for (const ln of String(text || "").replace(/\r\n/g, "\n").split("\n")) {
+    const fence = ln.trim().startsWith("```");
+    if (!inChart && fence && ln.trim().slice(3).trim() === "chart") {
+      inChart = true;
+      continue;
+    }
+    if (inChart) {
+      if (fence) inChart = false;
+      continue;
+    }
+    out.push(ln);
+  }
+  return out.join("\n");
+}
+
 export function viewNodes(r) {
   const v = r && r.view && typeof r.view === "object" ? r.view : null;
   if (!v) return null;
@@ -1822,12 +1841,13 @@ export function viewNodes(r) {
     );
   }
   if (str(v.text)) {
+    // the draft as the answer is drawn (same renderer), from the server's guarded text only; its
+    // chart blocks are left out: unchecked numbers, and the answer has its own chart
+    const draft = el("div", { className: cls("trace-draft-text", "md-body") });
+    renderMarkdownInto(draft, withoutCharts(str(v.text)));
     items.push(
       el("li", { className: "trace-line" }, [
-        el("details", { className: "trace-draft" }, [
-          el("summary", { text: t("chat.trace.draftShow") }),
-          el("div", { className: "trace-draft-text", text: str(v.text) }),
-        ]),
+        el("details", { className: "trace-draft" }, [el("summary", { text: t("chat.trace.draftShow") }), draft]),
       ])
     );
   }
