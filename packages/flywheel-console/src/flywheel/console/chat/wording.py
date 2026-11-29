@@ -9,6 +9,11 @@ and a table cell that starts with "đạt", which a rewrite would only make hard
 Ids are written as the rows give them, digits only (Website, 29/11/2026): a model that writes
 "seed 1.000.103" has it sent as "seed 1000103", but only when 1000103 is an id (seed, episode
 index i, step id) in the turn's tool rows; a count such as "1.037 episode" stays as written.
+
+Next steps only when the question asks for them (answer shape §5, Website 29/11/2026): the
+prompt says so, yet answers to V1, S1, P1, N2 and R2 still ended with "**Việc nên làm:** train
+run đối chứng K…". For a question that does not ask what to do, a line that starts with such a
+heading is dropped, with the bullets under it.
 """
 
 from __future__ import annotations
@@ -66,13 +71,107 @@ def fix(text: str, ids: frozenset[str] = frozenset()) -> str:
     return _ungroup(_FIX.sub(_sub, text), ids)
 
 
-class Stream:
-    """The same rewrite on a token stream: ``feed`` returns the text that is safe to send."""
+# the heading of a next-step line ("**Việc nên làm:**", "Next step:"), after a bullet or bold mark
+NEXT_HEADS = ("việc nên làm", "việc cần làm", "bước tiếp theo", "hướng tiếp theo",
+              "next steps", "next step", "what to do next")
+_LEAD = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+)?(?:[-*•][ \t]+)?[*_]*[ \t]*")
+_HEAD_END = re.compile(r"^[ \t]*[*_]*[ \t]*:")
+_BULLET = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])[ \t]+\S")
 
-    def __init__(self, ids: frozenset[str] = frozenset()) -> None:
+
+def _head_state(line: str) -> str:
+    """"yes" for a next-step heading line, "no" for any other, "wait" while the start is unclear."""
+    if re.fullmatch(r"[ \t#*_•-]*", line):
+        return "wait"  # only lead marks so far ("#", "- ", "**")
+    body = _LEAD.sub("", line, count=1).lower()
+    if not body:
+        return "wait"
+    for h in NEXT_HEADS:
+        if body.startswith(h):
+            rest = body[len(h) :]
+            if _HEAD_END.match(rest):
+                return "yes"
+            if re.fullmatch(r"[ \t]*[*_]*[ \t]*", rest):
+                return "wait"  # the colon may still come
+        elif h.startswith(body):
+            return "wait"
+    return "no"
+
+
+class NextStepDrop:
+    """Drops next-step heading lines, and the bullets right under them, from a token stream."""
+
+    def __init__(self) -> None:
+        self.line = ""  # the start of the current line, held while it may be a heading
+        self.mode = "start"  # start: line start undecided; pass: line sent; drop: line dropped
+        self.under = False  # the lines after a dropped heading: its bullets go too
+
+    def _decide(self, line: str, done: bool) -> str:
+        """"yes" to drop the line, "no" to send it, "wait" for more of it."""
+        if self.under:
+            stripped = line.strip()
+            if _BULLET.match(line):
+                return "yes"  # a bullet under the dropped heading
+            if not done and (not stripped or re.fullmatch(r"[-*•]|\d+[.)]?", stripped)):
+                return "wait"  # it may still be a bullet
+            self.under = False  # a blank line or any other line ends the list
+        st = _head_state(line)
+        if st == "wait" and done:
+            # a heading alone on its line ("**Hướng tiếp theo**"), its bullets below
+            alone = _LEAD.sub("", line, count=1).lower().rstrip(" \t*_:")
+            st = "yes" if alone in NEXT_HEADS else "no"
+        if st == "yes":
+            self.under = True
+        return st
+
+    def feed(self, text: str) -> str:
+        out: list[str] = []
+        for part in re.split(r"(\n)", text):
+            if part == "\n":
+                if self.mode == "start":
+                    self.mode = "drop" if self._decide(self.line, True) == "yes" else "pass"
+                    if self.mode == "pass":
+                        out.append(self.line)
+                if self.mode == "pass":
+                    out.append("\n")
+                self.line, self.mode = "", "start"
+                continue
+            if self.mode == "pass":
+                out.append(part)
+            elif self.mode == "start":
+                self.line += part
+                st = self._decide(self.line, False)
+                if st == "no":
+                    out.append(self.line)
+                    self.mode = "pass"
+                elif st == "yes":
+                    self.mode = "drop"
+        return "".join(out)
+
+    def flush(self) -> str:
+        if self.mode == "start" and self.line and self._decide(self.line, True) != "yes":
+            out = self.line
+        else:
+            out = ""
+        self.line, self.mode = "", "start"
+        return out
+
+
+def drop_next_steps(text: str) -> str:
+    """A whole answer without its next-step heading lines (see ``NextStepDrop``)."""
+    d = NextStepDrop()
+    return (d.feed(text) + d.flush()).rstrip() if text else text
+
+
+class Stream:
+    """The same rewrite on a token stream: ``feed`` returns the text that is safe to send.
+    With ``drop_next``, a next-step heading line and its bullets are left out too."""
+
+    def __init__(self, ids: frozenset[str] = frozenset(), drop_next: bool = False) -> None:
         self.held = ""
         self.ctx = ""
         self.ids = ids
+        self.drop = NextStepDrop() if drop_next else None
 
     def _fix(self, text: str) -> str:
         # a match starts after the context: the context never ends in a space or a comma
@@ -85,9 +184,9 @@ class Stream:
         cut = m.start() if m else len(text)
         self.held = text[cut:]
         self.ctx = (self.ctx + text[:cut])[-_CTX:]
-        return text[:cut]
+        return self.drop.feed(text[:cut]) if self.drop else text[:cut]
 
     def flush(self) -> str:
         text, self.held = self._fix(self.held), ""
         self.ctx = (self.ctx + text)[-_CTX:]
-        return text
+        return self.drop.feed(text) + self.drop.flush() if self.drop else text

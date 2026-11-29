@@ -66,7 +66,7 @@ SYSTEM = (
     "In a table the header names each run or round once; a cell holds only its value, never the run name again. "
     "(3) When the question asks why (vì sao, tại sao, why) and the rows have ORIGIN or ORIGIN_STEP, add a bold line '<run> đến từ đâu:' / 'Where <run> comes from:' with at most two bullets: what the earlier round found (carried to table B versus placed within tolerance) and what this round changed (scene, data, training steps). It says where the result comes from, never a proven cause. "
     "(4) One line starting 'Lưu ý:' (Vietnamese) or 'Note:' (English) only when a limit changes the reading, such as a different scene or scorer, preliminary numbers or no control run. "
-    "(5) Next steps only when the question asks what to do, as one bold 'Việc nên làm:' / 'Next step:' line after the facts (never the first line), taken from the OPTION or NEXT rows; never offer a ticket or intervention the rows mark closed or handled. "
+    "(5) Next steps only when the question asks what to do, as one bold 'Việc nên làm:' / 'Next step:' line after the facts (never the first line), taken from the OPTION or NEXT rows; a question that does not ask what to do gets no next-step line, whatever OPTION, NEXT or CONTROL rows the tools return; never offer a ticket or intervention the rows mark closed or handled. "
     "(6) No source line: the interface shows the sources. Ids (seed, episode index i, step id) are written exactly as the rows give them, digits only: 'seed 1000103', never '1.000.103' or '1,000,103'. No rule numbers (luật 1, rule 2) and no internal ids (failure codes such as L-PLACE-POSE, job or session ids, cluster ids unless the user asks about clusters). "
     "(7) Short: about 120 words, at most 200. "
     # V0 of design 0.3 §7: the assistant gives the links, never what a video shows
@@ -109,16 +109,21 @@ SYSTEM = (
 DEEP = (
     " Mode: DEEP ANALYSIS. round_report for the selected round is already read. Look further only where it adds evidence: you may call several lookups in a row "
     "(round_diagnosis, pair_comparisons, failure_table, train_progress, rounds_side_by_side, project_status), never the same one twice. "
-    "Then write about 400 words in the user's language, in five parts with short bold headings: {parts}. "
+    "Then write about 400 words in the user's language, in {count} parts with short bold headings: {parts}. "
     "Conclusion: one or two sentences that answer the question. "
     "Evidence: the tool numbers the conclusion rests on, as a table and, when the CHARTS rule allows it, a chart. "
     "Reading: at most four bullets, each tied to a number shown in Evidence. "
     "Limits: one seed, simulation, preliminary numbers, what has not been checked, and comparable=no rows. "
-    "Next steps: only the NEXT or OPTION rows the tools return (such as a control run), as proposals; write that the documents give none when there are none, and never invent one. "
+    "{next_rule}"
     "Reading rules (docs/he/tray-jig.md section 2): a comparison across rounds is descriptive only, the numbers side by side with what differs, never 'better' or 'up by'; "
     "a level or the task counts as met ('đạt' / 'met') only when the lower bound of its interval reaches the mark; never credit the place-step data for a result without a control run on the same conditions. "
     "No source part: the interface shows the sources. Cite only verified tool numbers."
 )
+# the next-steps part only for a question that asks what to do (answer shape §5, Website 29/11/2026)
+DEEP_NEXT = ("Next steps: only the NEXT or OPTION rows the tools return (such as a control run), as proposals; "
+             "write that the documents give none when there are none, and never invent one. ")  # fmt: skip
+DEEP_NO_NEXT = ("The question does not ask what to do: no next-steps part and no 'Việc nên làm' / 'Next step' line; "
+                "a missing control run is a limit, written under Limits, not a step. ")  # fmt: skip
 DEEP_PARTS = {"Vietnamese": "Kết luận / Bằng chứng / Diễn giải / Giới hạn / Hướng tiếp theo",
               "English": "Conclusion / Evidence / Reading / Limits / Next steps"}  # fmt: skip
 
@@ -448,7 +453,11 @@ def build_messages(
     mode = str(body.get("mode") or "ask").strip().lower()
     sys_prompt = SYSTEM
     if mode == "investigate":
-        sys_prompt += DEEP.format(parts=DEEP_PARTS[lang_of(str(q))])
+        parts = DEEP_PARTS[lang_of(str(q))]
+        if registry.asks_next(topic_question(body) or q):
+            sys_prompt += DEEP.format(count="five", parts=parts, next_rule=DEEP_NEXT)
+        else:
+            sys_prompt += DEEP.format(count="four", parts=parts.rsplit(" / ", 1)[0], next_rule=DEEP_NO_NEXT)
     elif mode == "operate":
         sys_prompt += (
             " Mode: OPERATE. Help the user inspect jobs, pipelines, and prepare allowlisted workflow "
@@ -751,6 +760,13 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     answer_parts: list[str] = []
     live: list[str] = []  # text streamed by the generation in progress (kept if the cap cuts it)
     held: list[wording.Stream] = []  # its last words, kept back by the count wording (W1)
+    # a question that does not ask what to do gets no 'Việc nên làm:' line nor a next-steps part,
+    # in a quick answer and in a deep analysis (answer shape §5)
+    drop_next = not registry.asks_next(rq)
+
+    def _kept(content: str) -> str:
+        text = wording.fix(content, wording.ids_in(evidence))
+        return wording.drop_next_steps(text) if drop_next else text
     nodes: list[dict[str, Any]] = tr["nodes"]
     lang = lang_of(question)
     tool_rounds = 0
@@ -787,7 +803,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         """Stream one generation; leaves (content, calls, tin, tout) in ``out``."""
         live.clear()
         # "M đạt 136/180" is sent as "M: 136/180" (W1); "seed 1.000.103" as "seed 1000103"
-        words = wording.Stream(wording.ids_in(evidence))
+        words = wording.Stream(wording.ids_in(evidence), drop_next=drop_next)
         held[:] = [words]
         for kind, val in _call_gen(m_list, sch):
             if kind == "think":
@@ -854,7 +870,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             if not tcalls or rnd == max_rounds:
                 # the last round offers no tools: calls parsed from text markup are ignored too
                 if content.strip():
-                    answer_parts.append(wording.fix(content, wording.ids_in(evidence)))
+                    answer_parts.append(_kept(content))
                 break
             # a round that asks for tools: run them; any preamble text is dropped
             tool_rounds += 1
@@ -939,7 +955,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             tr["tokens_in"] += tin
             tr["tokens_out"] += tout
             if content.strip() and not looks_internal(content):
-                answer_parts.append(wording.fix(content, wording.ids_in(evidence)))
+                answer_parts.append(_kept(content))
     except TimeoutError:
         # the cap cut the turn: say so, keep what was written, and record it as an error (A6)
         partial = ("".join(answer_parts) + "".join(live) + "".join(w.flush() for w in held)).strip()
