@@ -167,9 +167,9 @@ def test_m_reached_table_b_reads_its_own_measurement(idx: ConsolePaths) -> None:
     _with_ladder(idx, ladder)
     t = _call()["model"]
     assert "MEASURE | measure=Tới bàn B | C_ALL=43/60 (71,7 %) | C_70=50/60 (83,3 %) | B_ALL=44/60 (73,3 %) | B_70=51/60 (85,0 %) | M=54/60 (90,0 %)" in t
-    assert f"RULE | reached_table_b={rule['vi']}" in t and "lần lặp 1–2: 56, 51." in t and "không so ngang được với số onb.py 3 cm của vòng 1" in t and "chưa có số đo" not in t
+    assert f"RULE | reached_table_b={rule['vi']}" in t and "lần lặp 0, 1, 2: 54, 56, 51." in t and "không so ngang được với số onb.py 3 cm của vòng 1" in t and "chưa có số đo" not in t
     en = _call("en")["model"]
-    assert "M=54/60 (90.0%)" in en and "repeats 1–2: 56, 51." in en and "not like-for-like" in en
+    assert "M=54/60 (90.0%)" in en and "repeats 0, 1, 2: 54, 56, 51." in en and "not like-for-like" in en
 
 
 def test_the_order_of_each_round_is_computed_in_code(idx: ConsolePaths) -> None:

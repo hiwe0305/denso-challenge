@@ -121,9 +121,10 @@ def test_ladder_cells_are_filled_from_the_real_block(lang: str, na: str, pct: st
 
 
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
-@pytest.mark.parametrize(("lang", "rest"), [("vi", "lần lặp 1–2: 56, 51."), ("en", "repeats 1–2: 56, 51.")])
-def test_m_reach_cell_is_its_measurement_with_repeats_1_and_2_in_the_note(lang: str, rest: str) -> None:
-    """Hiếu, 29/11/2026: with run M's on-table-b.json the cell is repeat 0, the note repeats 1-2."""
+@pytest.mark.parametrize(("lang", "rest"), [("vi", "lần lặp 0, 1, 2: 54, 56, 51."), ("en", "repeats 0, 1, 2: 54, 56, 51.")])
+def test_m_reach_cell_is_its_measurement_with_every_repeat_in_the_note(lang: str, rest: str) -> None:
+    """Hiếu, 29/11/2026: with run M's on-table-b.json the cell is repeat 0; the note gives every
+    repeat, repeat 0 too, so no reader takes repeat 0 for 60/60."""
     from flywheel.console.index import jig
 
     doc = json.loads(FIXTURE.read_text(encoding="utf-8"))
