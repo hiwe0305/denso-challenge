@@ -26,7 +26,18 @@ from typing import Any
 from flywheel.console.paths import active
 from flywheel.console.server import runner
 
-from . import charts, critique, held_guard, providers, registry, tools_round, trace_view, wording
+from . import (
+    charts,
+    critique,
+    focus,
+    held_guard,
+    providers,
+    registry,
+    skills,
+    tools_round,
+    trace_view,
+    wording,
+)
 from .common import HOSTED, UNREADABLE, ManifestUnreadable, fail, hidden_runs, withheld_runs
 from .numbers import numbers_any, unsupported_any
 from .tools_ops import all_jobs
@@ -499,6 +510,115 @@ def topic_question(body: dict[str, Any]) -> str:
     return q
 
 
+# ------------------------------------------------------------------ focus and skills (design 29/11/2026 §4, §5)
+FOCUS_PAIRS = 2  # the question/answer pairs the model gets, summarized (design §4)
+PRELOAD_MAX = 6  # lookups the code makes before the model writes; today's forced ones are never cut
+FOCUS_RULE = (
+    "\n\nOBJECT OF THIS QUESTION (found by the code, not written by the user): {row}\n"
+    "Open the answer with this object in words, for example \"{say}: …\". Leave out what lies outside "
+    "this object, except one line of context. Never write the FOCUS, TURN or NUMBERS rows themselves, "
+    "nor their key=value cells."
+)
+TURNS_RULE = "\n\nEARLIER TURNS of this conversation, summarized (already answered; do not answer them again):\n{rows}"
+# the critique functions that run on every answer today (``banned`` calls ``order_claims``): a
+# routed skill's checks that map to one of them are recorded only; test_llm_focus fails when a
+# check of ``skills.KNOWN_CHECKS`` maps to a function outside this set, so it gets wired first
+ALWAYS_CHECKS = frozenset({"check_numbers", "banned", "band_sums", "order_claims"})
+
+
+def turn_pairs(body: dict[str, Any]) -> list[tuple[str, str, str | None]]:
+    """The finished turns before the newest question, oldest first: (question, answer, the FOCUS
+    row the client kept on the answer or None). A question left without an answer pairs with ""."""
+    hist = [m for m in body.get("messages", []) if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+    if hist and hist[-1].get("role") == "user":
+        hist = hist[:-1]
+    out: list[tuple[str, str, str | None]] = []
+    q: str | None = None
+    for m in hist:
+        c = str(m.get("content") or "").strip()
+        if m.get("role") == "user":
+            if q is not None:
+                out.append((q, "", None))
+            q = c
+        elif q is not None:
+            row = m.get("focus")
+            out.append((q, c, row if isinstance(row, str) and row.startswith("FOCUS") else None))
+            q = None
+    if q is not None:
+        out.append((q, "", None))
+    return out
+
+
+def focus_safe(f: focus.Focus) -> focus.Focus:
+    """``f``, or no focus when one of its objects is a hidden or held run, a hidden story or a name
+    only they use (a client may send any row back; the resolver itself never gives one)."""
+    if f.kind == "none":
+        return f
+    try:
+        hide, held = hidden_runs(), withheld_runs()
+    except ManifestUnreadable:
+        return focus.Focus()
+    gone = held | set(hide.ids)
+    held_rx = [re.compile(rf"(?<![\w]){re.escape(n)}(?![\w])", re.I) for n in held_guard.names()]
+    for k, v in f.objects().items():
+        for x in v if isinstance(v, tuple) else (v,):
+            s = str(x)
+            if (s in gone or hide.story(s.upper()) or hide.mentions(s) or hide.mentions(f"run {s}")
+                    or any(rx.search(s) for rx in held_rx) or (k == "rollout" and s.split("/", 1)[0] in gone)):  # fmt: skip
+                return focus.Focus()
+    return f
+
+
+def focus_chain(pairs: list[tuple[str, str, str | None]], route: Any) -> list[focus.Focus]:
+    """The focus of each earlier turn, each resolved after the one before it (a row the client
+    kept wins); the last one is the ``previous`` of the newest question."""
+    out: list[focus.Focus] = []
+    prev: focus.Focus | None = None
+    for q, _a, row in pairs:
+        f = focus.Focus.parse(row) if row else focus.resolve(tools_round.normalize_question(q), route, previous=prev)
+        prev = focus_safe(f)
+        out.append(prev)
+    return out
+
+
+def focus_words(f: focus.Focus, lang: str = "vi") -> str:
+    """The object in a few words, as the answer opens with it: "Run M, mức 2, đặt lệch"."""
+    vi = lang != "en"
+    parts: list[str] = []
+    if f.rollout:
+        parts.append(("lượt " if vi else "rollout ") + f.rollout)
+    elif f.run:
+        parts.append(f"Run {f.run}")
+    elif f.compare_runs:
+        parts.append(("Các run " if vi else "Runs ") + ", ".join(f.compare_runs))
+    if f.round and not f.rollout:
+        parts.append(("vòng " if vi else "round ") + f.round)
+    elif f.compare_rounds:
+        parts.append(("các vòng " if vi else "rounds ") + ", ".join(f.compare_rounds))
+    if f.level is not None and not f.rollout:
+        parts.append(("mức " if vi else "level ") + str(f.level))
+    if f.seed is not None and not f.rollout:
+        parts.append(f"seed {f.seed}")
+    if f.failure:
+        parts.append(trace_view.failure_name(f.failure, lang))
+    if f.dataset:
+        parts.append(("bộ dữ liệu " if vi else "dataset ") + f.dataset)
+    if f.story:
+        parts.append(f.story)
+    s = ", ".join(parts) or trace_view.kind_name(f.kind, lang)
+    return s[:1].upper() + s[1:]
+
+
+def skill_tools(routed: list[skills.Skill], offered: list[str]) -> list[str]:
+    """The routed skills' required tools that this turn offers, never a local-only one."""
+    return [t for t in skills.tools_to_load(routed) if t in offered and registry.usable(t)]
+
+
+def skill_checks(routed: list[skills.Skill]) -> list[str]:
+    """The checks the routed skills hand to the critique step, each once."""
+    return list(dict.fromkeys(c for s in routed for c in s.checks))
+
+
 # ------------------------------------------------------------------ the turn
 def build_messages(
     body: dict[str, Any], context: dict[str, Any]
@@ -809,13 +929,38 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     else:
         prefetch = list(forced_all)
         names = [n for n in forced_all if n not in names] + names
+    # the object of the question (design §4) and the analysis skills (§5): kind=none, or a seed
+    # that cannot be read, is today's turn exactly. The previous object comes from the
+    # conversation the client sends: a FOCUS row it kept, or the earlier questions resolved again
+    pairs = turn_pairs(body) if seed_ok else []
+    chain = focus_chain(pairs, context.get("route")) if seed_ok else []
+    fo = focus.Focus()
+    if seed_ok:
+        prev_fo = chain[-1] if chain else None
+        fo = focus_safe(focus.resolve(tools_round.normalize_question(question), context.get("route"), previous=prev_fo))
+    routed = skills.route(rq, fo.kind, mode) if fo.kind != "none" else []
+    if fo.kind != "none":
+        # after today's lookups, each once: the object's own, then the skills' (offered ones only)
+        more = [t for t in [*focus.preload(fo, rq), *skill_tools(routed, names)] if registry.usable(t) and t not in prefetch]
+        prefetch += list(dict.fromkeys(more))[: max(0, PRELOAD_MAX - len(prefetch))]
+        # the model's context: the object, the last two turns in short (a hosted model gets no
+        # number of an earlier answer: earlier answers stay out of what is sent) and the skills
+        add = FOCUS_RULE.format(row=fo.row(), say=focus_words(fo, "en" if lang_of(question) == "English" else "vi"))
+        if pairs:
+            shown = [(q, "" if prov.hosted else a, f) for (q, a, _r), f in zip(pairs, chain, strict=True)]
+            if rows := focus.summarize_turns(shown, FOCUS_PAIRS):
+                add += TURNS_RULE.format(rows=rows)
+        if block := skills.prompt_block(routed):
+            add += "\n\n" + block
+        msgs[0]["content"] = str(msgs[0]["content"]) + add
     answer_only = bool(forced) and not deep  # the code makes the lookup; the model only writes
     tr: dict[str, Any] = {
         "turn_id": turn, "conversation_id": conv, "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
         "model": prov.model, "provider": prov.name, "hosted": prov.hosted, "question": question,
         **({"topic": rq} if rq != question else {}),
         "context": context, "round": turn_round or None, "mode": mode, "tools_offered": names,
-        "tools_forced": list(prefetch), "nodes": [],
+        "tools_forced": list(prefetch), "focus": fo.row(), **({"skills": [x.id for x in routed]} if routed else {}),
+        **({"skill_checks": skill_checks(routed)} if routed else {}), "nodes": [],
         "answer": "", "tokens_in": 0, "tokens_out": 0,
     }  # fmt: skip
     yield (
@@ -914,7 +1059,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     tool_rounds = 0
     retried = False
     pending_calls: list[dict[str, Any]] = [{"name": n, "arguments": {}} for n in prefetch]
-    tool_ctx = {**context, "lang": "vi" if lang == "Vietnamese" else "en", "question": rq, "deep": mode == "investigate"}
+    tool_ctx = {**context, "lang": "vi" if lang == "Vietnamese" else "en", "question": rq, "deep": mode == "investigate",
+                **({"focus": fo.objects()} if fo.kind != "none" else {})}  # fmt: skip
     # no line of the answer gives a result to a held run, on screen or stored (W5 on the answer)
     held_names = held_guard.names() if seed_ok else []
     w5 = tools_round.WITHHELD[0 if tool_ctx["lang"] == "vi" else 1]
@@ -1221,7 +1367,16 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             msgs[q_at]["content"] = str(msgs[q_at]["content"]) + "\n\n" + note
         planned = [registry.tool_label(n, lg) for n in prefetch]
         yield "step", {"kind": "understand", **tr["understand"], "ms": u_ms, "ok": u_why is None,
-                       "view": trace_view.understand_view(tr["understand"], planned, _vg(), lg)}
+                       "view": trace_view.understand_view(tr["understand"], planned, _vg(), lg, focus=fo,
+                                                          skills=[x.id for x in routed])}  # fmt: skip
+
+    if not deep and fo.kind != "none":
+        # a quick answer has no reading call (A): the object and the skills the code found are its
+        # "Hiểu câu hỏi" step
+        view = trace_view.understand_view({}, [registry.tool_label(n, lg) for n in prefetch], _vg(), lg, focus=fo,
+                                          skills=[x.id for x in routed])  # fmt: skip
+        if view:
+            yield "step", {"kind": "understand", "code_only": True, "view": view}
     try:
         for rnd in range(max_rounds + 1):
             offered = registry.schemas(context.get("route"), names) if rnd < max_rounds and not answer_only else None
@@ -1275,7 +1430,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 break
             # a round that asks for tools: run them; any preamble text is dropped
             tool_rounds += 1
-            used = tcalls[:MAX_CALLS_PER_ROUND]
+            used = list(tcalls) if by_code else tcalls[:MAX_CALLS_PER_ROUND]  # the code's own lookups are never cut
             call_at = len(msgs)
             msgs.append(
                 {
@@ -1452,7 +1607,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         tr["error"] = "empty answer"
     yield finish("done", {"turn_id": turn, "ms_total": int((time.time() - t0) * 1000), "tokens_in": tr["tokens_in"], "tokens_out": tr["tokens_out"],
                           "numbers": numbers, "unverified": unverified, "round": turn_round or None, "round_mismatch": mismatch,
-                          "sources": sources, "no_narration": (not answer) or None})  # fmt: skip
+                          "sources": sources, "no_narration": (not answer) or None, "focus": fo.row()})  # fmt: skip
 
 
 def sse(event: str, data: dict[str, Any]) -> bytes:

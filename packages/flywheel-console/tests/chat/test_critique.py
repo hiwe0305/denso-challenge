@@ -265,8 +265,10 @@ def test_a_quick_answer_is_unchanged_and_only_checked(idx: ConsolePaths, monkeyp
     evs, calls, rec = _run(idx, monkeypatch, mode="ask", draft=answer)
     assert [c[0] for c in calls] == ["draft"]  # no understand, review or revise call
     assert _screen(evs) == answer == rec["answer"]
-    assert [e for e, _ in evs].index("token") < [e for e, _ in evs].index("step")
-    assert _steps(evs) == [{"kind": "checks", "issues": len(rec["code_checks"])}]
+    kinds = [e if e != "step" else d["kind"] for e, d in evs]
+    assert kinds.index("understand") < kinds.index("token") < kinds.index("checks")
+    # the quick turn's code-only "Hiểu câu hỏi" step (its focus) comes first, then the checks
+    assert _steps(evs) == [{"kind": "understand", "code_only": True}, {"kind": "checks", "issues": len(rec["code_checks"])}]
     assert "50" in evs[-1][1]["unverified"] and "50" in rec["unverified"]
     kinds = {(i["check"], i.get("kind")) for i in rec["code_checks"]}
     assert ("banned", "ranking") in kinds and ("number_object", None) in kinds
@@ -277,8 +279,8 @@ def test_a_clean_quick_answer_shows_its_checks(idx: ConsolePaths, monkeypatch: p
     """A clean quick answer still shows what the code checked (Hiếu 29/11: the trace box says how
     the answer was reached); the record keeps no code_checks, as before."""
     evs, _, rec = _run(idx, monkeypatch, mode="ask", draft=HEAD)
-    assert _steps(evs) == [{"kind": "checks", "issues": 0}] and "code_checks" not in rec and evs[-1][1]["unverified"] == []
-    [view] = [d["view"] for e, d in evs if e == "step"]
+    assert _steps(evs) == [{"kind": "understand", "code_only": True}, {"kind": "checks", "issues": 0}] and "code_checks" not in rec and evs[-1][1]["unverified"] == []
+    [view] = [d["view"] for e, d in evs if e == "step" and d["kind"] == "checks"]
     assert view["lines"][0].startswith("Đối chiếu ") and view["lines"][-1] == "Không có cách nói bị cấm."
 
 

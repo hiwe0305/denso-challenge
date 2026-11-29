@@ -87,10 +87,92 @@ def _view(lines: Iterable[str] = (), pairs: Iterable[dict[str, str]] = (), text:
 
 
 # ------------------------------------------------------------------ A. understanding the question
-def understand_view(u: dict[str, Any], planned: Sequence[str], g: Guard, lang: str = "vi") -> View:
-    """Step A: what the question asks, its parts, the objects and the lookups planned
-    (``planned``: readable tool labels). Sentences, never the JSON."""
+# the analysis skills (``chat/skills/<id>.md``) by a short readable name: never the skill's body
+SKILL_NAMES: dict[str, tuple[str, str]] = {
+    "run_deep_dive": ("Trọn chuỗi một run", "One run end to end"),
+    "failure_analysis": ("Phân tích lỗi", "Failure analysis"),
+    "rollout_drilldown": ("Xem từng lượt thi", "Rollout by rollout"),
+    "condition_seed": ("Điều kiện và seed", "Conditions and seeds"),
+    "training_log": ("Đọc log training", "Training log"),
+    "data_card": ("Thẻ bộ dữ liệu", "Dataset card"),
+    "data_to_result": ("Dữ liệu và kết quả", "Data and results"),
+    "compare_side_by_side": ("Đặt cạnh nhau", "Side by side"),
+    "benchmark": ("Kết quả chuẩn", "Benchmarks"),
+    "video_request": ("Video lượt thi", "Rollout videos"),
+    "cost": ("Chi phí", "Cost"),
+    "project_next": ("Bước tiếp theo", "Next steps"),
+}
+# the focus kinds (``chat/focus.py``) in words, for a focus that names no object
+KIND_NAMES: dict[str, tuple[str, str]] = {
+    "run": ("run", "run"), "round": ("vòng", "round"), "rollouts": ("các lượt thi", "rollouts"),
+    "rollout": ("một lượt thi", "one rollout"), "condition": ("các điều kiện thi", "conditions"),
+    "dataset": ("bộ dữ liệu", "datasets"), "train_log": ("log training", "training log"),
+    "benchmark": ("kết quả chuẩn", "benchmarks"), "cost": ("chi phí", "cost"), "project": ("dự án", "the project"),
+}  # fmt: skip
+
+
+def failure_name(code: str, lang: str = "vi") -> str:
+    """A failure label in words ("đặt lệch"); the code itself when it has none."""
+    from flywheel.console.chat.tools_round import FAIL
+
+    pair = FAIL.get(str(code))
+    return (pair[1] if lang == "en" else pair[0]).lower() if pair else str(code)
+
+
+def kind_name(kind: str, lang: str = "vi") -> str:
+    pair = KIND_NAMES.get(str(kind))
+    return _say(lang, *pair) if pair else str(kind)
+
+
+def skill_name(skill_id: str, lang: str = "vi") -> str:
+    pair = SKILL_NAMES.get(str(skill_id))
+    return _say(lang, *pair) if pair else ""
+
+
+def focus_line(f: Any, lang: str = "vi") -> str:
+    """"Đối tượng: run M, mức 2, nhãn L-PLACE-POSE (kế thừa từ câu trước)." for a ``Focus``;
+    empty for no focus."""
+    if f is None or getattr(f, "kind", "none") == "none":
+        return ""
+    parts: list[str] = []
+    if f.rollout:
+        parts.append(_say(lang, "lượt ", "rollout ") + f.rollout)
+    elif f.run:
+        parts.append(f"run {f.run}")
+    if f.compare_runs:
+        parts.append(_say(lang, "các run ", "runs ") + ", ".join(f.compare_runs))
+    if f.round:
+        parts.append(_say(lang, "vòng ", "round ") + f.round)
+    if f.compare_rounds:
+        parts.append(_say(lang, "các vòng ", "rounds ") + ", ".join(f.compare_rounds))
+    if not f.rollout:
+        if f.level is not None:
+            parts.append(_say(lang, "mức ", "level ") + str(f.level))
+        if f.seed is not None:
+            parts.append(f"seed {f.seed}")
+        if f.repeat is not None:
+            parts.append(_say(lang, "lượt lặp ", "repeat ") + str(f.repeat))
+    if f.failure:
+        parts.append(_say(lang, "nhãn ", "label ") + f.failure)
+    if f.dataset:
+        parts.append(_say(lang, "bộ dữ liệu ", "dataset ") + f.dataset)
+    if f.story:
+        parts.append(f.story)
+    if not parts:
+        parts.append(kind_name(f.kind, lang))
+    tail = _say(lang, " (kế thừa từ câu trước)", " (kept from the question before)") if f.inherited_from == "previous" else ""
+    return _say(lang, "Đối tượng: ", "Object: ") + ", ".join(parts) + tail + "."
+
+
+def understand_view(u: dict[str, Any], planned: Sequence[str], g: Guard, lang: str = "vi", *,
+                    focus: Any = None, skills: Sequence[str] = ()) -> View:  # fmt: skip
+    """Step A: what the question asks, its parts, the object (the turn's ``focus`` when it has one,
+    else the objects the reading found), the skills routed (``skills``: ids, shown by a short name)
+    and the lookups planned (``planned``: readable tool labels). Sentences, never the JSON, a
+    skill's text or the prompt."""
     lines: list[str] = []
+    has_focus = focus is not None and getattr(focus, "kind", "none") != "none"
+    fl = g.line(focus_line(focus, lang))
     q = g.line(str(u.get("question") or ""))
     if q:
         lines.append(_say(lang, "Câu hỏi: ", "The question: ") + (q if q[-1:] in ".?!" else q + "."))
@@ -104,8 +186,13 @@ def understand_view(u: dict[str, Any], planned: Sequence[str], g: Guard, lang: s
             + [f"seed {x}" for x in o.get("seeds") or []]
             + [_say(lang, f"vòng {x}", f"round {x}") for x in o.get("rounds") or []])  # fmt: skip
     objs = [x for x in (g.line(x) for x in objs) if x]
-    if objs:
+    if fl:
+        lines.append(fl)
+    elif objs and not has_focus:  # a focus whose line the guard took leaves no object line at all
         lines.append(_say(lang, "Đối tượng: ", "Objects: ") + ", ".join(objs) + ".")
+    names = [n for n in (g.line(skill_name(x, lang)) for x in skills) if n]
+    if names:
+        lines.append(_say(lang, "Kịch bản: ", "Playbook: ") + ", ".join(names) + ".")
     need = [g.line(str(s)) for s in u.get("data_needed") or []]
     need = [s for s in need if s]
     if need:

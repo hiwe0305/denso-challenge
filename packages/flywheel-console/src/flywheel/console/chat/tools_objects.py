@@ -192,11 +192,26 @@ def _hold_answer(say: Say, run: str, holds: _Holds, rid: str) -> Result | None:
     return out
 
 
+def _focus(ctx: dict[str, Any]) -> dict[str, Any]:
+    """The turn's object (``Focus.objects()``, set by the chat turn): the run and filters a
+    follow-up keeps ("Lỗi này tập trung ở seed nào?" after "lỗi đặt lệch của M"). It only fills
+    what the arguments and the question leave unsaid; empty when the turn has no focus."""
+    f = ctx.get("focus")
+    return f if isinstance(f, dict) else {}
+
+
+def _focus_run(ctx: dict[str, Any], have: set[str]) -> str | None:
+    run = _focus(ctx).get("run")
+    return str(run) if run and str(run) in have else None
+
+
 def _runs_wanted(args: dict[str, Any], ctx: dict[str, Any], have: set[str]) -> list[str]:
     run = str(args.get("run") or "").strip()
     if run:
         return [run]
     named = [r for r in runs_named(ctx.get("question")) if r in have]
+    if not named and (fr := _focus_run(ctx, have)):
+        named = [fr]
     return sorted(named)
 
 
@@ -223,8 +238,13 @@ def _filters(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         seed = m.group(1)
     if q and (m := _REPEAT_RX.search(q)):
         rep = m.group(1)
+    fo = _focus(ctx) if not args else {}  # the turn's object fills what the question leaves unsaid
+    lv = lv if lv is not None else fo.get("level")
+    seed = seed if seed is not None else fo.get("seed")
+    rep = rep if rep is not None else fo.get("repeat")
     f["level"], f["seed"], f["repeat"] = _int(lv), _int(seed), _int(rep)
-    f["failure"] = _fail_code(args.get("failure")) if args.get("failure") else (None if versus else _asked_failure(q))
+    asked = None if versus else (_asked_failure(q) or (_fail_code(fo["failure"]) if fo.get("failure") else None))
+    f["failure"] = _fail_code(args.get("failure")) if args.get("failure") else asked
     ok = _bool(args.get("success")) if args.get("success") not in (None, "") else None
     if q and not versus:
         failed, succ = bool(_FAILED_RX.search(q)), bool(_SUCCESS_RX.search(q))
@@ -615,6 +635,8 @@ def train_log(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     want = str(args.get("run") or "").strip()
     if not want:
         named = sorted(r for r in runs_named(ctx.get("question")) if r in have)
+        if not named and (fr := _focus_run(ctx, have)):
+            named = [fr]
         cur = round_named(ctx.get("question"), ctx.get("round"))
         mine = [str(e.get("branch")) for rid, e, kind in entries if rid == cur and _tail_of(str(e.get("branch")), e, kind)]
         want = (named or mine or [str(story().get("jig", {}).get("log_run") or "")])[0]
@@ -806,7 +828,7 @@ def run_card(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     j = s.get("jig") or {}
     want = str(args.get("run") or "").strip()
     if not want:
-        named = sorted(runs_named(ctx.get("question")))
+        named = [r for r in sorted(runs_named(ctx.get("question"))) or [str(_focus(ctx).get("run") or "")] if r]
         want = (named or [str(j.get("featured") or j.get("log_run") or "")])[0]
     if holds.hidden.run(want):
         text = say(*NOT_PRESENTED)
