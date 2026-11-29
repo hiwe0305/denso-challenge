@@ -223,3 +223,20 @@ def test_l2_gets_a_full_deep_answer_about_round_1(idx: ConsolePaths, monkeypatch
     tools = [d for e, d in evs if e == "tool_result"]
     assert tools and tools[0]["name"] == "round_report" and tools[0].get("round") == "r1"
     assert not any(_leaks(s) for s in _screens(evs))
+
+
+def test_a_deep_answer_states_no_cause_without_a_control_run(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """L2 on #276 (Website, 29/11/2026): the deep answer said "Đây là lỗi kỹ năng ở bước đặt, không
+    phải lỗi do thiếu dữ liệu", a cause no control run supports. The deep reading rules forbid it
+    and say what the conclusion gives instead: where the failures sit."""
+    rule = llm.DEEP_NO_CAUSE
+    assert rule.startswith("Without a control run on the same conditions, never state a cause, and never that a result is not caused by the data")
+    for phrase in ("'lỗi kỹ năng'", "'không phải do thiếu dữ liệu'", "where the failures sit", "carried to table B",
+                   "placed off by more than 5 cm", "the missing control run goes under Limits"):
+        assert phrase in rule, phrase
+    for count, nxt in (("four", llm.DEEP_NO_NEXT), ("five", llm.DEEP_NEXT)):  # with or without next steps
+        assert rule in llm.DEEP.format(count=count, parts="p", next_rule=nxt)
+    _two_rounds(idx)
+    _, calls = _turn(L2_Q, L2_ANSWER, monkeypatch, rnd="jig-r1", mode="investigate")
+    system = calls[0][0]["content"]
+    assert "Mode: DEEP ANALYSIS" in system and rule in system
