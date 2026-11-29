@@ -602,3 +602,69 @@ def test_a_cut_clause_leaves_no_dangling_word() -> None:
     plan = critique.plan_drops(f"**Bằng chứng**\n| A | B |\n|---|---|\n{row}\n| x | y |",
                                [{"check": "banned", "kind": "internal", "line": row, "phrases": ["exit_code=0"]}])
     assert "| Bước hoàn thành | 100000/100000 |" in plan["text"]
+
+
+@pytest.mark.parametrize("item", _FX["sentence_scope"], ids=[x["case"] for x in _FX["sentence_scope"]])
+def test_a_sentence_kept_to_one_round_stays_whole(item: dict[str, Any]) -> None:
+    """After #281 a live R2 kept its conclusion, but its second sentence (ranking only round-1 runs)
+    was judged with the whole line, which names M, and the cut left "Trong nhóm run vòng 1, rồi B_70,
+    B_ALL, C_ALL."."""
+    runs = critique.known_runs()
+    issues = critique.check_numbers(item["answer"], item["rows"], runs) + critique.banned(item["answer"], item["rows"])
+    plan = critique.plan_drops(item["answer"], issues)
+    assert plan["dropped"] == [] and plan["cut"] == [] and plan["text"].startswith(item["conclusion"] + "\n")
+    for s in item["stays"]:
+        assert s in plan["text"], s
+
+
+def test_the_one_round_test_is_per_sentence() -> None:
+    rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
+    two = "| Chỉ số | C_70 | M |\n|---|---|---|\n| 5 cm | 10/60 | 47/60 |\n"
+    line = "**Kết luận:** M có 47/60. Trong nhóm run vòng 1, thứ tự giữ nguyên: C_70 cao nhất, rồi B_70, B_ALL, C_ALL."
+    assert critique.banned(two + line, rows) == []
+    bad = "**Kết luận:** M có 47/60. Thứ tự giữ nguyên khi nới ngưỡng: M cao nhất, rồi C_70."
+    [it] = critique.banned(two + bad, rows)
+    assert it["kind"] == "ranking" and it["sentences"] == ["Thứ tự giữ nguyên khi nới ngưỡng: M cao nhất, rồi C_70."]
+
+
+def test_a_flagged_sentence_goes_whole_when_the_line_has_others() -> None:
+    rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
+    head = "| Chỉ số | C_70 | M |\n|---|---|---|\n| 5 cm | 10/60 | 47/60 |\n\n"
+    line = ("**Kết luận:** M đặt khay đúng 47/60 lượt, nhưng các số chỉ đặt cạnh nhau. "
+            "Khi nới ngưỡng, thứ tự giữ nguyên: M cao nhất, rồi C_70, B_70.")
+    plan = critique.plan_drops(head + line, critique.banned(head + line, rows))
+    assert plan["text"].endswith("\n**Kết luận:** M đặt khay đúng 47/60 lượt, nhưng các số chỉ đặt cạnh nhau.")
+    assert plan["cut"] == [line] and plan["dropped"] == []
+
+
+def test_a_clause_cut_never_leaves_a_fragment() -> None:
+    rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
+    head = "| Chỉ số | C_70 | M |\n|---|---|---|\n| 5 cm | 10/60 | 47/60 |\n\n"
+    # one sentence: cutting its ranking clause would leave "Trong bảng, rồi C_70, B_70."
+    lone = "**Kết luận:** Trong bảng, thứ tự giữ nguyên khi nới tới 20 cm: M cao nhất, rồi C_70, B_70."
+    plan = critique.plan_drops(head + lone, critique.banned(head + lone, rows))
+    assert lone in plan["text"] and plan["kept"] == [lone] and plan["cut"] == []
+    assert "20" in plan["unverified"] and "47/60" not in plan["unverified"]  # the line's own numbers only
+    # an ordinary line with no clean cut goes, as before
+    bullet = "- Trong bảng, thứ tự giữ nguyên: M cao nhất, rồi C_70, B_70."
+    text = head + "**Diễn giải**\n- C_70: 10/60.\n" + bullet
+    plan = critique.plan_drops(text, critique.banned(text, rows))
+    assert plan["dropped"] == [bullet]
+    # the clause test itself
+    assert critique._drop_clauses("Trong nhóm, thứ tự giữ nguyên: M cao nhất, rồi B_70, C_ALL.", lambda x: "cao nhất" in x)[1]
+    assert critique._drop_clauses("M có 47/60, cao nhất trong bảng, và C_70 có 10/60.", lambda x: "cao nhất" in x)[1]
+    assert critique._drop_clauses("M có 47/60, cao nhất trong bảng; nhưng các số chỉ đặt cạnh nhau.",
+                                  lambda x: "cao nhất" in x) == ("M có 47/60; nhưng các số chỉ đặt cạnh nhau.", False)
+
+
+def test_sentences_split_on_end_marks_only() -> None:
+    assert critique._sentences("M có 47/60. C_70 có 10/60.") == ["M có 47/60. ", "C_70 có 10/60."]
+    for one in ("M vs. C_70 có 10/60.", "Tỉ lệ 78,3 % … không xếp hạng.", "Lệch 2,08 cm. và thêm"):
+        assert critique._sentences(one) == [one], one
+
+
+def test_a_name_in_a_table_cell_takes_its_theo_along() -> None:
+    row = "| Tốc độ | 1,44 bước/s theo TRAIN_LOG; 1,32 it/s ở cuối log |"
+    plan = critique.plan_drops(f"**Bằng chứng**\n| A | B |\n|---|---|\n{row}\n| x | y |",
+                               [{"check": "banned", "kind": "internal", "line": row, "phrases": ["TRAIN_LOG"]}])
+    assert "| Tốc độ | 1,44 bước/s; 1,32 it/s ở cuối log |" in plan["text"]

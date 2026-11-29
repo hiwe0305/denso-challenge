@@ -474,7 +474,7 @@ _ROUND_NO_RX = re.compile(r"\b(?:vòng|round)\s+(\d+)(?![.,]?\d)", re.I)
 # a line that keeps itself to one round: "Trong nhóm vòng 1, C_70 …", "trong các run của vòng 1",
 # "giữa các run tray-r1", "within round 1", "among the round-1 runs"
 _SCOPE_RX = re.compile(
-    r"(?<!\w)(?:trong|giữa)\s+(?:nhóm\s+|các\s+run\s+(?:của\s+)?)?(?:vòng\s+(\d+)(?![.,]?\d)|([a-z][\w-]*-r\d+))"
+    r"(?<!\w)(?:trong|giữa)\s+(?:nhóm\s+)?(?:(?:các\s+)?run\s+(?:của\s+)?)?(?:vòng\s+(\d+)(?![.,]?\d)|([a-z][\w-]*-r\d+))"
     r"|(?<!\w)(?:within|among)\s+(?:the\s+)?(?:runs\s+of\s+)?round[\s-]+(\d+)",
     re.I,
 )
@@ -491,6 +491,48 @@ def _one_round(line: str, runs: dict[str, str], numbers: dict[str, str]) -> bool
         return False
     named = objects_in(line, list(runs), _NONE)["runs"]
     return all(runs.get(r) == rid for r in named)
+
+
+_SENT_RX = re.compile(r"[.!?…]+\s+")
+_ABBR_RX = re.compile(r"(?<!\w)(?:vs|v\.v|e\.g|i\.e|etc|cf)$", re.I)
+
+
+def _sentences(text: str) -> list[str]:
+    """The sentences of a text, each with its end mark and the space after it (joined back they
+    give the text): a sentence ends at ".", "!", "?" or "…" before a space and a capital, a digit,
+    "**" or a quote, never after "vs" or "v.v"."""
+    out, last = [], 0
+    for m in _SENT_RX.finditer(text):
+        nxt = text[m.end() : m.end() + 1]
+        if not (nxt.isupper() or nxt.isdigit() or nxt in "*\"“([") or _ABBR_RX.search(text[last : m.start()]):
+            continue
+        out.append(text[last : m.end()])
+        last = m.end()
+    out.append(text[last:])
+    return [s for s in out if s]
+
+
+def _parts(line: str) -> tuple[str, str, str]:
+    """(head, space, text) of a line: a bold heading ("**Kết luận:**"), a bullet or a list number,
+    the space after it, and the text that follows."""
+    m = _LABEL_RX.match(line) or re.match(r"^\s*(?:[-*]\s+|\d+[.)]\s+)?", line)
+    head, body = line[: m.end()], line[m.end() :]  # type: ignore[union-attr]
+    text = body.lstrip()
+    return head, body[: len(body) - len(text)], text
+
+
+def _rank_sentences(line: str, runs: dict[str, str], numbers: dict[str, str]) -> list[tuple[str, re.Match[str]]]:
+    """(sentence, ranking word) for each sentence of a line that ranks across rounds: it holds a
+    ranking word and does not keep itself to one round ("Trong nhóm run vòng 1, thứ tự giữ nguyên:
+    C_70 cao nhất, rồi B_70 …" ranks inside round 1 though the sentence before it names M)."""
+    if _one_round(line, runs, numbers):
+        return []
+    out = []
+    for s in _sentences(_parts(line)[2]):
+        m = _ranking(s)
+        if m is not None and not _one_round(s, runs, numbers):
+            out.append((s, m))
+    return out
 
 
 def _rounds_named(text: str, runs: dict[str, str], numbers: dict[str, str]) -> set[str]:
@@ -554,18 +596,22 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
         if fence:
             continue
         kind, m = None, None
+        rank = _rank_sentences(line, runs, numbers) if len(touched) > 1 else []
         if m := COUNT_VERB_RX.search(line):
             kind = "count_verb"
         elif m := VIDEO_RX.search(line):
             kind = "video"
-        elif len(touched) > 1 and not _one_round(line, runs, numbers) and (m := _ranking(line)):
-            kind = "ranking"
+        elif rank:
+            kind, m = "ranking", rank[0][1]
         elif not control and (m := _CAUSE_RX.search(line)):
             kind = "causation"
         if kind and m:
-            out.append({"check": "banned", "kind": kind, "line": line, "phrase": m.group(0).strip(" ,"),
-                        "claim": line.strip()[:200], "problem": _say(kind, lang), "fix": _say(kind + "_fix", lang),
-                        "source": "code"})  # fmt: skip
+            it: Issue = {"check": "banned", "kind": kind, "line": line, "phrase": m.group(0).strip(" ,"),
+                         "claim": line.strip()[:200], "problem": _say(kind, lang), "fix": _say(kind + "_fix", lang),
+                         "source": "code"}  # fmt: skip
+            if kind == "ranking":  # only these sentences rank across rounds; the cut keeps the others
+                it["sentences"] = [s for s, _ in rank]
+            out.append(it)
         if found := _internal(line, names):
             out.append({"check": "banned", "kind": "internal", "line": line, "phrase": found[0], "phrases": found,
                         "claim": line.strip()[:200], "problem": _say("internal", lang, phrase=", ".join(found)),
@@ -718,51 +764,113 @@ def _layout(lines: list[str]) -> tuple[list[int], list[int], list[int]]:
 _DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?)|[,;:—–])\s*$", re.I)
 
 
-def _drop_clauses(text: str, has: Any) -> str:
-    """``text`` without its clauses (``CLAUSE_RX``) for which ``has`` is true, the other clauses
-    and their separators kept: "Từ các dòng LOSS, VAL_LOSS được trích, run M giảm mạnh." gives
-    "run M giảm mạnh."."""
+_LEADING_RX = re.compile(r"^(?:nhưng|và|còn|song|but|and|yet)\s+", re.I)
+# what is left after a cut that reads as a fragment: it opens with a connective ("…, rồi B_70")
+# or is a bare list of run ids ("B_ALL, C_ALL")
+_CONNECTIVE_RX = re.compile(r"^\s*(?:rồi|và|còn|sau đó|tiếp theo|then|and|followed by)(?!\w)", re.I)
+_BARE_IDS_RX = re.compile(r"^[\s,;:]*[A-Z][A-Z0-9_]*(?:(?:\s*[,;/]\s*|\s+(?:và|rồi|and|then)\s+)[A-Z][A-Z0-9_]*)*[\s.!?…]*$")
+
+
+def _fragment(rest: str) -> bool:
+    return bool(_CONNECTIVE_RX.match(rest) or _BARE_IDS_RX.match(rest))
+
+
+def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
+    """(``text`` without its clauses (``CLAUSE_RX``) for which ``has`` is true, whether what is
+    left is a fragment). The other clauses and their separators stay: "Từ các dòng LOSS, VAL_LOSS
+    được trích, run M giảm mạnh." gives "run M giảm mạnh.". A fragment is a run of kept clauses
+    after a cut one that opens with a connective or is a bare list of run ids: "Trong nhóm vòng 1,
+    <gone>: C_70 cao nhất, rồi B_70, B_ALL, C_ALL." leaves "…, rồi B_70, B_ALL, C_ALL"."""
     pieces, last = [], 0
     for m in CLAUSE_RX.finditer(text):
         pieces.append((text[last : m.start()], m.group(0)))
         last = m.end()
     pieces.append((text[last:], ""))
+    gone = [bool(has(seg)) for seg, _ in pieces]
+    frag, i = False, 0
+    while i < len(pieces):
+        if not gone[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(pieces) and gone[j]:
+            j += 1
+        k = j
+        while k < len(pieces) and not gone[k]:
+            k += 1
+        rest = "".join(seg + sep for seg, sep in pieces[j:k])
+        if i == 0:  # the first clause went: its "nhưng" / "và" goes with it (below)
+            rest = _LEADING_RX.sub("", rest.lstrip())
+        frag = frag or (j < len(pieces) and bool(rest.strip()) and _fragment(rest))
+        i = k
     out: list[list[str]] = []
-    for seg, sep in pieces:
-        if not has(seg):
+    for (seg, sep), g in zip(pieces, gone):
+        if not g:
             out.append([seg, sep])
         elif out and sep.strip() and sep.strip()[0] in ".;!?…":  # "…**, <gone>; nhưng" gives "…**; nhưng"
             out[-1][1] = sep
     kept = "".join(seg + sep for seg, sep in out).strip()
-    if out and has(pieces[0][0]):  # the first clause went: no "nhưng ..." / "but ..." left in front
-        kept = re.sub(r"^(?:nhưng|và|còn|song|but|and|yet)\s+", "", kept, flags=re.I)
+    if out and gone[0]:  # the first clause went: no "nhưng ..." / "but ..." left in front
+        kept = _LEADING_RX.sub("", kept)
         kept = kept[:1].upper() + kept[1:]
     while _DANGLING_RX.search(kept):
         kept = _DANGLING_RX.sub("", kept).rstrip()
     end = text.rstrip()[-1:] if text.rstrip()[-1:] in ".!?…" else ""
     if kept and end and not kept.endswith(end):
         kept += end
-    return kept
+    return kept, frag or (any(gone) and bool(kept) and bool(_BARE_IDS_RX.match(kept)))
 
 
-def _kind_hit(kinds: set[str]) -> Any:
-    """Whether a clause holds one of the banned ``kinds`` (a ranking word after a negation is none)."""
+def _cut_text(text: str, sentence_hit: Any, clause_hit: Any, *, whole: bool) -> str | None:
+    """``text`` without what ``sentence_hit`` / ``clause_hit`` find, never leaving a fragment; None
+    when no clean cut is left. With ``whole``, a flagged sentence goes whole when the text has
+    other sentences; a lone sentence (or, without ``whole``, any flagged one) loses its flagged
+    clauses, and goes whole instead when that leaves a fragment and other text is left."""
+    sents = _sentences(text)
+    hits = [bool(sentence_hit(s)) for s in sents]
+    if not any(hits):
+        return text
+    kept: list[str | None] = []
+    for s, hit in zip(sents, hits):
+        if not hit:
+            kept.append(s)
+        elif whole and len(sents) > 1:
+            kept.append(None)
+        else:
+            rest, frag = _drop_clauses(s, clause_hit)
+            kept.append(None if frag or not re.search(r"\w", rest) else rest + s[len(s.rstrip()) :])
+    out = "".join(x for x in kept if x is not None).strip()
+    return out if re.search(r"\w", out) else None
 
-    def hit(x: str) -> bool:
-        return (("ranking" in kinds and _ranking(x) is not None) or ("causation" in kinds and bool(_CAUSE_RX.search(x)))
-                or ("video" in kinds and bool(VIDEO_RX.search(x))))  # fmt: skip
 
-    return hit
+def _kind_hit(kinds: set[str], sentences: Iterable[str] = ()) -> tuple[Any, Any]:
+    """(whether a sentence, whether a clause holds one of the banned ``kinds``). A ranking word
+    after a negation is none; with the ``sentences`` banned() flagged, a ranking counts only in
+    those (a sentence kept to one round stays)."""
+    flagged = set(sentences)
+
+    def other(x: str) -> bool:
+        return ("causation" in kinds and bool(_CAUSE_RX.search(x))) or ("video" in kinds and bool(VIDEO_RX.search(x)))
+
+    def clause(x: str) -> bool:
+        return ("ranking" in kinds and _ranking(x) is not None) or other(x)
+
+    def sentence(x: str) -> bool:
+        if not flagged:
+            return clause(x)
+        return ("ranking" in kinds and x in flagged) or other(x)
+
+    return sentence, clause
 
 
-def _scrub_clauses(line: str, has: Any) -> str:
-    """``line`` (not a table row) without its clauses for which ``has`` is true; a bold heading
-    and a bullet stay. Empty when nothing but them is left."""
-    m = _LABEL_RX.match(line)
-    head, text = (line[: m.end()].rstrip(), line[m.end() :]) if m else ("", line)
-    lead = re.match(r"^\s*(?:[-*]\s+)?", text).group(0) if not m else " "  # type: ignore[union-attr]
-    rest = _drop_clauses(text[len(lead) if not m else 0 :], has)
-    return head + (lead + rest) if rest and re.search(r"\w", rest) else ""
+def _cut_line(line: str, its: list[Issue], kinds: set[str]) -> str:
+    """``line`` (not a table row) without its banned wording (``_cut_text`` with whole sentences);
+    a bold heading and a bullet stay. Empty when no clean cut is left."""
+    flagged = [str(s) for x in its if x.get("kind") == "ranking" for s in x.get("sentences") or []]
+    sentence, clause = _kind_hit(kinds, flagged)
+    head, space, text = _parts(line)
+    rest = _cut_text(text, sentence, clause, whole=True)
+    return head + space + rest if rest else ""
 
 
 def _scrub(line: str, names: list[str]) -> str:
@@ -772,18 +880,21 @@ def _scrub(line: str, names: list[str]) -> str:
     def has(x: str) -> bool:
         return any(n in x for n in names)
 
+    def unnamed(x: str) -> str:  # the names themselves go, with a "theo" / "from" that leads to one
+        for n in names:
+            x = re.sub(rf"(?:\s+(?:theo|từ|trong|của|from|in|of|per|by)(?!\w))?\s*{re.escape(n)}", "", x, flags=re.I)
+        return x
+
     out = re.sub(r"\s*\([^()]*\)", lambda m: "" if has(m.group(0)) else m.group(0), line)
     if has(out):
         if out.strip().startswith("|"):
-            for n in names:
-                out = re.sub(rf"\s*{re.escape(n)}", "", out)
-            out = re.sub(r"\s*[,;]\s*(?=\|)", " ", out)  # "| 100000/100000, |" gives "| 100000/100000 |"
+            out = re.sub(r"\s*[,;]\s*(?=\|)", " ", unnamed(out))  # "| 100000/100000, |" gives "| 100000/100000 |"
         else:
-            m = _LABEL_RX.match(out)
-            head, text = (out[: m.end()].rstrip(), out[m.end() :]) if m else ("", out)
-            lead = re.match(r"^\s*(?:[-*]\s+)?", text).group(0) if not m else " "  # type: ignore[union-attr]
-            rest = _drop_clauses(text[len(lead) if not m else 0 :], has)
-            out = head + (lead + rest if rest else "")
+            head, space, text = _parts(out)
+            rest = _cut_text(text, has, has, whole=False)
+            if rest is None and re.search(r"\w", text):  # a clause cut would leave a fragment: only the names go
+                rest = re.sub(r"\s+([,;.!?…])", r"\1", unnamed(text)).strip()
+            out = head + (space + rest if rest else "")
     bare = _LABEL_RX.sub("", out).replace("|", " ")
     return out.rstrip() if re.search(r"\w", bare) else ""
 
@@ -792,8 +903,9 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
     """What becomes of the lines the code found wrong (§6.1; "đạt k/n" is left to the wording):
     {"text", "dropped", "kept", "cut", "unverified"}.
 
-    Banned wording (ranking, cause, video) is cut clause by clause and the rest of the line stays;
-    the line goes when nothing would be left. A line with a number on the wrong object goes. Never
+    Banned wording (ranking, cause, video) is cut and the rest of the line stays: the whole
+    sentence when the line has other sentences, else its clauses, unless that leaves a fragment
+    ("…, rồi B_70, B_ALL"); the line goes when no clean cut is left. A line with a number on the wrong object goes. Never
     a line whose going would empty a part (every text line under its heading is wrong, or it is a
     "**Kết luận:** ..." line, heading and text in one) or a table (every body row is wrong): such a
     line stays, its flagged numbers unverified, its banned clauses cut where any text is left. The rows' own names ("internal") are
@@ -835,9 +947,9 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
             out["dropped"].append(ln)
             unv += numbers_of([ln])
             continue
-        if kinds:  # banned wording: its clauses go, the rest of the line stays
+        if kinds:  # banned wording: its sentence or clauses go, the rest of the line stays
             row = ln.strip().startswith("|")
-            cut = "" if row else _scrub_clauses(ln, _kind_hit(kinds))
+            cut = "" if row else _cut_line(ln, its, kinds)
             if cut and cut != ln:
                 new[i] = cut
                 out["cut"].append(ln)
@@ -847,8 +959,9 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
                 out["dropped"].append(ln)
                 unv += numbers_of([ln])
                 continue
-            else:
+            else:  # no clean cut: the line stays as it was, its numbers unverified
                 out["kept"].append(ln)
+                unv += numbers_of([ln])
         if nums:
             if ln not in out["kept"]:
                 out["kept"].append(ln)
