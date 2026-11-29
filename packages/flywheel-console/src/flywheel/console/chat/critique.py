@@ -549,6 +549,42 @@ def _rounds_named(text: str, runs: dict[str, str], numbers: dict[str, str]) -> s
 _KV_RX = re.compile(r"(?<![\w/?&#=.\-])[a-z][a-z0-9_]+=(?:None\b|[^\s|,;)]+)|=\s?None\b|\bNone\b")
 _LINKS_RX = re.compile(r"\]\([^)]*\)|(?:https?://|#/|/evalmedia/)\S+")
 _SECTION_RX = re.compile(r"[A-Z][A-Z0-9_]{2,}")
+# who answers is the console's assistant: the model, its vendor and the gateway are never named
+# (decision Q3, 28/11/2026); a doc name ("CLAUDE.md") and a path are not names
+MODEL_RX = re.compile(
+    r"(?<![\w/-])(?:"
+    r"(?:claude|anthropic|opus|sonnet|haiku|fable|nemotron|qwen|gemini|chatgpt|openai)"
+    r"(?:[\s-]+(?:code|\d+(?:\.\d+)*[a-z]?|super|nano|ultra|pro|flash|vl|instruct|coder|mini|max|plus)(?![\w-]))*"
+    r"|gpt(?:-?[a-z0-9]+(?:\.\d+)*)*|sypham\w*(?:/[\w.-]+)?|ckey(?:\.vn)?(?:\s+gateway)?|(?:api\.)?xah(?:\.io)?"
+    r")(?![\w-])(?!\.(?:md|py|json|ya?ml|txt)\b)",
+    re.I,
+)
+
+
+_STEMS = ("claude", "anthropic", "opus", "sonnet", "haiku", "fable", "nemotron", "qwen", "gemini", "chatgpt", "openai",
+          "gpt", "sypham", "ckey", "xah")  # fmt: skip
+
+
+def model_names(text: str) -> list[str]:
+    """The model, vendor and gateway names a text writes, never in a link's target."""
+    s = _LINKS_RX.sub(" ", str(text or ""))
+    return list(dict.fromkeys(m.group(0).strip() for m in MODEL_RX.finditer(s)))
+
+
+def name_tail(text: str) -> int:
+    """How many characters at the end of a text still being written may yet be or become a name:
+    its last word, when it holds a name or starts one ("Cla", "Nemo", "CLAUDE" before ".md")."""
+    w = re.search(r"[^\s(\[\"'“*_`]*$", str(text or ""))
+    word = w.group(0).lower() if w else ""
+    last = re.split(r"[./-]", word)[-1]
+    if any(s in word for s in _STEMS) or (last.isalpha() and any(s.startswith(last) for s in _STEMS)):
+        return len(word)
+    return 0
+
+
+def unnamed(text: str) -> str:
+    """The text with each model, vendor or gateway name written as "…" (what the trace shows)."""
+    return MODEL_RX.sub("…", str(text or ""))
 
 
 def sections(evidence_rows: Iterable[str]) -> set[str]:
@@ -563,11 +599,12 @@ def sections(evidence_rows: Iterable[str]) -> set[str]:
 
 
 def _internal(line: str, names: set[str]) -> list[str]:
-    """The internal names a line writes: section names of the rows, key=value, None. Links and
-    code blocks are not read."""
+    """The internal names a line writes: section names of the rows, key=value, None, and a
+    model, vendor or gateway name (Q3). Links and code blocks are not read."""
     text = _LINKS_RX.sub(" ", line)
     found = [m.group(0) for m in _KV_RX.finditer(text)]
     found += [m.group(0) for m in re.finditer(r"(?<![\w-])[A-Z][A-Z0-9_]{2,}(?![\w-])", text) if m.group(0) in names]
+    found += model_names(line)
     return list(dict.fromkeys(x.strip() for x in found if x.strip()))
 
 
