@@ -185,3 +185,41 @@ def test_no_held_run_means_no_change() -> None:
     st = held_guard.Stream([], W5_VI)
     assert st.feed("C70_R1: 7/60") == [("token", "C70_R1: 7/60")] and st.flush() == []
     assert held_guard.fix("C70_R1: 7/60", [], W5_VI) == "C70_R1: 7/60"
+
+
+# ------------------------------------------------------------------ Group 2: L2 only (Hiếu, 29/11/2026)
+L2_Q = "Phân tích chuyên sâu vì sao vòng 1 chỉ được 5–10/60 lượt thành công"
+L2_ANSWER = ("**Kết luận:** Ở vòng 1 (tray-r1), bốn run có 5–10/60 lượt thành công; lỗi chính là đặt lệch.\n\n"
+             "**Bằng chứng**\n\n| Run | Thành công |\n|---|---|\n| C_70 | 10/60 |\n| C_ALL | 5/60 |\n\n"
+             "**Diễn giải**\n- Khay tới bàn B nhiều hơn số lượt đặt đúng.\n\n**Giới hạn**\n- Một seed, mô phỏng.")  # fmt: skip
+
+
+@pytest.mark.parametrize("q", [
+    L2_Q, "Why did round 1 only reach 5–10/60 successes?", "Vì sao vòng 1 chỉ được 10/60 lượt thành công?",
+    "Phân tích vòng 1: vì sao chỉ đạt 5-10/60?",
+])  # fmt: skip
+def test_round_1_as_a_whole_is_not_held(idx: ConsolePaths, q: str) -> None:
+    _two_rounds(idx)
+    assert not tools_round.asks_held(q)
+
+
+@pytest.mark.parametrize("q", [
+    "C70_R1 thi lại thế nào?",  # J4 turn 1
+    "Vậy tiến độ train của C70_R1 ra sao?",  # J4 turn 2: names the held run, unchanged
+    N3_Q, "Vòng 1 chỉ đạt 4/60 phải không?", "Vòng 1 bản mới chỉ được 4/60 đúng không?",
+    "Vì sao C70_R1 chỉ được 5–10/60?", "Phân tích kết quả thi lại của vòng 1", "Why did the retest of round 1 only reach 4/60?",
+])  # fmt: skip
+def test_the_held_cases_stay_held(idx: ConsolePaths, q: str) -> None:
+    _two_rounds(idx)
+    assert tools_round.asks_held(q)
+
+
+def test_l2_gets_a_full_deep_answer_about_round_1(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    _two_rounds(idx)
+    evs, calls = _turn(L2_Q, L2_ANSWER, monkeypatch, rnd="jig-r1", mode="investigate")
+    assert calls  # the model writes it, from the round's report
+    final = _screens(evs)[-1]
+    assert W5_VI not in final and "**Kết luận:**" in final and "**Giới hạn**" in final
+    tools = [d for e, d in evs if e == "tool_result"]
+    assert tools and tools[0]["name"] == "round_report" and tools[0].get("round") == "r1"
+    assert not any(_leaks(s) for s in _screens(evs))
