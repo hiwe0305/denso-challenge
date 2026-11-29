@@ -1080,8 +1080,13 @@ def test_a_review_point_that_changes_nothing_is_no_point_and_names_the_draft_in_
     for fix in ("Không cần sửa.", "không cần sửa gì", "No change needed.", "No change needed; the rows agree.", "no fix required",
                 "Nothing to fix.", "Giữ nguyên.", "Keep as is", "N/A", "None"):  # fmt: skip
         assert critique.no_change(fix), fix
-    for fix in ("Giữ nguyên số, bỏ chữ 'cao nhất'.", "Ghi 58/60 của M.", "Keep the number and drop the ranking.", "No ranking: put them side by side."):
+    for fix in ("Giữ nguyên số, bỏ chữ 'cao nhất'.", "Ghi 58/60 của M.", "Keep the number and drop the ranking.", "No ranking: put them side by side.",
+                # Website's review of #300: a no-change opener followed by a turn or an instruction is a real fix
+                "No change needed, but add the CI note.", "Không cần sửa, nhưng thêm ghi chú CI.", "No changes: drop the word best.",
+                "Không cần sửa gì; chỉ ghi rõ lần lặp 0.", "No fix needed — however, say it is one seed."):  # fmt: skip
         assert not critique.no_change(fix), fix
+    for fix in ("Không cần sửa; số khớp với dòng tra cứu.", "No change needed: the rows agree.", "No change needed — matches the 60-trial table."):
+        assert critique.no_change(fix), fix  # a bare reason after it is still no change
     raw = json.dumps({"issues": [
         {"q": 6, "claim": "cao nhất trong năm run", "problem": "Draft khẳng định xếp hạng chéo giữa hai vòng.", "fix": "Bỏ chữ 'cao nhất'; the draft phải đặt cạnh nhau."},
         {"q": 1, "claim": "none of the 16 … is a success", "problem": "The rows give 0 successes, so no issue here.", "fix": "No change needed."},
