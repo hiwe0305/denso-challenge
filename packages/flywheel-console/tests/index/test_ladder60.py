@@ -68,8 +68,10 @@ EXPECTED = {
     "B_70": (7, (7, 11, 15, 19, 20), 47, (7.41, 23.0), (6.83, 13.0), 34),
     "M": (47, (47, 50, 51, 53, 53), 60, (2.08, 7.91), (1.69, 9.61), 55),
 }
-# B4 (Hiếu, 29/11/2026): "Tới bàn B" = "Khay trên bàn B" of docs/he/tray.md §20.18 (c); M has none
+# B4 (Hiếu, 29/11/2026): "Tới bàn B" = "Khay trên bàn B" of docs/he/tray.md §20.18 (c); M's comes
+# from its own on-table-b.json (DA-42, jig rule), None until that file exists
 ON_TABLE_B = {"C_ALL": 43, "C_70": 50, "B_ALL": 44, "B_70": 51, "M": None}
+M_ON_B = "tray/eval/jig-m-100000-r3/on-table-b.json"
 
 
 @pytest.mark.skipif(_fwdata() is None, reason="needs the real fwdata (place-error rows)")
@@ -86,11 +88,22 @@ def test_ladder_of_the_real_index_matches_hieus_numbers(tmp_path: Path) -> None:
     assert "reach_b not required" in lad["rule"]
     by = {r["run"]: r for r in lad["runs"]}
     assert list(by) == ["C_ALL", "C_70", "B_ALL", "B_70", "M"]  # never C70_R1
+    m_file = fwdata / M_ON_B
+    if m_file.is_file():  # Nhóm A's measurement: repeat 0, its note names the jig rule
+        totals = json.loads(m_file.read_text(encoding="utf-8"))["totals"]
+        expected_on_b = {**ON_TABLE_B, "M": totals["0"]["on_b"]}
+        others = ", ".join(str(totals[k]["on_b"]) for k in ("1", "2"))
+        assert lad["reach_b_rule"]["vi"].endswith(f"Số đo: fwdata/{M_ON_B}; lần lặp 1–2: {others}.")
+        assert "không so ngang được với số onb.py 3 cm của vòng 1" in lad["reach_b_rule"]["vi"]
+        assert "onb_3cm" not in json.dumps(lad)
+    else:
+        expected_on_b = ON_TABLE_B
+        assert lad["reach_b_rule"] == jig.REACH_B_RULE
     for run, (ok, relaxed, dev_n, dist, yaw, yaw10) in EXPECTED.items():
         r = by[run]
         assert r["success"] == ok, run
         assert tuple(r["relaxed"].values()) == relaxed, run
-        assert r["reach_b"] == ON_TABLE_B[run], run
+        assert r["reach_b"] == expected_on_b[run], run
         assert (r["dev"]["dist_cm"]["p50"], r["dev"]["dist_cm"]["p90"]) == dist, run
         assert (r["dev"]["yaw_deg"]["p50"], r["dev"]["yaw_deg"]["p90"]) == yaw, run
         assert (r["dev"]["yaw_le_10"], r["dev"]["n"]) == (yaw10, dev_n), run
