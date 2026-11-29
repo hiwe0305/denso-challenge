@@ -682,3 +682,37 @@ def test_a_hedged_comparative_across_rounds_is_allowed() -> None:
     for bad in ("- M có tỉ lệ cao nhất ở mọi ngưỡng, nhưng các số chỉ đặt cạnh nhau.",
                 "- M đứng đầu, nhưng các số chỉ đặt cạnh nhau.", "- Thứ tự không đổi khi nới ngưỡng: M rồi C_70."):
         assert [i["kind"] for i in critique.banned(two + bad, rows)] == ["ranking"], bad
+
+
+@pytest.mark.parametrize("item", _FX["cut_unverified"], ids=[x["case"] for x in _FX["cut_unverified"]])
+def test_a_cut_for_wording_leaves_no_number_unverified(item: dict[str, Any]) -> None:
+    """R2 live on 4178 (29/11, master 16a03791): the cut of a cross-round ranking sentence put M's
+    correct 47/60, 78,3 % and 50/53/60 in unverified, so the web marked right numbers as unchecked."""
+    runs = critique.known_runs()
+    issues = critique.check_numbers(item["answer"], item["rows"], runs) + critique.banned(item["answer"], item["rows"])
+    plan = critique.plan_drops(item["answer"], issues)
+    assert plan["text"] == item["final"] and len(plan["cut"]) == 1 and plan["dropped"] == []
+    assert plan["unverified"] == []
+
+
+def test_only_a_wrong_number_or_an_uncut_line_makes_numbers_unverified() -> None:
+    def plan(text: str, *its: dict[str, Any]) -> dict[str, Any]:
+        return critique.plan_drops(text, [{"check": "banned" if "kind" in i else "number_object", **i} for i in its])
+
+    head = "**Kết luận:** M đặt đúng 47/60 lượt."
+    rank = "- M đặt đúng 47/60 lượt. M có tỉ lệ cao nhất trong bảng với 78,3 %."
+    p = plan(f"{head}\n{rank}\n- C_70 đặt đúng 10/60.", {"kind": "ranking", "line": rank, "phrase": "cao nhất trong", "sentences": ["M có tỉ lệ cao nhất trong bảng với 78,3 %."]})
+    assert p["cut"] == [rank] and "78,3" not in p["text"] and p["unverified"] == []  # cut sentence
+    cause = "- Vì đồ gá nên M đặt đúng 47/60."
+    p = plan(f"{head}\n{cause}\n- C_70 đặt đúng 10/60.", {"kind": "causation", "line": cause, "phrase": "Vì đồ gá nên"})
+    assert p["unverified"] == []  # cut or dropped for wording: no number made unverified
+    named = "- M đặt đúng 47/60 theo COMPARE60."
+    p = plan(f"{head}\n{named}", {"kind": "internal", "line": named, "phrase": "COMPARE60", "phrases": ["COMPARE60"]})
+    assert "COMPARE60" not in p["text"] and p["unverified"] == []  # a scrubbed name
+    wrong = "- C_70 đặt đúng 12/60."
+    p = plan(f"{head}\n{wrong}\n- B_70 đặt đúng 7/60.", {"line": wrong, "number": "12/60"})
+    assert p["dropped"] == [wrong] and p["unverified"] == critique.numbers_of([wrong])  # a number on the wrong object
+    lone = "**Kết luận:** Vì đồ gá nên M đặt đúng 47/60."
+    p = plan(lone, {"kind": "causation", "line": lone, "phrase": "Vì đồ gá nên"})
+    # no clean cut, the line stays as it was: its numbers stay unverified
+    assert p["kept"] == [lone] and p["text"] == lone and p["unverified"] == critique.numbers_of([lone])
