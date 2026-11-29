@@ -105,6 +105,7 @@ function persistSessions() {
           artifactId: st.artifactId || null,
           ui: st.ui || null,
         })),
+        reasoning: Array.isArray(tr.reasoning) ? tr.reasoning.slice(0, 12) : [],
         navigate: tr.navigate || null,
         msTotal: tr.msTotal || 0,
         tokensIn: tr.tokensIn || 0,
@@ -1198,6 +1199,7 @@ export async function runSharedTurn(rawQuestion, opts = {}) {
     rawStream: "",
     answer: "",
     steps: [],
+    reasoning: [],
     navigate: null,
     msTotal: 0,
     tokensIn: 0,
@@ -1288,6 +1290,17 @@ export async function runSharedTurn(rawQuestion, opts = {}) {
       emitChatStore("stream");
       renderSidePanelTurns();
       if (artId && typeof opts.onArtifact === "function") opts.onArtifact(artId);
+      return;
+    }
+
+    if (evName === "step") {
+      // a self-critique step of a deep answer (understand, draft, critique, revise, fallback), or
+      // the code checks of a quick one: shown in "Quá trình suy luận", in order
+      if (dataObj && typeof dataObj.kind === "string") {
+        turnObj.reasoning = [...(turnObj.reasoning || []), dataObj];
+        emitChatStore("stream");
+        renderSidePanelTurns();
+      }
       return;
     }
 
@@ -1757,13 +1770,66 @@ function updateSlashMenu() {
   els.slashMenu._matches = matches;
 }
 
+// step A of a deep answer: "Đối tượng: run M, mức 2 · Cần: …" (plain text, never markdown)
+function understandLine(r) {
+  const o = (r && r.objects) || {};
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : []);
+  const objs = [
+    ...list(o.runs).map((x) => t("chat.trace.objRun", { id: x })),
+    ...list(o.levels).map((x) => t("chat.trace.objLevel", { n: x })),
+    ...list(o.seeds).map((x) => t("chat.trace.objSeed", { n: x })),
+    ...list(o.rounds).map((x) => t("chat.trace.objRound", { id: x })),
+  ];
+  const parts = [];
+  if (objs.length) parts.push(t("chat.trace.objects", { list: objs.join(", ") }));
+  const need = list(r.data_needed);
+  if (need.length) parts.push(t("chat.trace.needed", { list: need.join("; ") }));
+  return parts.length ? parts.join(" · ") : t("chat.trace.understood");
+}
+
+// steps C to E of a deep answer, the fallback, and the code checks of a quick answer
+function reasoningLines(r) {
+  const line = (text, extra) => el("li", { className: cls("trace-line", extra), text });
+  if (r.kind === "draft") return [line(t("chat.trace.draft", { n: Number(r.numbers) || 0 }))];
+  if (r.kind === "critique") {
+    const issues = Array.isArray(r.issues) ? r.issues : [];
+    return [
+      line(t("chat.trace.critique", { n: issues.length })),
+      ...issues.map((i) =>
+        line(
+          t("chat.trace.issue", { claim: String(i.claim || ""), problem: String(i.problem || ""), fix: String(i.fix || "") }),
+          "trace-issue"
+        )
+      ),
+    ];
+  }
+  if (r.kind === "revise") {
+    if (!r.changed) return [line(t("chat.trace.noRevise"))];
+    const fixed = Array.isArray(r.fixed) ? r.fixed.filter((x) => typeof x === "string") : [];
+    const out = [line(t("chat.trace.revised", { list: fixed.join("; ") || "…" }))];
+    const dropped = Array.isArray(r.dropped) ? r.dropped.length : 0;
+    if (dropped) out.push(line(t("chat.trace.dropped", { n: dropped })));
+    return out;
+  }
+  if (r.kind === "fallback") {
+    const step = r.at === "revise" ? t("chat.trace.stepRevise") : t("chat.trace.stepCritique");
+    return [line(r.reason === "timeout" ? t("chat.trace.fallback", { step }) : t("chat.trace.fallbackError", { step }))];
+  }
+  if (r.kind === "checks") return [line(t("chat.trace.checks", { n: Number(r.issues) || 0 }))];
+  return [];
+}
+
 // "Quá trình suy luận": the steps the console took for the turn (round, each lookup with its
 // rows and time, the number check), never the model's own reasoning, prompt or tool text
 export function renderTraceBox(tr, isRunning) {
   const steps = tr.steps || [];
-  if (steps.length === 0 && !tr.traceRound) return null;
+  const reasoning = Array.isArray(tr.reasoning) ? tr.reasoning : [];
+  if (steps.length === 0 && !tr.traceRound && reasoning.length === 0) return null;
   const head = [];
   if (tr.traceRound) head.push(el("li", { className: "trace-line", text: t("chat.trace.round", { round: tr.traceRound }) }));
+  for (const r of reasoning) {
+    if (r.kind === "understand") head.push(el("li", { className: "trace-line", text: understandLine(r) }));
+  }
   const stepNodes = steps.map((st) => {
     const meta = [];
     if (Number.isFinite(st.rows)) meta.push(t("chat.trace.rows", { n: st.rows }));
@@ -1786,6 +1852,9 @@ export function renderTraceBox(tr, isRunning) {
     );
   });
   const tail = [];
+  for (const r of reasoning) {
+    if (r.kind !== "understand") tail.push(...reasoningLines(r));
+  }
   if (!isRunning && tr.kind !== "slash") {
     const n = tr.groundedCount || 0;
     const bad = (tr.unverified || []).length;
@@ -1793,7 +1862,7 @@ export function renderTraceBox(tr, isRunning) {
       el("li", { className: "trace-line", text: t("chat.trace.check", { ok: n, bad }) })
     );
   }
-  const summaryText = `💭 ${t("chat.reasoningTitle")} · ${t("chat.trace.steps", { n: steps.length })}`;
+  const summaryText = `💭 ${t("chat.reasoningTitle")} · ${t("chat.trace.steps", { n: steps.length + reasoning.length })}`;
   const hasChart = steps.some((st) => st.ui && ["bar", "line", "thumbs", "confirm"].includes(st.ui.type));
   return el("details", { className: "reasoning-box", open: Boolean(isRunning) || hasChart }, [
     el("summary", { text: summaryText }),
