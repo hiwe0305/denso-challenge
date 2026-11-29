@@ -92,3 +92,17 @@ def test_fw_console_serve_dotenv(
     assert result.exit_code == 0, result.output
     assert seen == {"url": url, "model": model}
     assert "k-test" not in result.output
+
+
+@pytest.mark.parametrize(("flags", "host"), [([], "127.0.0.1"), (["--host", "0.0.0.0"], "0.0.0.0")])
+def test_fw_console_serve_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str], host: str
+) -> None:
+    from flywheel.console.server import app as server_app
+
+    monkeypatch.setenv("FW_ROOT", str(tmp_path))
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(server_app, "serve", lambda paths, **kw: seen.update(kw))
+    result = CliRunner().invoke(app, ["console", "serve", "--no-dotenv", "--lock", *flags])
+    assert result.exit_code == 0, result.output
+    assert seen == {"port": 4178, "lock": True, "chat": False, "host": host}

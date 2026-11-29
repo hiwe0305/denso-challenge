@@ -752,3 +752,15 @@ def test_a_nemotron_that_failed_to_load_stays_not_ready(
     assert ready() is False  # until a prewarm succeeds, however long that takes
     result.update(ok=True, error=None)
     assert open_srv.post("/api/models/prewarm", {})[1]["ok"] is True and ready() is True
+
+
+def test_any_address_bind_keeps_the_host_and_origin_checks(fw: ConsolePaths) -> None:
+    """Inside a container the socket binds 0.0.0.0 (``--host``); the checks still name loopback."""
+    for s in _serve(fw, lock=True, chat=True, host="0.0.0.0"):
+        assert s.httpd.server_address[0] == "0.0.0.0"
+        assert s.get("/", {"Host": f"127.0.0.1:{s.port}"})[0] == 200
+        assert s.get("/", {"Host": f"localhost:{s.port}"})[0] == 200
+        assert s.get("/", {"Host": f"172.17.0.2:{s.port}"})[0] == 403
+        assert s.get("/", {"Host": "127.0.0.1:1"})[0] == 403
+        st, _ = s.post("/api/chat", {}, origin=f"http://172.17.0.2:{s.port}")
+        assert st == 403
