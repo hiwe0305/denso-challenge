@@ -140,30 +140,35 @@ def test_no_issue_streams_the_draft_and_says_so(idx: ConsolePaths, monkeypatch: 
 
 # ------------------------------------------------------------------ 2. a ranking across rounds (R2)
 def test_a_ranking_across_rounds_is_flagged_and_never_shown(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
-    kept = REVISED.replace("- M: 58/60 lượt mang khay tới bàn B.", f"{RANK_1}\n{RANK_2}\n- M: 58/60 lượt mang khay tới bàn B.")
+    both = REVISED.replace("- M: 58/60 lượt mang khay tới bàn B.", f"{GOOD}\n- M: 58/60 lượt mang khay tới bàn B.")
+    kept = both.replace(GOOD, f"{GOOD}\n{RANK_1}\n{RANK_2}")  # a part with runs of two rounds
     evs, _, rec = _run(idx, monkeypatch, revise=kept)  # the revise keeps both lines
     crit = next(s for s in _steps(evs) if s["kind"] == "critique")
     code = [i["claim"] for i in crit["issues"] if i["source"] == "code"]
     assert RANK_1 in code and RANK_2 in code
     final = _screen(evs)
     assert "vị trí cao nhất" not in final and "đứng đầu" not in final and "thứ hạng" not in final
-    assert final == rec["answer"] == REVISED
+    assert final == rec["answer"] == both
     rev = _steps(evs)[-1]
     assert rev["kind"] == "revise" and rev["dropped"] == [RANK_1, RANK_2]
     assert ("retract", {"reason": "checks"}) in evs
 
 
 def test_the_r2_ranking_sentence_is_caught_by_the_code() -> None:
+    """A ranking word counts in a part of the answer that touches two rounds: runs of two rounds,
+    or a run and a round ("vòng 1", "tray-r1") it does not belong to."""
     rows = ["COMPARE60 | n=60 | runs=C_ALL,C_70,M | comparable=no"]
     real = "M vẫn đứng đầu ở mọi ngưỡng … thứ hạng không đổi"
     for line in (real, "Khi nới ngưỡng, thứ hạng không đổi.", "M vẫn giữ vị trí cao nhất"):
-        hit = critique.banned(line, rows)
-        assert len(hit) == 1 and hit[0]["kind"] == "ranking" and hit[0]["source"] == "code", line
-    assert critique.banned(real, rows)[0]["phrase"] == "đứng đầu"
-    # one round only: a ranking is not across rounds
-    assert critique.banned(real, ["RESULT | run=M | round=jig-r1 | successes=136"]) == []
-    # two round= values are two rounds too
-    assert critique.banned(real, ["RUN | run=M | round=jig-r1", "RUN | run=C_70 | round=r1"])
+        hit = critique.banned(f"**Diễn giải**\n{GOOD}\n- M: 47/60.\n{line}", rows)
+        assert len(hit) == 1 and hit[0]["kind"] == "ranking" and hit[0]["source"] == "code" and hit[0]["line"] == line, line
+    assert critique.banned(f"{GOOD}\n{real}", rows)[0]["phrase"] == "đứng đầu"
+    for line in ("M vẫn cao nhất so với các run vòng 1.", "M vẫn cao nhất so với tray-r1."):
+        assert [i["kind"] for i in critique.banned(line, rows)] == ["ranking"], line
+    # one round only: ranking the rollouts of one run is the question itself, whatever the rows hold
+    assert critique.banned(real, rows) == []
+    one = "**Lượt tệ nhất của M là lượt mức 2, seed 1000107.** Tiêu chí xếp hạng là khoảng cách tới đích.\n\n**So sánh**\n- C_70: 10/60."
+    assert critique.banned(one, rows) == []
 
 
 # ------------------------------------------------------------------ 3. a cause without a control run
@@ -477,8 +482,49 @@ def test_a_ranking_word_after_a_negation_is_no_ranking() -> None:
                  "Khi nới ngưỡng, các con số chỉ đặt cạnh nhau: chưa có kiểm định thứ hạng theo từng ngưỡng."):
         assert critique.banned(line, rows) == [], line
     for line in ("- M vẫn cao nhất ở mọi ngưỡng.", "M dẫn đầu ở mọi ngưỡng, không đổi.", "Không có kiểm định, nhưng M vẫn đứng đầu."):
-        assert [i["kind"] for i in critique.banned(line, rows)] == ["ranking"], line
+        assert [i["kind"] for i in critique.banned(f"{GOOD}\n{line}", rows)] == ["ranking"], line
 
 
 def test_the_reviewer_lets_a_threshold_verdict_stand() -> None:
     assert "'đạt mốc 70 %'" in llm.REVIEW and "is fine" in llm.REVIEW
+
+
+def test_the_reviewer_checks_the_measure_and_the_revise_names_no_row() -> None:
+    """N4 (second run): 161/180 is the place step, not reaching table B (178/180)."""
+    assert "the right measure (success, a step's pass, reaching table B, a threshold band)" in llm.REVIEW
+    assert "Never name a tool row's section or key (UPPER_CASE names such as LOSS_SUMMARY, key=value, None)" in llm.REVISE
+    assert "say in words what the row measures" in llm.REVISE
+
+
+@pytest.mark.parametrize("item", _FX["catch"], ids=[x["case"] for x in _FX["catch"]])
+def test_a_real_ranking_of_two_rounds_is_caught(item: dict[str, Any]) -> None:
+    hit = [i for i in critique.banned(item["answer"], item["rows"]) if i["kind"] == "ranking"]
+    assert [i["line"] for i in hit] == [item["line"]]
+
+
+@pytest.mark.parametrize("item", _FX["internal"], ids=[x["case"] for x in _FX["internal"]])
+def test_the_rows_own_names_never_reach_the_answer(item: dict[str, Any]) -> None:
+    """O3 and S1.1 (second run): the revise copied "LOSS_SUMMARY", "step=None",
+    "flat_from_step=54000", "(theo TRIAL_FAILURES)" from the reviewer's points."""
+    issues = critique.banned(item["answer"], item["rows"])
+    assert any(i["kind"] == "internal" for i in issues)
+    plan = critique.plan_drops(item["answer"], critique.check_numbers(item["answer"], item["rows"], critique.known_runs()) + issues)
+    for name in item["gone"]:
+        assert name not in plan["text"], name
+    assert plan["dropped"] == [] and "**Kết luận:**" in plan["text"] if item["case"] == "O3c" else True
+    before = [ln for ln in item["answer"].split("\n") if ln.startswith("|")]
+    after = [ln for ln in plan["text"].split("\n") if ln.startswith("|")]
+    assert [ln.count("|") for ln in after] == [ln.count("|") for ln in before]  # every table keeps its shape
+
+
+def test_internal_names_and_what_is_not_one() -> None:
+    rows = ["LOSS_SUMMARY | run=M | loss_last=0,27", "TRIAL_FAILURES | run=M | level=2 | conditions=17"]
+    assert critique.sections(rows) == {"LOSS_SUMMARY", "TRIAL_FAILURES"}
+    for line in ("Theo LOSS_SUMMARY, loss cuối 0,27.", "loss_last=0,27", "bản ghi step=None", "giá trị None"):
+        assert [i["kind"] for i in critique.banned(line, rows)] == ["internal"], line
+    for line in ("C_70 ở vòng tray-r1 (n=60): 10/60.", "Trang: #/follow?round=tray-jig-r1&level=2&seed=1000107.",
+                 "[trái](/evalmedia/M/47/left)", "GPU L4, 56,15 CU (5,61 USD).", "Mức 2 có 17 điều kiện lỗi."):
+        assert critique.banned(line, rows) == [], line
+    plan = critique.plan_drops("**Kết luận:** Theo LOSS_SUMMARY, loss cuối của M là 0,27.\n\n**Giới hạn**\n- Một seed.",
+                               critique.banned("**Kết luận:** Theo LOSS_SUMMARY, loss cuối của M là 0,27.", rows))
+    assert plan["text"].startswith("**Kết luận:** loss cuối của M là 0,27.\n") and plan["dropped"] == []

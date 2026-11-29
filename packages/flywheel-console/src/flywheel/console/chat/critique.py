@@ -13,7 +13,8 @@ which says which runs exist and which are hidden.
   C_70's is caught here, though ``ground`` passes it. A number no row gives at all, a derived
   count such as 90 - 59 = 31, is ``ground``'s (unverified), never a wrong object.
 - ``banned``: wording the answer never uses: "đạt k/n", "video cho thấy", a ranking across rounds
-  with different scenes, and a cause stated without a control run.
+  with different scenes (a part of the answer that touches two rounds), a cause stated without a
+  control run, and the tool rows' own names (a section such as LOSS_SUMMARY, key=value, None).
 - ``band_sums``: the parts of a declared band add up to its total, and the answer gives the total.
 - ``parse_understand`` / ``parse_issues``: tolerant JSON readers; malformed output gives None.
 - ``plan_drops``: the answer without the lines that stayed wrong after the revise, never emptying
@@ -80,6 +81,10 @@ _TEXT = {
                   "A cause stated without a control run."),
     "causation_fix": ("Nói đây là giả thuyết; cần run đối chứng trên cùng điều kiện.",
                       "Say it is a guess; it needs a control run on the same conditions."),
+    "internal": ("Câu trả lời nêu tên nội bộ của dòng dữ liệu ({phrase}).",
+                 "The answer names a tool row's internal name ({phrase})."),
+    "internal_fix": ("Nói bằng lời dòng đó đo gì, không nêu tên dòng hay khoá.",
+                     "Say in words what the row measures, never the row's section or key."),
     "band_parts": ("Các phần {parts} không cộng ra tổng {total} của '{label}'.",
                    "The parts {parts} do not add up to the total {total} of '{label}'."),
     "band_parts_fix": ("Kiểm lại dòng dữ liệu của '{label}'.", "Check the rows of '{label}'."),
@@ -444,19 +449,87 @@ def _ranking(line: str) -> re.Match[str] | None:
     return None
 
 
+def run_rounds() -> tuple[dict[str, str], dict[str, str]]:
+    """({run: its round id}, {round number as written: round id}) of the seed, hidden and held runs
+    left out; both empty when the seed cannot be read."""
+    try:
+        m = seed_manifest()
+        gone, held = hidden_runs(), withheld_runs()
+    except ManifestUnreadable:
+        return {}, {}
+    runs = {str(x.id): str(r.id) for r in m.rounds for x in r.runs if not gone.run(x.id) and x.id not in held}
+    return runs, {str(r.number): str(r.id) for r in m.rounds}
+
+
+_ROUND_NO_RX = re.compile(r"\b(?:vòng|round)\s+(\d+)(?![.,]?\d)", re.I)
+
+
+def _rounds_named(text: str, runs: dict[str, str], numbers: dict[str, str]) -> set[str]:
+    """The rounds a text touches: those of the runs it names, the round ids it writes, and
+    "vòng N" / "round N"."""
+    out = {runs[r] for r in objects_in(text, list(runs), _NONE)["runs"] if r in runs}
+    out |= {rid for rid in numbers.values() if re.search(rf"(?<![\w-]){re.escape(rid)}(?![\w-])", text)}
+    out |= {numbers[m.group(1)] for m in _ROUND_NO_RX.finditer(text) if m.group(1) in numbers}
+    return out
+
+
+# the tool rows' own names, which an answer never writes: a key=value (never a one-letter one such
+# as "n=60", never inside a link) and None
+_KV_RX = re.compile(r"(?<![\w/?&#=.\-])[a-z][a-z0-9_]+=(?:None\b|[^\s|,;)]+)|=\s?None\b|\bNone\b")
+_LINKS_RX = re.compile(r"\]\([^)]*\)|(?:https?://|#/|/evalmedia/)\S+")
+_SECTION_RX = re.compile(r"[A-Z][A-Z0-9_]{2,}")
+
+
+def sections(evidence_rows: Iterable[str]) -> set[str]:
+    """The section names of the tool rows: the UPPER_CASE token before the first " |" of a row."""
+    out: set[str] = set()
+    for ev in evidence_rows:
+        for row in str(ev or "").splitlines():
+            head = row.split(" |", 1)[0].strip() if " |" in row else ""
+            if _SECTION_RX.fullmatch(head):
+                out.add(head)
+    return out
+
+
+def _internal(line: str, names: set[str]) -> list[str]:
+    """The internal names a line writes: section names of the rows, key=value, None. Links and
+    code blocks are not read."""
+    text = _LINKS_RX.sub(" ", line)
+    found = [m.group(0) for m in _KV_RX.finditer(text)]
+    found += [m.group(0) for m in re.finditer(r"(?<![\w-])[A-Z][A-Z0-9_]{2,}(?![\w-])", text) if m.group(0) in names]
+    return list(dict.fromkeys(x.strip() for x in found if x.strip()))
+
+
 def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> list[Issue]:
-    """One issue per line with wording the answer never uses (§6.1)."""
+    """One issue per line with wording the answer never uses (§6.1), and one more per line that
+    writes the rows' own names.
+
+    A ranking word counts only in a part of the answer (the lines under one heading) that touches
+    two rounds: runs of two rounds, or a run and a round it does not belong to. Ranking the
+    rollouts of one run ("lượt tệ nhất") is the question itself."""
     rows = [str(e) for e in evidence_rows if e]
-    rank = two_rounds(rows)
     control = has_control(rows)
+    names = sections(rows)
+    lines = str(answer or "").split("\n")
+    runs, numbers = run_rounds()
+    part, _, _ = _layout(lines)
+    touched: dict[int, set[str]] = {}
+    for i, ln in enumerate(lines):
+        touched.setdefault(part[i], set()).update(_rounds_named(ln, runs, numbers))
     out: list[Issue] = []
-    for line in str(answer or "").split("\n"):
+    fence = False
+    for i, line in enumerate(lines):
+        if _FENCE.match(line):
+            fence = not fence
+            continue
+        if fence:
+            continue
         kind, m = None, None
         if m := COUNT_VERB_RX.search(line):
             kind = "count_verb"
         elif m := VIDEO_RX.search(line):
             kind = "video"
-        elif rank and (m := _ranking(line)):
+        elif len(touched.get(part[i], set())) > 1 and (m := _ranking(line)):
             kind = "ranking"
         elif not control and (m := _CAUSE_RX.search(line)):
             kind = "causation"
@@ -464,6 +537,10 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
             out.append({"check": "banned", "kind": kind, "line": line, "phrase": m.group(0).strip(" ,"),
                         "claim": line.strip()[:200], "problem": _say(kind, lang), "fix": _say(kind + "_fix", lang),
                         "source": "code"})  # fmt: skip
+        if found := _internal(line, names):
+            out.append({"check": "banned", "kind": "internal", "line": line, "phrase": found[0], "phrases": found,
+                        "claim": line.strip()[:200], "problem": _say("internal", lang, phrase=", ".join(found)),
+                        "fix": _say("internal_fix", lang), "source": "code"})  # fmt: skip
     return out
 
 
@@ -621,6 +698,49 @@ def _cut(line: str, phrases: list[str]) -> str:
     return (head + (lead + rest if rest else "")).rstrip() if (rest or m) else ""
 
 
+_DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?)|[,;:—–])\s*$", re.I)
+
+
+def _drop_clauses(text: str, has: Any) -> str:
+    """``text`` without its clauses (``CLAUSE_RX``) for which ``has`` is true, the other clauses
+    and their separators kept: "Từ các dòng LOSS, VAL_LOSS được trích, run M giảm mạnh." gives
+    "run M giảm mạnh."."""
+    pieces, last = [], 0
+    for m in CLAUSE_RX.finditer(text):
+        pieces.append((text[last : m.start()], m.group(0)))
+        last = m.end()
+    pieces.append((text[last:], ""))
+    kept = "".join(seg + sep for seg, sep in pieces if not has(seg)).strip()
+    while _DANGLING_RX.search(kept):
+        kept = _DANGLING_RX.sub("", kept).rstrip()
+    end = text.rstrip()[-1:] if text.rstrip()[-1:] in ".!?…" else ""
+    if kept and end and not kept.endswith(end):
+        kept += end
+    return kept
+
+
+def _scrub(line: str, names: list[str]) -> str:
+    """``line`` without the rows' own names: a bracket that holds one goes; then, in a table row,
+    the name itself, elsewhere the clause that holds it. Empty when nothing but markup is left."""
+
+    def has(x: str) -> bool:
+        return any(n in x for n in names)
+
+    out = re.sub(r"\s*\([^()]*\)", lambda m: "" if has(m.group(0)) else m.group(0), line)
+    if has(out):
+        if out.strip().startswith("|"):
+            for n in names:
+                out = re.sub(rf"\s*{re.escape(n)}", "", out)
+        else:
+            m = _LABEL_RX.match(out)
+            head, text = (out[: m.end()].rstrip(), out[m.end() :]) if m else ("", out)
+            lead = re.match(r"^\s*(?:[-*]\s+)?", text).group(0) if not m else " "  # type: ignore[union-attr]
+            rest = _drop_clauses(text[len(lead) if not m else 0 :], has)
+            out = head + (lead + rest if rest else "")
+    bare = _LABEL_RX.sub("", out).replace("|", " ")
+    return out.rstrip() if re.search(r"\w", bare) else ""
+
+
 def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
     """What becomes of the lines the code found wrong (§6.1; "đạt k/n" is left to the wording):
     {"text", "dropped", "kept", "cut", "unverified"}.
@@ -629,18 +749,24 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
     wrong, or it is a "**Kết luận:** ..." line, heading and text in one) or a table (every body row
     is wrong). Such a line stays and its flagged numbers are unverified; when it holds a banned
     phrase (ranking, cause, video), the sentences with the phrase are cut instead, and the line
-    goes only when nothing but its label would be left."""
+    goes only when nothing but its label would be left. The rows' own names ("internal") are
+    scrubbed in place (``_scrub``), never a reason to drop a line that says more."""
     lines = answer.split("\n")
     by_line: dict[str, list[Issue]] = {}
+    scrub: dict[str, list[str]] = {}
     for it in issues:
         ln = it.get("line")
-        if it.get("kind") != "count_verb" and isinstance(ln, str) and ln.strip() and ln in lines:
+        if not (isinstance(ln, str) and ln.strip() and ln in lines) or it.get("kind") == "count_verb":
+            continue
+        if it.get("kind") == "internal":
+            scrub.setdefault(ln, []).extend(str(x) for x in it.get("phrases") or [it.get("phrase")] if x)
+        else:
             by_line.setdefault(ln, []).append(it)
     out: dict[str, Any] = {"text": answer, "dropped": [], "kept": [], "cut": [], "unverified": []}
-    if not by_line:
+    if not by_line and not scrub:
         return out
     part, table, body = _layout(lines)
-    wrong = [ln in by_line for ln in lines]
+    wrong = [ln in by_line for ln in lines]  # a line with only internal names is scrubbed, not wrong
 
     def empties(i: int) -> bool:
         if _LABEL_RX.match(lines[i]) and table[i] < 0:
@@ -675,6 +801,15 @@ def plan_drops(answer: str, issues: Iterable[Issue]) -> dict[str, Any]:
         out["kept"].append(ln)
         for x in its:
             unv += [str(x["number"])] if x.get("number") else numbers_of([ln])
+    for i, ln in enumerate(lines):
+        cur = new[i]
+        if ln not in scrub or cur is None:
+            continue
+        clean = _scrub(cur, scrub[ln])
+        unv += [n for n in numbers_of([cur]) if n not in numbers_of([clean])]
+        new[i] = clean if clean else None
+        if ln not in out["cut"]:
+            out["cut"].append(ln)
     text = "\n".join(x for x in new if x is not None)
     out["text"] = re.sub(r"\n{3,}", "\n\n", text).strip()
     out["unverified"] = list(dict.fromkeys(unv))
