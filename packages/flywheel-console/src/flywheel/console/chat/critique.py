@@ -643,8 +643,8 @@ _ROUND_NO_RX = re.compile(r"\b(?:vòng|round)\s+(\d+)(?![.,]?\d)", re.I)
 # a line that keeps itself to one round: "Trong nhóm vòng 1, C_70 …", "trong các run của vòng 1",
 # "giữa các run tray-r1", "within round 1", "among the round-1 runs"
 _SCOPE_RX = re.compile(
-    r"(?<!\w)(?:trong|giữa)\s+(?:nhóm\s+)?(?:(?:các\s+)?run\s+(?:của\s+)?)?(?:vòng\s+(\d+)(?![.,]?\d)|([a-z][\w-]*-r\d+))"
-    r"|(?<!\w)(?:within|among)\s+(?:the\s+)?(?:runs\s+of\s+)?round[\s-]+(\d+)",
+    r"(?<!\w)(?:trong|giữa|của)\s+(?:nội\s+bộ\s+)?(?:nhóm\s+)?(?:(?:các\s+)?run\s+(?:của\s+)?)?(?:vòng\s+(\d+)(?![.,]?\d)|([a-z][\w-]*-r\d+))"
+    r"|(?<!\w)(?:within|among|inside)\s+(?:the\s+)?(?:runs\s+of\s+)?round[\s-]+(\d+)",
     re.I,
 )
 
@@ -698,11 +698,26 @@ def _rank_sentences(line: str, runs: dict[str, str], numbers: dict[str, str]) ->
         return []
     out = []
     for s in _sentences(_parts(line)[2]):
-        found = _rankings(s)
+        found = [m for m in _rankings(s) if not _one_round(_clause_at(s, m.start()), runs, numbers)]
         strong = any(m.group(0).lower() not in _WEAK for m in found)
         if found and _across(s, runs, numbers, strong=strong):
             out.append((s, found[0]))
     return out
+
+
+def _clause_at(s: str, at: int) -> str:
+    """The clause (``CLAUSE_RX``) of ``s`` that holds position ``at``: a ranking word scoped there
+    to one round ("thứ hạng trong vòng 1 giữ nguyên") is in-round, whatever the other clauses of
+    the sentence name (R2 live 29/11, turn 2cfe: "M có 47/60 …; khi nới ngưỡng …, thứ hạng trong
+    vòng 1 giữ nguyên, còn số của M …")."""
+    start, end = 0, len(s)
+    for m in CLAUSE_RX.finditer(s):
+        if m.end() <= at:
+            start = m.end()
+        elif m.start() >= at:
+            end = m.start()
+            break
+    return s[start:end]
 
 
 def _across(s: str, runs: dict[str, str], numbers: dict[str, str], *, strong: bool = True) -> bool:
