@@ -1182,6 +1182,22 @@ def _fragment(rest: str) -> bool:
     return bool(_CONNECTIVE_RX.match(rest) or _BARE_IDS_RX.match(rest))
 
 
+_SUBJECT_IS_RX = re.compile(r"^(?:đây|đó|điều này|this|that|it)(?:\s+(?:là|is))?\s+", re.I)
+
+
+def _only_negated_ranking(seg: str) -> bool:
+    """``seg`` is only a negation and a ranking word, at most two words between them, after an
+    optional "và" / "đây (là)": "không phải xếp hạng", "this is not a ranking". Kept after the cut clause it
+    takes back, it says nothing on its own (turn fca9, 29/11/2026)."""
+    s = _SUBJECT_IS_RX.sub("", _LEADING_RX.sub("", seg.strip())).rstrip(" .;:!?…")
+    neg = NEGATION_RX.match(s)
+    if not neg:
+        return False
+    rest = s[neg.end() :]
+    word = next(_RANK_RX.finditer(rest), None)
+    return word is not None and word.end() == len(rest) and len(rest[: word.start()].split()) <= 2
+
+
 def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
     """(``text`` without its clauses (``CLAUSE_RX``) for which ``has`` is true, whether what is
     left is a fragment). The other clauses and their separators stay: "Từ các dòng LOSS, VAL_LOSS
@@ -1197,6 +1213,9 @@ def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
     for i in range(len(pieces) - 2, -1, -1):  # right to left: "Khi A, nếu B, <gone>" loses both
         lead = _LEADING_RX.sub("", pieces[i][0].strip())
         if not gone[i] and gone[i + 1] and _hangs(lead):
+            gone[i] = True
+    for i in range(1, len(pieces)):  # "<gone>, không phải xếp hạng." loses its tail too
+        if gone[i - 1] and not gone[i] and _only_negated_ranking(pieces[i][0]):
             gone[i] = True
     frag, i = False, 0
     while i < len(pieces):
