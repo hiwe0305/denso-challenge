@@ -10,7 +10,7 @@ from flywheel.console.paths import ConsolePaths
 
 KEYS = {
     "runs", "train_log_tail", "vm_phases", "sources", "heat", "reasons", "qa_sample", "h1m",
-    "ledger", "colab_balance", "colab_sessions", "ds", "eval",
+    "ledger", "colab_balance", "colab_sessions", "ds", "eval", "qa_bench",
 }  # fmt: skip
 
 

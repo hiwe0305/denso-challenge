@@ -40,11 +40,13 @@ tasks:
     # audit 05 · Đánh giá chat mục 6; replaces Q2 of the same morning, which opened tray-r1)
     rounds: [tray-r1, tray-jig-r1]
     default_round: tray-jig-r1
-    # story.json keys that belong to this task (besides the keys of its rounds)
+    # story.json keys that belong to this task (besides the keys of its rounds).
+    # story.qa_bench: the Agent QA/QC bench on planted defects (docs/g0/defect-bench.md §6) is a
+    # result of the QA system, not of one round, so every round of the task shows it (#/qa)
     index: [story.sources, story.heat, story.reasons, story.qa_sample, story.h1m, story.ledger,
             story.colab_balance, story.colab_sessions, story.ds, story.loop_chain,
             story.loop_detail, story.timeline, story.latest, story.next_steps,
-            story.failure_table]
+            story.failure_table, story.qa_bench]
     evals: []
     clusters: []
     process:
