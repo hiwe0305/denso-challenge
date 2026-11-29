@@ -594,16 +594,16 @@ _REACH_B_JIG = {
 
 def reach_b_rule(run: str, m: dict[str, Any] | None) -> dict[str, str]:
     """The ladder's "Tới bàn B" note: ``REACH_B_RULE`` without a measurement of ``run``, else the
-    round-1 rule, then ``run``'s jig rule, the file's geometry text, the file and the other
-    repeats (repeat 0 is the cell, as the success row)."""
+    round-1 rule, then ``run``'s jig rule, the file's geometry text, the file and every repeat's
+    count from its totals, repeat 0 too ("lần lặp 0, 1, 2: 59, 59, 59"). Repeat 0 is also the
+    cell; naming only repeats 1-2 let a reader take repeat 0 for 60/60 (R2 live, 29/11/2026)."""
     if not m:
         return dict(REACH_B_RULE)
     tot = m["totals"]
-    rest = [k for k in sorted(tot, key=int) if k != "0"]
-    others = ", ".join(str(tot[k]["on_b"]) for k in rest)
-    span = f"{rest[0]}–{rest[-1]}" if len(rest) > 1 else (rest[0] if rest else "")
-    tail = {"vi": f"; lần lặp {span}: {others}" if rest else "",
-            "en": f"; repeats {span}: {others}" if rest else ""}  # fmt: skip
+    reps = sorted(tot, key=int)
+    counts = ", ".join(str(tot[k]["on_b"]) for k in reps)
+    tail = {"vi": f"; lần lặp {', '.join(reps)}: {counts}" if reps else "",
+            "en": f"; repeats {', '.join(reps)}: {counts}" if reps else ""}  # fmt: skip
     return {
         k: f"{_REACH_B_BASE[k]} "
         + _REACH_B_JIG[k].format(run=run, geometry=m["geometry"], path=m["path"], rest=tail[k])

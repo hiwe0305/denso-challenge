@@ -92,8 +92,9 @@ def test_ladder_of_the_real_index_matches_hieus_numbers(tmp_path: Path) -> None:
     if m_file.is_file():  # Nhóm A's measurement: repeat 0, its note names the jig rule
         totals = json.loads(m_file.read_text(encoding="utf-8"))["totals"]
         expected_on_b = {**ON_TABLE_B, "M": totals["0"]["on_b"]}
-        others = ", ".join(str(totals[k]["on_b"]) for k in ("1", "2"))
-        assert lad["reach_b_rule"]["vi"].endswith(f"Số đo: fwdata/{M_ON_B}; lần lặp 1–2: {others}.")
+        reps = sorted(totals, key=int)  # every repeat, repeat 0 too (R2 live, 29/11)
+        counts = ", ".join(str(totals[k]["on_b"]) for k in reps)
+        assert lad["reach_b_rule"]["vi"].endswith(f"Số đo: fwdata/{M_ON_B}; lần lặp {', '.join(reps)}: {counts}.")
         assert "không so ngang được với số onb.py 3 cm của vòng 1" in lad["reach_b_rule"]["vi"]
         assert "onb_3cm" not in json.dumps(lad)
     else:
