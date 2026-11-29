@@ -8,8 +8,8 @@ project) and which one (run, round, level, seed, repeat, failure label, rollout 
 A short follow-up ("Lỗi này tập trung ở seed nào?") keeps the previous object and changes the
 kind; "Còn C_70 thì sao?" keeps the previous kind and filters and swaps the run. Two runs or two
 rounds named fill ``compare_runs`` / ``compare_rounds``. ``preload`` names the lookups to call
-first (round_report for a round, or a run question about marks), and ``summarize_turns`` writes
-the last question/answer pairs in a few rows for the model.
+first (round_report for a round, or a run question about marks or failures), and
+``summarize_turns`` writes the last question/answer pairs in a few rows for the model.
 
 ``kind=none`` means **no focus**: the turn runs as it does today, with today's guards. It never
 means "refuse"; the existing guards (hidden, held, identity, prompt) decide refusals. A question
@@ -135,6 +135,8 @@ RUN_LEVEL_RX = re.compile(r"\brun nào\b|\bwhich runs?\b|số lượt|cao nhất
                           r"\bmost\b|\bbest\b|\bhighest\b|\bnumber of\b", re.I)  # fmt: skip
 # a run question about marks, levels or success also reads the round's report (checklist question 1)
 MARKS_RX = re.compile(r"đạt mốc|\bmốc\b|\bmức\b|thành công|\bCI\b|số lượt|\bsuccess\w*|\blevels?\b|threshold|\bmarks?\b|\bmeets?\b", re.I)
+# a why-it-fails or failure question about a run also reads the round's failure lookups
+WHY_FAIL_RX = re.compile(dict(FOCUS)["why"].pattern + "|" + dict(FOCUS)["fail"].pattern, re.I)
 # a story id as the docs write it: DA-47, S1-04
 STORY_RX = re.compile(r"(?<![\w-])(?:[A-Za-z]{2,4}|[A-Za-z]\d)-\d{2,3}(?![\w-])")
 # "còn C_70 thì sao", "what about C_70": the same question for another run
@@ -437,6 +439,17 @@ def resolve(
         named["repeat"] = int(rp.group(1))
     if fl := _failure_in(text):
         named["failure"] = fl
+    # a run's round comes from the data: a run named with a round it is not in ("M so với các run
+    # vòng 1") sets that run beside the round's runs, never M "in" round 1 (R2, the 60-rollout ladder)
+    cross = False
+    if "run" in named and "round" in named and "rollout" not in named:
+        where = _run_rounds(round_ids)
+        home, there = where.get(named["run"]), named["round"]
+        if home and home != there:
+            others = [r for r in run_ids if where.get(r) == there and r != named["run"]]
+            named["compare_runs"] = (named.pop("run"), *others)
+            named["compare_rounds"] = (home, named.pop("round"))
+            cross = True
 
     # 2. the kind its words ask for (``cue``); a run named alone gives "run" further down
     cue = "rollout" if "rollout" in named else next((k for k, rx in KIND_RX if rx.search(text)), "")
@@ -464,7 +477,7 @@ def resolve(
         cue = "round"
 
     compare = "compare_runs" in named or "compare_rounds" in named
-    if compare and cue in ("", "round", "run"):
+    if compare and (cross or cue in ("", "round", "run")):
         cue = "round"
         if "compare_runs" in named:
             where = _run_rounds(round_ids)
@@ -514,18 +527,26 @@ def resolve(
 
 def preload(focus: Focus, question: Any = None) -> list[str]:
     """The lookups to call first for ``focus``. round_report is preloaded only for a round, or for a
-    run when ``question`` asks about marks, levels or success. Runs of two rounds read the rounds
-    side by side and the 60-rollout ladder; two rounds named read the rounds side by side. A
-    dataset question that names no dataset searches the catalog."""
+    run when ``question`` asks about marks, levels, success or why it fails; a why-it-fails or
+    failure question about a run also reads round_diagnosis and failure_table. Runs of two rounds
+    read the 60-rollout ladder and the rounds side by side; two rounds named read the rounds side
+    by side. A dataset question that names no dataset searches the catalog."""
     if focus.kind == "dataset" and not focus.dataset:
         return ["catalog_search"]
     if focus.kind == "round" and not focus.round:
         if focus.compare_runs and focus.compare_rounds:
-            return ["rounds_side_by_side", "compare_runs_60"]
+            return ["compare_runs_60", "rounds_side_by_side"]
         if len(focus.compare_rounds) > 1:
             return ["rounds_side_by_side"]
-    if focus.kind == "run" and MARKS_RX.search(str(question or "")):
-        return [*PRELOAD["run"], "round_report"]
+    if focus.kind == "run":
+        q = str(question or "")
+        why = bool(WHY_FAIL_RX.search(q))
+        out = list(PRELOAD["run"])
+        if why or MARKS_RX.search(q):
+            out.append("round_report")
+        if why:
+            out += ["round_diagnosis", "failure_table"]  # why it fails: the diagnosis and the labels
+        return out
     return list(PRELOAD.get(focus.kind, []))
 
 

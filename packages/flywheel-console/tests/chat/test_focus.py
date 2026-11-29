@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -309,7 +311,7 @@ def test_compare_runs_and_rounds(fx: ConsolePaths) -> None:
     q = "So sánh run M với C_70"
     f = resolve(q)
     assert f == Focus(kind="round", compare_runs=("M", "C_70"), compare_rounds=(JIG, "tray-r1"))
-    assert preload(f, q) == ["rounds_side_by_side", "compare_runs_60"]
+    assert preload(f, q) == ["compare_runs_60", "rounds_side_by_side"]
     q = "So sánh C_70 với C_ALL"
     f = resolve(q)
     assert f == Focus(kind="round", round="tray-r1", compare_runs=("C_70", "C_ALL"))
@@ -351,3 +353,63 @@ def test_every_preload_name_is_a_tool(fx: ConsolePaths) -> None:
     ]
     names = {n for f in samples for n in preload(f, "đạt mốc ở mức nào")}
     assert names <= set(registry.TOOLS) and not names & registry.LOCAL_ONLY, names
+
+
+# ------------------------------------------------------------------ today's routing is kept
+# the seven questions of the demo checklist (docs/demo/2026-11-28-checklist-quay.md §2) and R2
+CHECKLIST = [
+    "Run M đạt mốc ở những mức nào?",
+    "Run nào tốt nhất, vì sao?",
+    "So sánh run M với các run vòng 1 trên 60 lượt: thành công, nới ≤ 7,5/10/15/20 cm, tới bàn B và độ lệch",
+    "Vòng 1 so với vòng đồ gá khác nhau thế nào?",
+    "Vì sao run C_70 hỏng nhiều ở bước đặt?",
+    "Tổng chi phí cả dự án là bao nhiêu?",
+    "Trong vòng 1, run nào có số lượt thành công cao nhất?",
+    "Kết quả so sánh 60 lượt cho thấy gì về chất lượng đặt khay của M so với các run vòng 1, và khi nới ngưỡng thì thứ hạng có đổi không?",
+]
+
+
+@pytest.mark.parametrize("q", CHECKLIST, ids=[q[:40] for q in CHECKLIST])
+def test_preload_covers_todays_forced_tools(fx: ConsolePaths, q: str) -> None:
+    """A focus never loads less than the turn forces today (``registry.forced_tools``, read live)."""
+    forced = set(registry.forced_tools(q))
+    assert forced <= set(preload(resolve(q), q)), (q, resolve(q).row(), forced)
+
+
+def _real_index() -> Path | None:
+    for d in Path(__file__).resolve().parents:
+        p = d / "fwdata" / "console" / "index"
+        if (p / "story.json").is_file() and (p / "tasks.json").is_file():
+            return p
+    return None
+
+
+@pytest.mark.skipif(_real_index() is None, reason="no fwdata index in this checkout")
+def test_preload_covers_todays_forced_tools_on_the_real_index(idx: ConsolePaths) -> None:
+    src = _real_index()
+    assert src is not None
+    for name in ("story.json", "tasks.json", "catalog.json"):
+        shutil.copy(src / name, idx.index / name)
+    for q in CHECKLIST:
+        forced = set(registry.forced_tools(q))
+        assert forced <= set(preload(resolve(q), q)), (q, resolve(q).row(), forced)
+
+
+def test_a_runs_round_comes_from_the_data(fx: ConsolePaths) -> None:
+    """R2: M is not in round 1; "M so với các run vòng 1" sets M beside round 1's runs."""
+    q = CHECKLIST[-1]
+    f = resolve(q)
+    assert f.kind == "round" and f.run is None and f.round is None
+    assert f.compare_runs[0] == "M" and set(f.compare_runs[1:]) == {"C_ALL", "C_70", "B_ALL", "B_70"}
+    assert f.compare_rounds == (JIG, "tray-r1")
+    assert preload(f, q)[0] == "compare_runs_60"
+    # a run named with its own round stays that run
+    assert resolve("Run C_70 ở vòng 1 hỏng ở đâu?") == Focus(kind="run", run="C_70", round="tray-r1")
+
+
+def test_why_a_run_fails_reads_the_failure_lookups(fx: ConsolePaths) -> None:
+    q = "Vì sao run C_70 hỏng nhiều ở bước đặt?"
+    assert (f := resolve(q)) == Focus(kind="run", run="C_70")
+    assert preload(f, q) == ["run_card", "round_report", "round_diagnosis", "failure_table"]
+    q = "Why does run M fail?"
+    assert preload(resolve(q), q) == ["run_card", "round_report", "round_diagnosis", "failure_table"]
