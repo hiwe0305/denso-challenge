@@ -365,6 +365,57 @@ def _cm(say: Say, t: Any) -> str:
     return str(int(v)) if v.is_integer() else say.num(v, 1)
 
 
+def _count(v: Any) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _order_rows(say: Say, runs: list[dict[str, Any]], std: float, ths: list[str]) -> list[str]:
+    """The order of the runs of each round at the standard and at each relaxed threshold, computed
+    here so the model never orders them itself (R2 live 29/11/2026, turn ed4a: the reviewer read
+    B_ALL's 7,5 cm count as its 10 cm one and called the order changed). ORDER rows, ties written
+    "=", and one ORDER_CHANGE row: whether a pair of runs changes places from one threshold to
+    another, the pairs that do, and the ties. Never a run of another round in an order: a round of
+    one run (M) has no ORDER row."""
+    cuts: list[tuple[str, Any]] = [(_cm(say, std), lambda r: r.get("success"))]
+    cuts += [(_cm(say, t), lambda r, t=t: (r.get("relaxed") or {}).get(t)) for t in ths]
+    by_round: dict[str, list[dict[str, Any]]] = {}
+    for r in runs:
+        if r.get("round"):
+            by_round.setdefault(str(r["round"]), []).append(r)
+    out: list[str] = []
+    for rnd, rs in by_round.items():
+        table: list[tuple[str, dict[str, int]]] = []
+        for cm, get in cuts:
+            got = {str(r["run"]): k for r in rs if (k := _count(get(r))) is not None}
+            if len(got) > 1:
+                table.append((cm, got))
+        if not table:
+            continue
+        ids = list(dict.fromkeys(i for _, got in table for i in got))
+        # a tie goes by the counts at the next thresholds, then the runs' own order: with no pair
+        # changing places, every row lists the runs in one sequence
+        key = {i: tuple(-got.get(i, -1) for _, got in table) + (ids.index(i),) for i in ids}
+        ties: list[str] = []
+        for cm, got in table:
+            groups: list[list[str]] = []
+            for i in sorted(got, key=lambda i: (-got[i], key[i])):
+                if groups and got[groups[-1][0]] == got[i]:
+                    groups[-1].append(i)
+                else:
+                    groups.append([i])
+            out.append(row("ORDER", [("round", rnd), ("cm", cm), ("order", " > ".join(" = ".join(g) for g in groups))]))
+            ties += [f"{cm} cm: {' = '.join(g)}" for g in groups if len(g) > 1]
+        swapped = []
+        for a_i, a in enumerate(ids):
+            for b in ids[a_i + 1 :]:
+                signs = {(got[a] > got[b]) - (got[a] < got[b]) for _, got in table if a in got and b in got}
+                if {1, -1} <= signs:
+                    swapped.append(f"{a} ↔ {b}")
+        out.append(row("ORDER_CHANGE", [("round", rnd), ("changes", "yes" if swapped else "no"),
+                                        ("swapped", ", ".join(swapped)), ("ties", "; ".join(ties))]))  # fmt: skip
+    return out
+
+
 def compare_runs_60(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     """Run M (repeat 0, 60 rollouts) beside the earlier round's runs on the same 60-rollout
     ladder (story.jig.compare60.ladder, Hiếu 28/11/2026): success, the relaxed thresholds,
@@ -427,6 +478,7 @@ def compare_runs_60(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     for name, cells in measures:
         lines.append(row("MEASURE", [("measure", name), *cells.items()]))
         ui_rows.append({"measure": name, **cells})
+    lines += _order_rows(say, runs, std, ths)
     for i, r in zip(ids, runs):
         dev = r.get("dev") or {}
         dn = dev.get("n")
