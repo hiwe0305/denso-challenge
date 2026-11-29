@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from test_web_ladder_render import CHROME, _render
 
-PAGE = """<!doctype html><meta charset="utf-8"><body><pre id="out">pending</pre>
+PAGE = """<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><body><pre id="out">pending</pre>
 <script>try { localStorage.setItem("fw_lang", "vi"); } catch (e) {}</script>
 <script type="module">
 import { renderTraceBox } from "/chat.js";
@@ -21,7 +21,7 @@ try {
   const turns = await (await fetch("/__fixture.json")).json();
   out.textContent = JSON.stringify(turns.map((tr) => {
     const node = renderTraceBox(tr, false);
-    return {
+    const seen = {
       summary: node.querySelector(":scope > summary").textContent,
       open: node.open,
       titles: [...node.querySelectorAll(".trace-step-title")].map((x) => x.textContent),
@@ -36,6 +36,13 @@ try {
       })),
       plain: [...node.querySelectorAll(":scope > .trace-lines > .trace-line")].map((x) => x.textContent),
     };
+    // laid out with style.css, box and draft opened: the draft's table keeps its height
+    document.body.append(node);
+    node.open = true;
+    node.querySelectorAll(".trace-draft").forEach((x) => { x.open = true; });
+    seen.draftTableHeights = [...node.querySelectorAll(".trace-draft-text .md-table-wrap")].map((x) => x.getBoundingClientRect().height);
+    node.remove();
+    return seen;
   }));
 } catch (e) { out.textContent = "ERROR " + e; }
 </script>"""
@@ -46,7 +53,7 @@ VIEWED: dict[str, Any] = {
                "args": {"round": "tray-jig-r1"}, "gist": "bảng 60 lượt: 5 run × 6 chỉ số, độ lệch, thứ tự trong vòng ở 5 ngưỡng"}],
     "reasoning": [
         {"kind": "understand", "view": {"lines": ["Câu hỏi: M đặt khay thế nào so với vòng 1?", "Định tra: So sánh 60 lượt."]}},
-        {"kind": "draft", "numbers": 12, "view": {"lines": ["Bản nháp có 12 số, chưa gửi."], "text": "**Kết luận:** M có 47/60.\n\n| Run | Tới bàn B |\n|---|---|\n| M | 47/60 |\n\n```chart\n{\"type\": \"bar\", \"title\": \"Tới bàn B\"}\n```"}},
+        {"kind": "draft", "numbers": 12, "view": {"lines": ["Bản nháp có 12 số, chưa gửi."], "text": "**Kết luận:** M có 47/60.\n\n| Run | Tới bàn B |\n|---|---|\n| M | 47/60 |\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\nLưu ý: số liệu sơ bộ, một seed, một lần train, trên mô phỏng.\n\n```chart\n{\"type\": \"bar\", \"title\": \"Tới bàn B\"}\n```"}},
         {"kind": "critique", "issues": [{}], "view": {"lines": ["1 điểm cần sửa.", "“M đứng đầu” → Xếp hạng giữa hai vòng. → Sửa: Bỏ câu. (kiểm bằng mã)"]}},
         {"kind": "revise", "changed": True, "view": {"lines": ["Mã kiểm lại bản đã sửa và cắt 1 dòng:"],
                                                     "pairs": [{"before": "- M đứng đầu; C_70 có 10/60.", "after": "- C_70 có 10/60.", "why": "Xếp hạng giữa hai vòng."}]}},
@@ -69,6 +76,8 @@ def test_each_step_shows_its_content_collapsed() -> None:
     assert draft_open is False and draft_text.startswith("Xem bản nháp") and "Kết luận: M có 47/60." in draft_text
     assert "**" not in draft_text and "|" not in draft_text and "```" not in draft_text and "chart" not in draft_text
     assert viewed["draftMd"] == [{"strong": ["Kết luận:"], "cells": ["Run", "Tới bàn B", "M", "47/60"], "charts": 0}]
+    # 4197 (29/11): in the 260 px box (md-body is a flex column) the table's wrap shrank to 0 px
+    assert len(viewed["draftTableHeights"]) == 1 and viewed["draftTableHeights"][0] > 20, viewed["draftTableHeights"]
     assert viewed["pairs"] == ["- M đứng đầu; C_70 có 10/60.→ - C_70 có 10/60.Lý do: Xếp hạng giữa hai vòng."]
     assert not [x for x in viewed["lines"] + viewed["gists"] if "=" in x or "{" in x]
     # a turn stored before the views: its counts, as before; the lookup shows no key=value when locked
