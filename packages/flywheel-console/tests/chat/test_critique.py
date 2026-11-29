@@ -1026,6 +1026,16 @@ def test_all_rollouts_over_a_band_edge_is_caught(line: str) -> None:
         "Cả 28 lượt đều hỏng ở bước đặt.",
         "Trong 28 lượt có 4 lượt trong 5 cm nhưng 24 lượt trên 5 cm.",
         "Mức 2 có 20 lượt đặt lệch nhưng chỉ 16 lượt trên 5 cm.",
+        # "less than" and "not over" phrases (review of #299): the over-word is negated
+        "Mọi lượt thành công đều cách đích ít hơn 5 cm.",
+        "Cả 28 lượt đều lệch không quá 10 cm.",
+        "Tất cả các lượt đều gần hơn 5 cm.",
+        "Cả 28 lượt đều nhỏ hơn 10 cm.",
+        "All rollouts ended less than 5 cm away.",
+        "Cả 28 lượt đều không vượt quá 5 cm.",
+        "All 28 rollouts ended no more than 5 cm away.",
+        "All 28 rollouts ended not over 5 cm from the target.",
+        "Cả 28 lượt chưa quá 5 cm.",
     ],
 )
 def test_band_counts_and_other_claims_pass(line: str) -> None:

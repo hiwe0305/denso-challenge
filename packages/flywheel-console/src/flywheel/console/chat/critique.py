@@ -1055,6 +1055,9 @@ _OVER_RX = re.compile(r"(?:trên|vượt(?: quá)?|xa hơn|hơn|quá|ngoài|>|mo
 _COUNT_RX = re.compile(r"(?<![\d.,])(?:(\d+)\s*(?:/|trong số|trong|out of|of)\s*)?(\d+)\s+(?:lượt|rollouts?|episodes?)\b", re.I)
 _ALL_RX = re.compile(r"\b(?:cả|tất cả|toàn bộ|mọi)\s+(?:(\d+)\s+)?(?:các\s+)?lượt\b"
                      r"|\b(?:all|every)\s+(?:(\d+)\s+)?(?:[a-z-]+\s+){0,2}?(?:rollouts?|episodes?)\b", re.I)  # fmt: skip
+# a word just before the over-word that turns it into "less than" / "not over": "ít hơn", "nhỏ hơn",
+# "gần hơn", "không quá", "không vượt quá", "chưa quá", "no more than", "not over"
+_UNDER_BEFORE_RX = re.compile(r"(?:\b(?:ít|nhỏ|gần|thấp|kém|không|chưa|not|no|never)|\bless)\s+$", re.I)
 _NOT_ALL_RX = re.compile(r"không phải (?:cả|tất cả|mọi)|\bnot (?:all|every)\b", re.I)
 _CLAUSE_RX = re.compile(r";\s+|,\s+")
 
@@ -1102,7 +1105,7 @@ def distance_all(answer: str, rows: Iterable[str], *, lang: str = "vi") -> list[
     out: list[Issue] = []
     for line in str(answer or "").split("\n"):
         for clause in _CLAUSE_RX.split(line):
-            over = _OVER_RX.search(clause)
+            over = next((m for m in _OVER_RX.finditer(clause) if not _UNDER_BEFORE_RX.search(clause[: m.start()])), None)
             if not over or _NOT_ALL_RX.search(clause):
                 continue
             x = _cm(over.group(1))
