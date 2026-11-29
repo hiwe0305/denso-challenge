@@ -92,7 +92,8 @@ def _screen(evs: list[tuple[str, Any]]) -> str:
 
 
 def _steps(evs: list[tuple[str, Any]]) -> list[dict[str, Any]]:
-    return [d for e, d in evs if e == "step"]
+    """The step events without their readable ``view`` (tests/chat/test_trace_view.py reads it)."""
+    return [{k: v for k, v in d.items() if k != "view"} for e, d in evs if e == "step"]
 
 
 # ------------------------------------------------------------------ 1. the path A to E
@@ -272,9 +273,13 @@ def test_a_quick_answer_is_unchanged_and_only_checked(idx: ConsolePaths, monkeyp
     assert "understand" not in rec and "critique" not in rec and "revise" not in rec
 
 
-def test_a_clean_quick_answer_has_no_step(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_clean_quick_answer_shows_its_checks(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A clean quick answer still shows what the code checked (Hiếu 29/11: the trace box says how
+    the answer was reached); the record keeps no code_checks, as before."""
     evs, _, rec = _run(idx, monkeypatch, mode="ask", draft=HEAD)
-    assert _steps(evs) == [] and "code_checks" not in rec and evs[-1][1]["unverified"] == []
+    assert _steps(evs) == [{"kind": "checks", "issues": 0}] and "code_checks" not in rec and evs[-1][1]["unverified"] == []
+    [view] = [d["view"] for e, d in evs if e == "step"]
+    assert view["lines"][0].startswith("Đối chiếu ") and view["lines"][-1] == "Không có cách nói bị cấm."
 
 
 # ------------------------------------------------------------------ 7. the record, and no held result
