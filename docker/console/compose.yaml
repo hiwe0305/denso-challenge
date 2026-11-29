@@ -7,6 +7,8 @@
 # FW_DATA=...      host data folder mounted at /fwdata (default: <repo>/fwdata)
 # FW_ENV_FILE=...  file with CKEY_* for the hosted chat (default: <repo>/.env), read at run time
 # FW_UID, FW_GID   host user that owns the files written under fwdata (default 1000:1000)
+# TZ=...           time zone of chat timestamps, the daily chat file and "built at" times
+#                  (default Asia/Ho_Chi_Minh, +07:00 like a native run; the image has tzdata)
 name: fw-console
 
 services:
@@ -28,6 +30,7 @@ services:
     environment:
       FW_ROOT: /fwdata # wins over a FW_ROOT line of the env file
       HOME: /tmp
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
       PYTHONUNBUFFERED: "1"
     volumes:
       # Read-write: the server and `fw console index` write console/index, console/chat, logs.

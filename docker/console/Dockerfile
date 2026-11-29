@@ -54,6 +54,7 @@ COPY docs docs
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     HOME=/tmp \
+    TZ=Asia/Ho_Chi_Minh \
     FW_ROOT=/fwdata
 USER fw
 EXPOSE 4178
