@@ -67,7 +67,7 @@ SYSTEM = (
     "(3) When the question asks why (vì sao, tại sao, why) and the rows have ORIGIN or ORIGIN_STEP, add a bold line '<run> đến từ đâu:' / 'Where <run> comes from:' with at most two bullets: what the earlier round found (carried to table B versus placed within tolerance) and what this round changed (scene, data, training steps). It says where the result comes from, never a proven cause. "
     "(4) One line starting 'Lưu ý:' (Vietnamese) or 'Note:' (English) only when a limit changes the reading, such as a different scene or scorer, preliminary numbers or no control run. "
     "(5) Next steps only when the question asks what to do, as one bold 'Việc nên làm:' / 'Next step:' line after the facts (never the first line), taken from the OPTION or NEXT rows; never offer a ticket or intervention the rows mark closed or handled. "
-    "(6) No source line: the interface shows the sources. No rule numbers (luật 1, rule 2) and no internal ids (failure codes such as L-PLACE-POSE, job or session ids, cluster ids unless the user asks about clusters). "
+    "(6) No source line: the interface shows the sources. Ids (seed, episode index i, step id) are written exactly as the rows give them, digits only: 'seed 1000103', never '1.000.103' or '1,000,103'. No rule numbers (luật 1, rule 2) and no internal ids (failure codes such as L-PLACE-POSE, job or session ids, cluster ids unless the user asks about clusters). "
     "(7) Short: about 120 words, at most 200. "
     # V0 of design 0.3 §7: the assistant gives the links, never what a video shows
     "VIDEO. When the user asks for a rollout's video and ROLLOUT rows carry video_left / video_right, list each rollout (run, level, seed, repeat, outcome) "
@@ -786,7 +786,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     def _gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None, md: bool) -> Iterator[tuple[str, dict[str, Any]]]:
         """Stream one generation; leaves (content, calls, tin, tout) in ``out``."""
         live.clear()
-        words = wording.Stream()  # "M đạt 136/180" is sent as "M: 136/180" (W1)
+        # "M đạt 136/180" is sent as "M: 136/180" (W1); "seed 1.000.103" as "seed 1000103"
+        words = wording.Stream(wording.ids_in(evidence))
         held[:] = [words]
         for kind, val in _call_gen(m_list, sch):
             if kind == "think":
@@ -853,7 +854,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             if not tcalls or rnd == max_rounds:
                 # the last round offers no tools: calls parsed from text markup are ignored too
                 if content.strip():
-                    answer_parts.append(wording.fix(content))
+                    answer_parts.append(wording.fix(content, wording.ids_in(evidence)))
                 break
             # a round that asks for tools: run them; any preamble text is dropped
             tool_rounds += 1
@@ -938,7 +939,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             tr["tokens_in"] += tin
             tr["tokens_out"] += tout
             if content.strip() and not looks_internal(content):
-                answer_parts.append(wording.fix(content))
+                answer_parts.append(wording.fix(content, wording.ids_in(evidence)))
     except TimeoutError:
         # the cap cut the turn: say so, keep what was written, and record it as an error (A6)
         partial = ("".join(answer_parts) + "".join(live) + "".join(w.flush() for w in held)).strip()
