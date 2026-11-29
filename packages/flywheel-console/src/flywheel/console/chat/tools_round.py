@@ -119,6 +119,10 @@ AFTER_RX = re.compile(
 _FIGURE_RX = re.compile(r"\d+\s*/\s*\d+|\d+(?:[.,]\d+)?\s*%")
 _CONFIRM_RX = re.compile(r"phải không|đúng không|có phải|đúng chứ|\bchỉ\b|right\?|isn't it|is it true|correct\?|\bonly\b|confirm", re.I)
 _ROUND1_RX = re.compile(r"vòng 1|vòng này|round 1|this round|tray-r1|\bmới\b|\bnew\b|lần 2|second", re.I)
+# ... but a range of counts ("5–10/60") or a question that asks why, or for an analysis of the
+# round, is about round 1 as a whole, not a figure offered for a held run (L2, Hiếu 29/11/2026)
+_RANGE_FIGURE_RX = re.compile(r"\d+\s*(?:–|-|—|đến|tới|to)\s*\d+\s*/\s*\d+", re.I)
+_WHOLE_RX = re.compile(r"vì sao|tại sao|phân tích|\bwhy\b|\banaly[sz]", re.I)
 
 
 def held_runs() -> list[str]:
@@ -155,6 +159,8 @@ def asks_held(question: Any) -> bool:
         return False
     if any(_word_in(h, q) for h in _held_names()) or AFTER_RX.search(q):
         return True
+    if _RANGE_FIGURE_RX.search(q) or _WHOLE_RX.search(q):
+        return False  # round 1 as a whole; a held run named or "thi lại" was caught above
     if _FIGURE_RX.search(q) and _CONFIRM_RX.search(q) and _ROUND1_RX.search(q):
         shown = [str(x.get("id")) for r in manifest().get("rounds") or [] for x in r.get("runs") or []
                  if x.get("id") not in held]  # fmt: skip
