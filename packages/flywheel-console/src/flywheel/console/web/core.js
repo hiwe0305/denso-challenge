@@ -1330,6 +1330,7 @@ export function renderStatStrip(items) {
         el("div", { className: "label", text: it.label }),
         el("b", { text: it.value }),
         it.sub ? el("small", { text: it.sub }) : null,
+        it.note ? el("small", { text: it.note }) : null,
       ])
     )
   );

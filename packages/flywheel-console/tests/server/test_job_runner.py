@@ -395,3 +395,25 @@ def test_cancel_stops_a_job_left_by_an_earlier_server(rn: ConsolePaths) -> None:
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_agent_stats_count_every_finished_run_of_the_console(
+    rn: ConsolePaths, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#/qa tile: runs_total and findings_total count every finished agentqa.run job of this
+    console's job folder, whatever model wrote the report; failed jobs are not runs."""
+
+    def job(jid: str, state: str, model: str, findings: int) -> dict[str, Any]:
+        out = tmp_path / jid
+        out.mkdir()
+        rep = {"model": {"name": model}, "findings": [{}] * findings}
+        (out / "reports.jsonl").write_text(json.dumps(rep) + "\n")
+        return {"id": jid, "kind": "agentqa.run", "state": state, "ended": jid,
+                "outputs": {"out": str(out), "input": str(tmp_path / "in.json")}}  # fmt: skip
+
+    jobs = [job("j-1", "ok", "model-a", 2), job("j-2", "ok", "x-nemotron-y", 1),
+            job("j-3", "failed", "model-a", 5)]  # fmt: skip
+    monkeypatch.setattr(runner, "JOBREG", {j["id"]: j for j in jobs})
+    st = runner.agent_stats()
+    assert (st["runs_total"], st["findings_total"]) == (2, 3)
+    assert (st["nemotron_runs"], st["findings"]) == (1, 1)
