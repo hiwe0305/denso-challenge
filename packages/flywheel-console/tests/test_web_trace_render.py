@@ -1,0 +1,67 @@
+# ruff: noqa: E501  (expected view lines stay on one line each)
+"""Render "Quá trình suy luận" (``renderTraceBox`` of chat.js) in headless Chrome from a turn with
+the readable views chat/trace_view.py sends, and from a turn stored before them (counts only).
+
+Hiếu, 29/11/2026: each step shows its content, not only its name; the box stays collapsed and the
+header keeps "N bước · M số đã đối chiếu". Skipped when no Chrome is installed."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from test_web_ladder_render import CHROME, _render
+
+PAGE = """<!doctype html><meta charset="utf-8"><body><pre id="out">pending</pre>
+<script>try { localStorage.setItem("fw_lang", "vi"); } catch (e) {}</script>
+<script type="module">
+import { renderTraceBox } from "/chat.js";
+const out = document.getElementById("out");
+try {
+  const turns = await (await fetch("/__fixture.json")).json();
+  out.textContent = JSON.stringify(turns.map((tr) => {
+    const node = renderTraceBox(tr, false);
+    return {
+      summary: node.querySelector(":scope > summary").textContent,
+      open: node.open,
+      titles: [...node.querySelectorAll(".trace-step-title")].map((x) => x.textContent),
+      gists: [...node.querySelectorAll(".agent-step .step-args-preview")].map((x) => x.textContent),
+      lines: [...node.querySelectorAll(".trace-step .trace-line")].map((x) => x.textContent),
+      pairs: [...node.querySelectorAll(".trace-pair")].map((x) => x.textContent),
+      drafts: [...node.querySelectorAll(".trace-draft")].map((x) => [x.open, x.textContent]),
+      plain: [...node.querySelectorAll(":scope > .trace-lines > .trace-line")].map((x) => x.textContent),
+    };
+  }));
+} catch (e) { out.textContent = "ERROR " + e; }
+</script>"""
+
+VIEWED: dict[str, Any] = {
+    "kind": "chat", "question": "R2", "traceRound": "tray-jig-r1", "groundedCount": 31, "unverified": [],
+    "steps": [{"callId": "c0", "name": "compare_runs_60", "label": "So sánh 60 lượt", "rows": 23, "ms": 12, "ok": True,
+               "args": {"round": "tray-jig-r1"}, "gist": "bảng 60 lượt: 5 run × 6 chỉ số, độ lệch, thứ tự trong vòng ở 5 ngưỡng"}],
+    "reasoning": [
+        {"kind": "understand", "view": {"lines": ["Câu hỏi: M đặt khay thế nào so với vòng 1?", "Định tra: So sánh 60 lượt."]}},
+        {"kind": "draft", "numbers": 12, "view": {"lines": ["Bản nháp có 12 số, chưa gửi."], "text": "**Kết luận:** M có 47/60."}},
+        {"kind": "critique", "issues": [{}], "view": {"lines": ["1 điểm cần sửa.", "“M đứng đầu” → Xếp hạng giữa hai vòng. → Sửa: Bỏ câu. (kiểm bằng mã)"]}},
+        {"kind": "revise", "changed": True, "view": {"lines": ["Mã kiểm lại bản đã sửa và cắt 1 dòng:"],
+                                                    "pairs": [{"before": "- M đứng đầu; C_70 có 10/60.", "after": "- C_70 có 10/60.", "why": "Xếp hạng giữa hai vòng."}]}},
+    ],
+}  # fmt: skip
+OLD = {"kind": "chat", "question": "q", "traceRound": "tray-r1", "groundedCount": 4, "unverified": ["95 %"],
+       "steps": [{"callId": "c0", "name": "round_report", "label": "Báo cáo vòng", "rows": 9, "ms": 3, "ok": True, "args": {"run": "C_70"}}],
+       "reasoning": [{"kind": "checks", "issues": 2}]}  # fmt: skip
+
+
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
+def test_each_step_shows_its_content_collapsed() -> None:
+    viewed, old = _render("vi", page=PAGE, fixture=[VIEWED, OLD])
+    assert viewed["summary"] == "💭 Quá trình suy luận · 5 bước · 31 số đã đối chiếu" and viewed["open"] is False
+    assert viewed["titles"] == ["Hiểu câu hỏi", "Tra cứu", "Bản nháp", "Tự phản biện", "Đã sửa"]
+    assert viewed["gists"] == ["bảng 60 lượt: 5 run × 6 chỉ số, độ lệch, thứ tự trong vòng ở 5 ngưỡng"]
+    assert "Câu hỏi: M đặt khay thế nào so với vòng 1?" in viewed["lines"]
+    assert viewed["drafts"] == [[False, "Xem bản nháp**Kết luận:** M có 47/60."]]
+    assert viewed["pairs"] == ["- M đứng đầu; C_70 có 10/60.→ - C_70 có 10/60.Lý do: Xếp hạng giữa hai vòng."]
+    assert not [x for x in viewed["lines"] + viewed["gists"] if "=" in x or "{" in x]
+    # a turn stored before the views: its counts, as before; the lookup shows no key=value when locked
+    assert old["summary"] == "💭 Quá trình suy luận · 2 bước · 4 số đã đối chiếu"
+    assert old["plain"][-2:] == ["Kiểm bằng mã: 2 điểm", "Đối chiếu số: 4 khớp, 1 chưa khớp"]
