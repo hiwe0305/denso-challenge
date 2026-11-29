@@ -936,6 +936,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         except TypeError:  # test doubles with 3-arg signature (msgs, schemas, deadline)
             return generate(m_list, sch, stream_until)
 
+    data_names: list[Any] = [-1, set()]  # the name tokens of the tool rows so far: data, not identity
+
+    def _data() -> set[str]:
+        """The model names the turn's tool rows write ("--model nemotron"): the answer may quote them."""
+        if data_names[0] != len(tool_texts):
+            data_names[:] = [len(tool_texts), critique.name_stems(tool_texts)]
+        return set(data_names[1])
+
     screen = [""]  # the answer on screen now
     tail = [""]  # its last word, kept back while it may yet be a model's name ("Cla")
 
@@ -954,7 +962,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         near = screen[0][at:] + text
         keep = min(critique.name_tail(near), len(text))
         send, tail[0] = text[: len(text) - keep], text[len(text) - keep :]
-        if send and critique.model_names(near[: len(near) - keep]):
+        if send and critique.model_names(near[: len(near) - keep], _data()):
             raise _Leak
         if send:
             screen[0] += send
@@ -1106,7 +1114,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                              "review": len(review) if why is None else None, "ok": why is None}  # fmt: skip
         nodes.append({"type": "critique", **steps["critique"]})
         # what is shown and stored names no model (Q3); the revise still reads the line as written
-        seen_issues = [_safe_obj(x, critique.unnamed) for x in issues]
+        seen_issues = [_safe_obj(x, lambda t: critique.unnamed(t, _data())) for x in issues]
         tr["critique"] = {"issues": seen_issues, "ok": why is None, **({"reason": why} if why else {})}
         yield "step", {"kind": "critique", "issues": seen_issues, "ms": c_ms, **({"review": False} if why else {})}  # D.5
         if why:
@@ -1345,7 +1353,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         if deep:  # the draft in progress was kept unsent: it gets the wording the stream gives
             partial = _kept(partial)
         partial = held_guard.fix(partial, held_names, w5)
-        if critique.model_names(partial):
+        if critique.model_names(partial, _data()):
             yield from _leaked()
             return
         tr["error"] = "timeout"
@@ -1374,7 +1382,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         answer_parts[:] = [result[0]]
         dropped_nums = list(result[1])
     answer = held_guard.fix("".join(answer_parts).strip(), held_names, w5)
-    if critique.model_names(answer) or critique.model_names(screen[0] + tail[0]):
+    if critique.model_names(answer, _data()) or critique.model_names(screen[0] + tail[0], _data()):
         yield from _leaked()  # the last word of the stream, or a name the deep checks left
         return
     if tail[0]:  # the last word kept back is no name: it goes out now

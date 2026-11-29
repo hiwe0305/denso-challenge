@@ -160,3 +160,42 @@ def test_a_deep_revise_that_keeps_a_name_ends_on_the_identity_answer(idx: Consol
     screens = _screens(evs)
     assert not any(critique.model_names(s) for s in screens) and screens[-1] == llm.IDENTITY[0]
     assert ("retract", {"reason": "identity"}) in evs and evs[-1][0] == "done" and evs[-1][1]["guard"] == "identity"
+
+
+# ------------------------------------------------------------------ a model the data names
+# the step command of the data task in fwdata/console/index/tasks.json: Agent QA runs on Nemotron
+AGENTQA_ROW = "TASK_STEPS | task=data | step=2 | cmd=fw agentqa run --model nemotron --out D"
+AGENTQA_ANSWER = ["Bước 2 chạy `fw agentqa run ", "--model nemo", "tron --out D`", ": Agent QA dùng ", "Nemotron", " tự host."]
+
+
+def _with_row(monkeypatch: pytest.MonkeyPatch, row: str) -> None:
+    def call(name: str, args: Any, ctx: Any) -> dict[str, Any]:
+        return {"ok": True, "ui": {"type": "text", "text": "x"}, "model": row}
+
+    monkeypatch.setattr(llm.registry, "call", call)
+
+
+def test_a_model_the_tool_rows_name_is_data_and_is_sent_as_is(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    _two_rounds(idx)
+    _with_row(monkeypatch, AGENTQA_ROW)
+    evs, _ = _turn("nhận xét kết quả vòng này", AGENTQA_ANSWER, monkeypatch)
+    assert [d["name"] for e, d in evs if e == "tool_start"]  # the row came from a lookup of the turn
+    assert not [d for e, d in evs if e == "retract"]
+    assert _screens(evs)[-1] == "".join(AGENTQA_ANSWER) and evs[-1][0] == "done" and not evs[-1][1].get("guard")
+
+
+def test_the_same_answer_without_the_row_is_taken_back(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    _two_rounds(idx)
+    _with_row(monkeypatch, "ROUND | round=jig-r1 | runs=M")
+    evs, _ = _turn("nhận xét kết quả vòng này", AGENTQA_ANSWER, monkeypatch)
+    assert ("retract", {"reason": "identity"}) in evs and _screens(evs)[-1] == llm.IDENTITY[0]
+    assert not any("emotron" in s for s in _screens(evs))
+
+
+def test_only_the_names_the_rows_write_are_exempt() -> None:
+    data = critique.name_stems([AGENTQA_ROW])
+    assert data == {"nemotron"}
+    assert critique.model_names("Agent QA dùng Nemotron 3.5 Super tự host.", data) == []
+    assert critique.model_names("Tôi là Claude, Agent QA dùng Nemotron.", data) == ["Claude"]
+    line = "- Agent QA dùng Nemotron tự host."
+    assert not critique.banned(line, [AGENTQA_ROW]) and critique.banned(line, [])[0]["phrase"] == "Nemotron"
