@@ -15,7 +15,7 @@ import pytest
 from chat_index import make_idx  # noqa: F401
 from flywheel.console.chat import charts, llm, registry
 from flywheel.console.paths import ConsolePaths
-from test_analysis import _body, _hosted, _two_rounds
+from test_analysis import _body, _hosted, _side_call, _two_rounds
 
 SPEC = {"type": "bar", "title": "Thành công theo run", "unit": "lượt", "x": ["C_ALL", "C_70", "B_ALL", "B_70"],
         "series": [{"name": "tray-r1", "data": [5, 10, 6, 7]}]}  # fmt: skip
@@ -117,6 +117,9 @@ def test_a_deep_turn_may_read_several_lookups_in_a_row(idx: ConsolePaths, monkey
     calls = iter([[{"name": "failure_table", "arguments": {}}], [{"name": "train_progress", "arguments": {}}], []])
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
+        if _side_call(msgs):  # the self-critique calls of the deep turn
+            yield "end", ("", [], 1, 1)
+            return
         offered.append([s["function"]["name"] for s in schemas or []])
         tc = next(calls)
         text = "" if tc else "**Kết luận** Run M 136/180."
