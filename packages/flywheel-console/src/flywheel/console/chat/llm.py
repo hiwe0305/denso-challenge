@@ -26,7 +26,7 @@ from typing import Any
 from flywheel.console.paths import active
 from flywheel.console.server import runner
 
-from . import charts, critique, held_guard, providers, registry, tools_round, wording
+from . import charts, critique, held_guard, providers, registry, tools_round, trace_view, wording
 from .common import HOSTED, UNREADABLE, ManifestUnreadable, fail, hidden_runs, withheld_runs
 from .numbers import numbers_any, unsupported_any
 from .tools_ops import all_jobs
@@ -1064,6 +1064,16 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         """A text the model wrote, as it may be shown or stored: no held result in it."""
         return held_guard.fix(str(text or ""), held_names, w5)
 
+    try:
+        _gone = hidden_runs()
+        _hidden: Any = _gone.mentions
+    except ManifestUnreadable:
+        _hidden = None
+
+    def _vg() -> trace_view.Guard:
+        """The answer's guards for what the trace box shows of a step (held, hidden, model names, row names)."""
+        return trace_view.Guard(held_fix=_safe, hidden=_hidden, data=_data(), names=critique.sections(tool_texts))
+
     lg = tool_ctx["lang"]
 
     def _checks(text: str) -> list[dict[str, Any]]:
@@ -1078,7 +1088,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         final = plan["text"]
         tr["fallback"] = {"at": at, "reason": why, "dropped": plan["dropped"],
                           **{k: plan[k] for k in ("kept", "cut") if plan[k]}}  # fmt: skip
-        yield "step", {"kind": "fallback", "at": at, "reason": why}
+        view = trace_view.revise_view([], draft_h, final, code, _vg(), lg)
+        yield "step", {"kind": "fallback", "at": at, "reason": why, "view": view}
         yield from _replay(final)
         result[:] = [final, plan["unverified"]]
 
@@ -1118,7 +1129,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         # what is shown and stored names no model (Q3); the revise still reads the line as written
         seen_issues = [_safe_obj(x, lambda t: critique.unnamed(t, _data())) for x in issues]
         tr["critique"] = {"issues": seen_issues, "ok": why is None, **({"reason": why} if why else {})}
-        yield "step", {"kind": "critique", "issues": seen_issues, "ms": c_ms, **({"review": False} if why else {})}  # D.5
+        yield "step", {"kind": "critique", "issues": seen_issues, "ms": c_ms, **({"review": False} if why else {}),
+                       "view": trace_view.critique_view(seen_issues, _vg(), lg, review=why is None)}  # D.5
         if why:
             yield from _fallback("critique", why, draft_h, code, result)
             return
@@ -1126,7 +1138,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             steps["revise"] = {"ms": 0, "tokens_in": 0, "tokens_out": 0, "changed": False}
             nodes.append({"type": "revise", **steps["revise"]})
             tr["revise"] = {"changed": False}
-            yield "step", {"kind": "revise", "changed": False}
+            yield "step", {"kind": "revise", "changed": False,
+                           "view": {"lines": ["Không cần sửa." if lg == "vi" else "Nothing to fix."]}}
             yield from _replay(draft_h)
             result[:] = [draft_h, []]
             return
@@ -1161,7 +1174,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         revised_h = _safe(_kept(content))
         if revised_h != _kept(content):
             tr["held_rewrite"] = True
-        plan = critique.plan_drops(revised_h, _checks(revised_h))  # still wrong after the revise
+        rv_issues = _checks(revised_h)
+        plan = critique.plan_drops(revised_h, rv_issues)  # still wrong after the revise
         final, drop = plan["text"], plan["dropped"]
         if final != revised_h:
             yield from _say("retract", {"reason": "checks"})
@@ -1173,7 +1187,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         nodes.append({"type": "revise", **steps["revise"]})
         tr["revise"] = {"changed": True, "fixed": fixed, "dropped": drop, **{k: plan[k] for k in ("kept", "cut") if plan[k]},
                         **({"text": revised_h} if final != revised_h or plan["kept"] else {})}  # fmt: skip
-        yield "step", {"kind": "revise", "changed": True, "fixed": fixed, "dropped": drop, "kept": plan["kept"], "cut": plan["cut"], "ms": e_ms}
+        yield "step", {"kind": "revise", "changed": True, "fixed": fixed, "dropped": drop, "kept": plan["kept"], "cut": plan["cut"], "ms": e_ms,
+                       "view": trace_view.revise_view(fixed, revised_h, final, rv_issues, _vg(), lg)}
         result[:] = [final, plan["unverified"]]
 
     out: list[Any] = ["", [], 0, 0]
@@ -1204,7 +1219,9 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         note = _understand_note(tr["understand"])
         if note:
             msgs[q_at]["content"] = str(msgs[q_at]["content"]) + "\n\n" + note
-        yield "step", {"kind": "understand", **tr["understand"], "ms": u_ms, "ok": u_why is None}
+        planned = [registry.tool_label(n, lg) for n in prefetch]
+        yield "step", {"kind": "understand", **tr["understand"], "ms": u_ms, "ok": u_why is None,
+                       "view": trace_view.understand_view(tr["understand"], planned, _vg(), lg)}
     try:
         for rnd in range(max_rounds + 1):
             offered = registry.schemas(context.get("route"), names) if rnd < max_rounds and not answer_only else None
@@ -1310,6 +1327,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 ev: dict[str, Any] = {
                     "call_id": cid, "name": name, "label": step_label, "ms": ms, "ok": res["ok"], "ui": res["ui"],
                     "model_chars": len(res["model"]), "rows": rows_of(res["model"]),
+                    "gist": trace_view.tool_gist(name, res["model"], known, _vg(), lg),
                 }  # fmt: skip
                 if res_round:
                     ev["round"] = res_round
@@ -1383,7 +1401,9 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         gens = [n for n in nodes if n.get("type") == "generation" and not n.get("by_code")]
         steps["draft"] = {"ms": sum(int(n.get("ms") or 0) for n in gens), "tokens_in": sum(int(n.get("tokens_in") or 0) for n in gens),
                           "tokens_out": sum(int(n.get("tokens_out") or 0) for n in gens)}  # fmt: skip
-        yield "step", {"kind": "draft", "numbers": len(numbers_any(draft)), "ms": steps["draft"]["ms"]}
+        n_draft = len(numbers_any(draft))
+        yield "step", {"kind": "draft", "numbers": n_draft, "ms": steps["draft"]["ms"],
+                       "view": trace_view.draft_view(draft, n_draft, _vg(), lg)}
         result: list[Any] = [draft, []]
         try:
             yield from _self_critique(draft, result)
@@ -1418,7 +1438,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         unverified += [t for t in dict.fromkeys(i["number"] for i in num_issues) if t not in unverified]
         if num_issues or others:
             tr["code_checks"] = [_safe_obj(_issue_record(i), _safe) for i in num_issues + others]
-            yield "step", {"kind": "checks", "issues": len(num_issues) + len(others)}
+        view = trace_view.checks_view(numbers, unverified, num_issues + others, _vg(), lg)
+        yield "step", {"kind": "checks", "issues": len(num_issues) + len(others), "view": view}
     # a number found only in a result of another round: not checked against this round
     elsewhere = [n["text"] for n in ground(answer, other_round) if n["grounded"]] if other_round else []
     mismatch = [t for t in unverified if t in elsewhere]
