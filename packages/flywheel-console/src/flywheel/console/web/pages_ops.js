@@ -2329,7 +2329,9 @@ export function renderQaPage() {
         );
       };
 
-      const bench = story.demo && story.demo.qa_bench ? story.demo.qa_bench : null;
+      // The bench is a result of the QA system, not of a round: its own task-level key
+      // (story.qa_bench, seed/tasks.yaml), so it shows on every round of the task.
+      const bench = story.qa_bench && story.qa_bench.source ? story.qa_bench : null;
       // Aborted train attempts (".attempt1" folders) are not QA artefacts worth showing.
       const shownArtifacts = (Array.isArray(artifacts) ? artifacts : []).filter(
         (a) => a && !/\.attempt\d*(?:\/|$)/.test(String(a.path || ""))

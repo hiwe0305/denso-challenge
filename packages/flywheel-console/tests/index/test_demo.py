@@ -207,3 +207,18 @@ def test_demo_block_in_story(fw: ConsolePaths, tmp_path: Path) -> None:
     assert d["diagnose"]["tickets"] == {"DA-38": ["c4", "c5"], "DA-37": ["c6", "c7"]}
     # every group that has content names its source
     assert all(v.get("source") for v in d.values() if isinstance(v, dict) and v)
+
+
+def test_qa_bench_is_a_task_key_every_round_shows(fw: ConsolePaths, tmp_path: Path) -> None:
+    """The QA bench is a result of the QA system, not of one round: its own story key, listed by
+    the task (seed/tasks.yaml), so #/qa shows it on tray-jig-r1 too, without the round-1 fields
+    of story.demo."""
+    out = tmp_path / "out"
+    story.build(fw, out)
+    data = json.loads((out / "story.json").read_text())
+    assert data["qa_bench"] == data["demo"]["qa_bench"]
+    assert data["qa_bench"]["code_layer"]["caught"] == 30
+    m = tasks.load(fw)
+    assert "story.qa_bench" in m.task("tray").index
+    assert all("story.qa_bench" not in r.index for r in m.rounds)
+    assert "story.demo" not in m.round("tray-jig-r1").index  # round-1 demo fields stay out

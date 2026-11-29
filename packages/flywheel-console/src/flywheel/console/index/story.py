@@ -692,6 +692,8 @@ def build(paths: ConsolePaths, out: Path) -> dict[str, int]:
         "round": round_cited,
         "follow": _follow(fw, eval_dir, rnd.follow) if rnd and eval_dir else {},
         "demo": demo_block,
+        # the QA bench is not a round's result: its own key, listed by the task (tasks.yaml)
+        "qa_bench": demo.qa_bench(demo_cited.get("qa") or {}),
         "jig": jig_block,
         "diag": diag,
         "timeline": events,
@@ -704,9 +706,7 @@ def build(paths: ConsolePaths, out: Path) -> dict[str, int]:
     (out / "story.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
+    blocks = ("ds", "eval", "pair", "round", "follow", "demo", "qa_bench", "jig", "diag", "latest")
     return {
-        k: len(v)
-        for k, v in data.items()
-        if isinstance(v, (list, dict))
-        and k not in ("ds", "eval", "pair", "round", "follow", "demo", "jig", "diag", "latest")
+        k: len(v) for k, v in data.items() if isinstance(v, (list, dict)) and k not in blocks
     } | {"ds_rows": len(ds.get("rows", [])), "pair_runs": len(data["pair"].get("runs", []))}
