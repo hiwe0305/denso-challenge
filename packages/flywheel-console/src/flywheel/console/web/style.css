@@ -2645,6 +2645,11 @@ main {
   max-height: 260px;
   overflow: auto;
 }
+/* md-body is a flex column: under a max-height its items would shrink, and a table's wrap
+   (overflow set) shrinks to 0 px; keep each item its own height and scroll the box */
+.trace-draft-text > * {
+  flex-shrink: 0;
+}
 
 /* Vertical Agent Tool-Call Timeline */
 .agent-steps {
