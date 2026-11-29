@@ -90,7 +90,7 @@ def test_the_ladder_cell_is_repeat_0_and_the_note_gives_repeats_1_and_2(tmp_path
     by = {r["run"]: r for r in lad["runs"]}
     assert by["M"]["reach_b"] == 54 and by["C_70"]["reach_b"] == 50
     vi, en = lad["reach_b_rule"]["vi"], lad["reach_b_rule"]["en"]
-    assert vi.endswith("Run M (lần lặp 0) theo luật đồ gá: tâm khay trong mặt bàn B và đáy khay cao không quá chiều cao gờ dẫn, nên khay tựa trên gờ dẫn của đồ gá vẫn tính là trên bàn B; không so ngang được với số onb.py 3 cm của vòng 1. Hình học: test fixture geometry. Số đo: fwdata/tray/eval/jig-m/on-table-b.json; lần lặp 1–2: 56, 51.")
+    assert vi.endswith("Run M (lần lặp 0) theo luật đồ gá: tâm khay trong mặt bàn B và đáy khay cao không quá chiều cao gờ dẫn, nên khay tựa trên gờ dẫn của đồ gá vẫn tính là trên bàn B; không so ngang được với số onb.py 3 cm của vòng 1. Số đo: fwdata/tray/eval/jig-m/on-table-b.json; lần lặp 1–2: 56, 51.")
     assert en.endswith("Run M (repeat 0) by the jig rule: tray centre inside table B's top and its underside no higher than the guides, so a tray resting on the jig's guides counts as on table B; not like-for-like with round 1's onb.py 3 cm count. Geometry: test fixture geometry. Measured in fwdata/tray/eval/jig-m/on-table-b.json; repeats 1–2: 56, 51.")
     assert "chưa có số đo" not in vi and "Run M chưa có" not in vi and "no count" not in en
     assert vi.startswith("Tới bàn B: khay nằm trên bàn B ở cuối lượt (onb.py")
