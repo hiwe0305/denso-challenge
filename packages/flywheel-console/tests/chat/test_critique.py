@@ -716,3 +716,44 @@ def test_only_a_wrong_number_or_an_uncut_line_makes_numbers_unverified() -> None
     p = plan(lone, {"kind": "causation", "line": lone, "phrase": "Vì đồ gá nên"})
     # no clean cut, the line stays as it was: its numbers stay unverified
     assert p["kept"] == [lone] and p["text"] == lone and p["unverified"] == critique.numbers_of([lone])
+
+
+@pytest.mark.parametrize("item", _FX["cut_clause"], ids=[x["case"] for x in _FX["cut_clause"]])
+def test_a_cut_ranking_unit_takes_its_hanging_lead_along(item: dict[str, Any]) -> None:
+    """R2 live on 4178 (29/11, master bd0c2250, turn t-20261129-174539-aac6): the cut of "M vẫn giữ vị
+    trí cao nhất trong bảng" left "…với vòng 1; khi nới ngưỡng." A ";" unit goes whole, with its
+    "; ", when its clause cut would leave only "khi nới ngưỡng"."""
+    runs = critique.known_runs()
+    issues = critique.check_numbers(item["answer"], item["rows"], runs) + critique.banned(item["answer"], item["rows"])
+    plan = critique.plan_drops(item["answer"], issues)
+    first = plan["text"].split("\n")[0]
+    assert first == item["conclusion"] and first.endswith("với vòng 1.")
+    assert plan["dropped"] == [] and plan["unverified"] == []
+
+
+def test_a_unit_never_ends_on_a_subordinate_lead() -> None:
+    sentence, clause = critique._kind_hit({"ranking"})
+
+    def cut(text: str) -> str | None:
+        return critique._cut_text(text, sentence, clause, whole=True)
+
+    # the unit after ";" goes whole; the one before stands alone
+    assert cut("M khác cảnh nên không so ngang được; khi nới ngưỡng, M cao nhất trong bảng.") == "M khác cảnh nên không so ngang được."
+    assert cut("M khác cảnh; if the bar is relaxed, M is the best in the table.") == "M khác cảnh."
+    # a clause cut inside a unit that leaves a whole clause stays a clause cut (#281)
+    assert cut("M đạt 47/60, tỉ lệ cao nhất trong bảng; nhưng khác cảnh nên không xếp hạng.") == "M đạt 47/60; nhưng khác cảnh nên không xếp hạng."
+    # the first unit goes: no "nhưng" left in front
+    assert cut("Khi nới ngưỡng, M cao nhất trong bảng; nhưng M khác cảnh.") == "M khác cảnh."
+    # a lone unit whose only kept piece is a subordinate lead leaves nothing clean
+    assert cut("Khi nới ngưỡng, M cao nhất trong bảng.") is None
+    # a lead with its own main clause ("thì") is not hanging
+    assert cut("Khi nới ngưỡng thì M vẫn đạt 51/60, cao nhất trong bảng.") == "Khi nới ngưỡng thì M vẫn đạt 51/60."
+    for t in ("nới ngưỡng; khi", "M tốt, nếu"):
+        assert not critique._DANGLING_RX.sub("", t).rstrip().endswith(("khi", "nếu")), t
+
+
+def test_a_name_that_holds_the_end_mark_is_found_in_the_last_unit() -> None:
+    # O1 of the p3 run: the name is "exit_code=0." with the sentence's period
+    ln = "- Không có chuỗi thời gian tốc độ để đánh giá tốc độ trong suốt run; run kết thúc đủ 100000 bước với exit_code=0."
+    plan = critique.plan_drops(ln, [{"check": "banned", "kind": "internal", "line": ln, "phrase": "exit_code=0.", "phrases": ["exit_code=0."]}])
+    assert plan["text"] == "- Không có chuỗi thời gian tốc độ để đánh giá tốc độ trong suốt run."
