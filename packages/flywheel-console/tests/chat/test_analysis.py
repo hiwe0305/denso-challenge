@@ -287,6 +287,12 @@ def _hosted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FW_CHAT_API_KEY", "k")
 
 
+def _side_call(msgs: Any) -> bool:
+    """A self-critique call of a deep turn (understand or review), not a draft or the revise."""
+    head = str((msgs or [{}])[0].get("content") or "")
+    return head == llm.UNDERSTAND or head.startswith(llm.REVIEW[:60])
+
+
 def _body(q: str, rnd: str = "jig-r1", mode: str = "ask") -> dict[str, Any]:
     return {"messages": [{"role": "user", "content": q}], "mode": mode,
             "context": {"route": "#/home", "task": "tray", "round": rnd}}  # fmt: skip
@@ -357,7 +363,8 @@ def test_deep_analysis_always_starts_from_the_round_report(idx: ConsolePaths, mo
     seen: list[Any] = []
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
-        seen.append((schemas, deadline, a))
+        if not _side_call(msgs):  # the draft calls only, not the self-critique ones
+            seen.append((schemas, deadline, a))
         yield "end", ("**Số liệu** run M ...", [], 1, 1)
 
     monkeypatch.setattr(llm, "generate", gen)

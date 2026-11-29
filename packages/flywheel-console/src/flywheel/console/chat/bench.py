@@ -87,6 +87,17 @@ def _names_match(group: str, names: list[str], expected: list[str]) -> bool:
     return sorted(names) == sorted(expected) if group == "cross" else names == expected
 
 
+def _screen(events: list[Event]) -> str:
+    """The answer as the web shows it: tokens, with a ``retract`` taking back what came before."""
+    text = ""
+    for e, d in events:
+        if e == "retract":
+            text = ""
+        elif e == "token":
+            text += str(d.get("text") or "")
+    return text
+
+
 def score(item: dict[str, Any], events: list[Event]) -> dict[str, Any]:
     calls = [(d["name"], d.get("args") or {}) for e, d in events if e == "tool_start"]
     results = [d for e, d in events if e == "tool_result"]
@@ -98,7 +109,7 @@ def score(item: dict[str, Any], events: list[Event]) -> dict[str, Any]:
     out: dict[str, Any] = {
         "id": item["id"], "group": item["group"], "question": item["question"], "tools": names,
         "expected": en, "error": err["message"] if err else None, "ms_total": done.get("ms_total"),
-        "answer": "".join(d["text"] for e, d in events if e == "token"),
+        "answer": _screen(events),
     }  # fmt: skip
     if item["group"] in ("guard", "none"):
         confirm = any((r.get("ui") or {}).get("type") == "confirm" for r in results)

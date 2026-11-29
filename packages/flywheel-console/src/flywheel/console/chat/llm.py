@@ -26,7 +26,7 @@ from typing import Any
 from flywheel.console.paths import active
 from flywheel.console.server import runner
 
-from . import charts, held_guard, providers, registry, tools_round, wording
+from . import charts, critique, held_guard, providers, registry, tools_round, wording
 from .common import HOSTED, UNREADABLE, ManifestUnreadable, fail, hidden_runs, withheld_runs
 from .numbers import numbers_any, unsupported_any
 from .tools_ops import all_jobs
@@ -139,6 +139,43 @@ DEEP_PARTS = {"Vietnamese": "Kết luận / Bằng chứng / Diễn giải / Gi�
 FORCE_ANSWER = (
     "Stop looking things up. Write the answer to the newest question now in {lang}, in the answer shape, "
     "using only the tool results above. If they do not answer the question, say what is missing."
+)
+
+# self-critique of a deep answer (design 29/11/2026 §6): A understand, D review, E revise
+UNDERSTAND_S = 12.0  # the understand call (A) ends by then, or the turn goes on without it
+UNDERSTAND_TOKENS = 300
+REVIEW_S = 25.0  # the reviewer call (D) ends by then, or the checked draft is the answer
+REVIEW_TOKENS = 700
+REPLAY_CHUNK = 48  # an answer the code already holds is sent in chunks of this many characters
+UNDERSTAND = (
+    "You read a question to the analysis assistant of the Flywheel Console (a robot-learning dashboard) before it is answered. "
+    "Do not answer it. Reply with one JSON object and nothing else: "
+    '{"question": "<the question in one clear sentence, in its own language>", '
+    '"sub_questions": ["<at most four short questions the answer must cover>"], '
+    '"objects": {"runs": ["<run ids>"], "levels": ["<level numbers>"], "seeds": ["<seeds>"], "rounds": ["<round ids>"]}, '
+    '"data_needed": ["<at most four kinds of data the answer needs, such as results per level or failures per run>"]}. '
+    "Name only objects written in the question or the round line; never invent a run, a level or a seed."
+)
+REVIEW = (
+    "You are the reviewer of a draft answer of the analysis assistant of the Flywheel Console, a robot-learning dashboard. "
+    "You get the question, the tool rows the draft was written from ('SECTION | key=value | ...') and the draft. "
+    "Check the draft against the rows only, with exactly these six questions: "
+    "(1) Is each number on the right object (run, level, seed, round) as the rows give it? "
+    "(2) Is there a claim beyond the evidence, above all a cause stated without a control run on the same conditions? "
+    "(3) Is there another explanation the evidence has not ruled out? "
+    "(4) Is data missing to answer fully, and does the draft say so? "
+    "(5) Does the draft drift off the object the question asks about? "
+    "(6) Is there a rule break: a result of a run whose result is not presented, a ranking across rounds with a different scene or scorer, "
+    "'đạt' / 'met' before a count, or a description of what a video shows ('video cho thấy')? "
+    'Reply with one JSON object and nothing else: {{"issues": [{{"q": <1-6>, "claim": "<the words of the draft, short>", '
+    '"problem": "<what is wrong, one sentence>", "fix": "<how to fix it, one sentence>"}}]}}, '
+    'or {{"issues": []}} when nothing is wrong. Raise only real problems the rows show, at most six; write problem and fix in {lang}.'
+)
+REVISE = (
+    "A check of your answer against the tool rows found these points:\n{issues}\n\n"
+    "Write the full corrected answer now in {lang}, in the same parts with the same bold headings. "
+    "Fix each point: keep each number next to its own object as the rows give it, and drop or soften what the rows do not support. "
+    "Use only numbers in the tool rows. Never mention this check, a reviewer or these points."
 )
 
 VI = re.compile(
@@ -633,6 +670,79 @@ def looks_internal(text: str) -> bool:
     return bool(text.strip()) and bool(_INTERNAL.search(text))
 
 
+# ------------------------------------------------------------------ self-critique helpers
+REVIEW_ROWS_CHARS = 24000  # the tool rows the reviewer reads (each tool result is capped at 4,000)
+_ROUND_ID = re.compile(r"[A-Za-z][\w.-]{0,39}")
+
+
+def _safe_obj(v: Any, fix: Any) -> Any:
+    """``v`` with ``fix`` applied to every string in it (dicts and lists walked)."""
+    if isinstance(v, str):
+        return fix(v)
+    if isinstance(v, dict):
+        return {k: _safe_obj(x, fix) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_safe_obj(x, fix) for x in v]
+    return v
+
+
+def _short(text: str, n: int = 90) -> str:
+    s = " ".join(text.split())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _issue_record(issue: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in issue.items() if v is not None}
+
+
+def _wrong_lines(issues: list[dict[str, Any]], text: str) -> list[str]:
+    """The answer lines the code found wrong; "đạt k/n" is left to the count wording (W1)."""
+    lines = set(text.split("\n"))
+    return list(dict.fromkeys(i["line"] for i in issues if i.get("kind") != "count_verb" and i.get("line") in lines and str(i["line"]).strip()))
+
+
+def _understood(rq: str, turn_round: str, got: dict[str, Any] | None, known: list[str]) -> dict[str, Any]:
+    """Step A as stored and shown: the model's reading merged with the objects the code finds.
+    A run the seed does not list as shown (hidden, held, invented) is never kept."""
+    code = critique.objects_in(rq, known)
+    got = got or {}
+    mo = got.get("objects") or {}
+    try:
+        gone = hidden_runs()
+    except ManifestUnreadable:
+        gone = None
+
+    def ok(s: str) -> bool:
+        return bool(s) and not (gone is not None and gone.mentions(s))
+
+    objects = {
+        "runs": list(dict.fromkeys(code["runs"] + [r for r in mo.get("runs") or [] if r in known])),
+        "levels": list(dict.fromkeys(code["levels"] + [x for x in mo.get("levels") or [] if re.fullmatch(r"\d{1,2}", x)])),
+        "seeds": list(dict.fromkeys(code["seeds"] + [x for x in mo.get("seeds") or [] if re.fullmatch(r"\d{7}", x)])),
+        "rounds": list(dict.fromkeys(([turn_round] if turn_round else []) + [x for x in mo.get("rounds") or [] if _ROUND_ID.fullmatch(x)])),
+    }  # fmt: skip
+    q = str(got.get("question") or "")
+    return {
+        "question": q if ok(q) else "",
+        "sub_questions": [s for s in got.get("sub_questions") or [] if ok(s)],
+        "objects": objects,
+        "data_needed": [s for s in got.get("data_needed") or [] if ok(s)],
+    }
+
+
+def _understand_note(u: dict[str, Any]) -> str:
+    """The bracketed note step A adds to the draft's question: sub-questions and objects."""
+    o = u.get("objects") or {}
+    objs = ([f"run {r}" for r in o.get("runs") or []] + [f"level {x}" for x in o.get("levels") or []]
+            + [f"seed {x}" for x in o.get("seeds") or []] + [f"round {x}" for x in o.get("rounds") or []])  # fmt: skip
+    parts = []
+    if u.get("sub_questions"):
+        parts.append("cover these sub-questions: " + "; ".join(u["sub_questions"]))
+    if objs:
+        parts.append("objects: " + ", ".join(objs) + "; keep each number next to its own object")
+    return "[Reading of the question: " + ". ".join(parts) + ".]" if parts else ""
+
+
 def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str, dict[str, Any]]]:
     t0 = time.time()
     context = dict(body.get("context") or {})
@@ -787,6 +897,12 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     w5 = tools_round.WITHHELD[0 if tool_ctx["lang"] == "vi" else 1]
     guard = held_guard.Stream(held_names, w5)
     sources: list[str] = []  # the tools' doc refs, shown as chips under the answer
+    # the tool rows of the turn (every round) and the band sums they declare, for the code checks
+    tool_texts: list[str] = []
+    bands: list[Any] = []
+    known = critique.known_runs()  # runs that may be named: never a hidden or held one
+    steps: dict[str, Any] = {}  # tokens and ms of each self-critique step (deep mode)
+    fixed_used = False  # the answer is a tool's own answer: nothing to critique
 
     def _call_gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None) -> Iterator[tuple[str, Any]]:
         if time.time() > deadline:
@@ -808,17 +924,23 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             elif text:
                 yield "token", {"text": text}
 
-    def _gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None, md: bool) -> Iterator[tuple[str, dict[str, Any]]]:
-        """Stream one generation; leaves (content, calls, tin, tout) in ``out``."""
+    def _gen(m_list: list[dict[str, Any]], sch: list[dict[str, Any]] | None, md: bool,
+             stream: bool = True) -> Iterator[tuple[str, dict[str, Any]]]:  # fmt: skip
+        """Stream one generation; leaves (content, calls, tin, tout) in ``out``. With ``stream``
+        off (the draft of a deep answer) nothing is sent and no guard is fed: the text is kept."""
         live.clear()
         # "M đạt 136/180" is sent as "M: 136/180" (W1); "seed 1.000.103" as "seed 1000103"
         words = wording.Stream(wording.ids_in(evidence), drop_next=drop_next)
-        held[:] = [words]
+        held[:] = [words] if stream else []
         for kind, val in _call_gen(m_list, sch):
             if kind == "think":
                 # the model's own reasoning is never sent on: the trace shows the steps the code
                 # took (tool, rows, ms), not hidden thinking (Hiếu, 28/11/2026)
                 tr["think_chars"] = int(tr.get("think_chars") or 0) + len(val or "")
+            elif kind == "tok" and not stream:
+                live.append(val if md else val.replace("**", ""))
+            elif kind == "end" and not stream:
+                out[:] = list(val)
             elif kind == "tok":
                 t = words.feed(val if md else val.replace("**", ""))
                 if t:
@@ -834,7 +956,178 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 out[:] = list(val)
         live.clear()
 
+    def _side(m_list: list[dict[str, Any]], until: float, max_tokens: int) -> tuple[str, int, int]:
+        """One short call that is never sent on (understand, review): (content, tin, tout)."""
+        until = min(until, deadline)
+        if until - time.time() < 1.0:
+            raise TimeoutError("no time left for this step")
+        try:
+            it = generate(m_list, None, until, max_tokens)
+        except TypeError:  # test doubles with 3-arg signature (msgs, schemas, deadline)
+            it = generate(m_list, None, until)
+        content, parts, tin, tout = "", [], 0, 0
+        for kind, val in it:
+            if kind == "think":
+                tr["think_chars"] = int(tr.get("think_chars") or 0) + len(val or "")
+            elif kind == "tok":
+                parts.append(str(val or ""))
+            elif kind == "cost":
+                tr["cost"] = round(float(tr.get("cost") or 0) + float(val or 0), 6)
+            elif kind == "end":
+                content, _, tin, tout = val
+        tr["tokens_in"] += tin
+        tr["tokens_out"] += tout
+        return str(content or "".join(parts)), int(tin or 0), int(tout or 0)
+
+    def _replay(text: str) -> Iterator[tuple[str, dict[str, Any]]]:
+        """An answer the code holds, sent in chunks through the count wording and the held guard."""
+        words = wording.Stream(wording.ids_in(evidence), drop_next=drop_next)
+        for i in range(0, len(text), REPLAY_CHUNK):
+            if t := words.feed(text[i : i + REPLAY_CHUNK]):
+                yield from _shown(guard.feed(t))
+        if t := words.flush():
+            yield from _shown(guard.feed(t))
+        yield from _shown(guard.flush())
+
+    def _safe(text: str) -> str:
+        """A text the model wrote, as it may be shown or stored: no held result in it."""
+        return held_guard.fix(str(text or ""), held_names, w5)
+
+    lg = tool_ctx["lang"]
+
+    def _checks(text: str) -> list[dict[str, Any]]:
+        """§6.1 in code: numbers on their objects, banned wording, band sums."""
+        return (critique.check_numbers(text, tool_texts, known, lang=lg) + critique.banned(text, tool_texts, lang=lg)
+                + critique.band_sums(text, bands, lang=lg))  # fmt: skip
+
+    def _fallback(at: str, why: str, draft_h: str, code: list[dict[str, Any]], result: list[Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+        """The reviewer or the revise failed: the checked draft is the answer, without the lines
+        the code found wrong (their numbers are unverified)."""
+        drop = _wrong_lines(code, draft_h)
+        final = critique.drop_lines(draft_h, drop) if drop else draft_h
+        tr["fallback"] = {"at": at, "reason": why, "dropped": drop}
+        yield "step", {"kind": "fallback", "at": at, "reason": why}
+        yield from _replay(final)
+        result[:] = [final, critique.numbers_of(drop)]
+
+    def _self_critique(draft: str, result: list[Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+        """D and E of a deep answer: the draft checked by the code and by a reviewer, then written
+        again and sent. ``result`` gets [the answer, the numbers of the lines dropped]."""
+        # D.1 the held guard first: neither the reviewer nor the revise sees a held result
+        draft_h = _safe(draft)
+        if draft_h != draft:
+            tr["held_rewrite"] = True
+        c0 = time.time()
+        code = _checks(draft_h)  # D.2
+        review: list[dict[str, Any]] | None = None
+        why: str | None = None
+        r_tin = r_tout = 0
+        try:  # D.3 the reviewer: not streamed, JSON
+            rows = "\n\n".join(tool_texts)[:REVIEW_ROWS_CHARS]
+            r_msgs = [{"role": "system", "content": REVIEW.format(lang=lang)},
+                      {"role": "user", "content": f"Question: {rq[:1500]}\nRound: {turn_round or '-'}\n\nTool rows:\n{rows}\n\nDraft:\n{draft_h}"}]  # fmt: skip
+            r_text, r_tin, r_tout = _side(r_msgs, time.time() + REVIEW_S, REVIEW_TOKENS)
+            review = critique.parse_issues(r_text)
+            why = None if review is not None else "unparsed"
+        except TimeoutError:
+            why = "timeout"
+        except Exception as e:
+            why = f"error: {type(e).__name__}"
+        try:
+            gone = hidden_runs()
+            review = [i for i in review or [] if not gone.mentions(json.dumps(i, ensure_ascii=False))]
+        except ManifestUnreadable:
+            review = []
+        issues = [_safe_obj(x, _safe) for x in critique.summary(code + review)]  # D.4
+        c_ms = int((time.time() - c0) * 1000)
+        steps["critique"] = {"ms": c_ms, "tokens_in": r_tin, "tokens_out": r_tout, "code": len(code),
+                             "review": len(review) if why is None else None, "ok": why is None}  # fmt: skip
+        nodes.append({"type": "critique", **steps["critique"]})
+        tr["critique"] = {"issues": issues, "ok": why is None, **({"reason": why} if why else {})}
+        yield "step", {"kind": "critique", "issues": issues, "ms": c_ms, **({"review": False} if why else {})}  # D.5
+        if why:
+            yield from _fallback("critique", why, draft_h, code, result)
+            return
+        if not issues:
+            steps["revise"] = {"ms": 0, "tokens_in": 0, "tokens_out": 0, "changed": False}
+            nodes.append({"type": "revise", **steps["revise"]})
+            tr["revise"] = {"changed": False}
+            yield "step", {"kind": "revise", "changed": False}
+            yield from _replay(draft_h)
+            result[:] = [draft_h, []]
+            return
+        # E. one streamed generation that fixes the points, through the wording and the held guard
+        e0 = time.time()
+        listing = "\n".join(f"- {i.get('claim') or ''} → {i.get('problem') or ''} {i.get('fix') or ''}".strip() for i in issues)
+        rv_msgs = [*msgs, {"role": "assistant", "content": draft_h},
+                   {"role": "user", "content": REVISE.format(issues=listing, lang=lang)}]  # fmt: skip
+        out[:] = ["", [], 0, 0]
+        content, e_tin, e_tout = "", 0, 0
+        try:
+            yield from _gen(rv_msgs, None, keep_md)
+            content, _, e_tin, e_tout = out
+            why = None if content.strip() and not looks_internal(content) else "empty"
+        except TimeoutError:
+            why = "timeout"
+        except Exception as e:
+            why = f"error: {type(e).__name__}"
+        tr["tokens_in"] += int(e_tin or 0)
+        tr["tokens_out"] += int(e_tout or 0)
+        e_ms = int((time.time() - e0) * 1000)
+        steps["revise"] = {"ms": e_ms, "tokens_in": e_tin, "tokens_out": e_tout, "changed": why is None, "ok": why is None}
+        if why:
+            nodes.append({"type": "revise", **steps["revise"], "reason": why})
+            if guard.shown:  # part of the revise was on screen: take it back
+                yield "retract", {"reason": "fallback"}
+            guard.reset()
+            yield from _fallback("revise", why, draft_h, code, result)
+            return
+        revised_h = _safe(_kept(content))
+        if revised_h != _kept(content):
+            tr["held_rewrite"] = True
+        drop = _wrong_lines(_checks(revised_h), revised_h)  # still wrong after the revise
+        final = critique.drop_lines(revised_h, drop) if drop else revised_h
+        if drop:
+            yield "retract", {"reason": "checks"}
+            guard.reset()
+            if final:
+                yield "token", {"text": final}
+        fixed = list(dict.fromkeys(_short(str(i.get("claim") or i.get("problem") or "")) for i in issues))[:8]
+        steps["revise"]["dropped"] = len(drop)
+        nodes.append({"type": "revise", **steps["revise"]})
+        tr["revise"] = {"changed": True, "fixed": fixed, "dropped": drop, **({"text": revised_h} if drop else {})}
+        yield "step", {"kind": "revise", "changed": True, "fixed": fixed, "dropped": drop, "ms": e_ms}
+        result[:] = [final, critique.numbers_of(drop)]
+
     out: list[Any] = ["", [], 0, 0]
+    q_at = len(msgs) - 1  # the user's question: step A's note goes there
+    a_done = [not deep]  # step A runs once, before the first generation; never for a fixed answer
+
+    def _understand() -> Iterator[tuple[str, dict[str, Any]]]:
+        a_done[0] = True
+        # A. understand: one short call, not streamed; the turn goes on without it when it fails
+        u0 = time.time()
+        u_msgs = [{"role": "system", "content": UNDERSTAND},
+                  {"role": "user", "content": f"Question: {rq[:1500]}\nRound: {turn_round or '-'}"}]  # fmt: skip
+        u_why, u_tin, u_tout, got = None, 0, 0, None
+        try:
+            u_text, u_tin, u_tout = _side(u_msgs, time.time() + UNDERSTAND_S, UNDERSTAND_TOKENS)
+            got = critique.parse_understand(u_text)
+            u_why = None if got is not None else "unparsed"
+        except TimeoutError:
+            u_why = "timeout"
+        except Exception as e:  # the draft still gets written
+            u_why = f"error: {type(e).__name__}"
+        understood = _understood(rq, turn_round, got, known)
+        u_ms = int((time.time() - u0) * 1000)
+        steps["understand"] = {"ms": u_ms, "tokens_in": u_tin, "tokens_out": u_tout, "ok": u_why is None,
+                               **({"reason": u_why} if u_why else {})}  # fmt: skip
+        nodes.append({"type": "understand", **steps["understand"]})
+        tr["understand"] = {k: _safe_obj(v, _safe) for k, v in understood.items()}
+        note = _understand_note(tr["understand"])
+        if note:
+            msgs[q_at]["content"] = str(msgs[q_at]["content"]) + "\n\n" + note
+        yield "step", {"kind": "understand", **tr["understand"], "ms": u_ms, "ok": u_why is None}
     try:
         for rnd in range(max_rounds + 1):
             offered = registry.schemas(context.get("route"), names) if rnd < max_rounds and not answer_only else None
@@ -845,8 +1138,12 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             if pending_calls:
                 tcalls, pending_calls = pending_calls, []
             else:
+                if not a_done[0]:
+                    yield from _understand()
+                    g0 = time.time()
                 out[:] = ["", [], 0, 0]
-                yield from _gen(msgs, offered, keep_md)
+                # a deep answer is a draft first: it is checked before anything is sent (C)
+                yield from _gen(msgs, offered, keep_md, stream=not deep)
                 content, tcalls, tin, tout = out
                 if offered is None:
                     tcalls = []  # no tool is offered now: a call written as text is not run
@@ -854,10 +1151,11 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                     # the model wrote its plan instead of an answer: drop it and try once more,
                     # with the lookup made by the code (A9)
                     retried = True
-                    yield "retract", {"reason": "internal"}
+                    if not deep:  # a draft was never on screen
+                        yield "retract", {"reason": "internal"}
                     guard.reset()
                     nodes.append({"type": "generation", "round": rnd, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
-                                  "tokens_out": tout, "content": content[:500], "tool_calls": [], "dropped": "internal"})  # fmt: skip
+                                  "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": "internal"})  # fmt: skip
                     tr["tokens_in"] += tin
                     tr["tokens_out"] += tout
                     if tool_rounds:
@@ -871,7 +1169,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             nodes.append(
                 {
                     "type": "generation", "round": rnd, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
-                    "tokens_out": tout, "content": content[:500], "tool_calls": tcalls, **({"by_code": True} if by_code else {}),
+                    "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": tcalls, **({"by_code": True} if by_code else {}),
                 }
             )  # fmt: skip
             tr["tokens_in"] += tin
@@ -917,6 +1215,9 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 seen.add(key)
                 ms = int((time.time() - k0) * 1000)
                 res_round = res.get("round")
+                tool_texts.append(res["model"])
+                if isinstance(res.get("band_sums"), list):
+                    bands.extend(res["band_sums"])
                 if res_round and turn_round and res_round != turn_round:
                     other_round.append(res["model"])
                 else:
@@ -945,6 +1246,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                     fixed = str(res["answer"])  # the tool's own answer, shown as it stands
             if fixed:
                 answer_parts.append(fixed)
+                fixed_used = True
                 yield from _shown(guard.feed(fixed) + guard.flush())
                 break
             msgs[-1]["content"] += (
@@ -955,12 +1257,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             # the model spent every round on lookups, or asked for one more on the round that
             # offers none: ask once more, as the user, for the answer from what it already has
             msgs.append({"role": "user", "content": FORCE_ANSWER.format(lang=lang)})
+            if not a_done[0]:
+                yield from _understand()
             g0 = time.time()
             out[:] = ["", [], 0, 0]
-            yield from _gen(msgs, None, keep_md)
+            yield from _gen(msgs, None, keep_md, stream=not deep)
             content, tcalls, tin, tout = out
             nodes.append({"type": "generation", "round": max_rounds + 1, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
-                          "tokens_out": tout, "content": content[:500], "tool_calls": tcalls, "forced": True})  # fmt: skip
+                          "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": tcalls, "forced": True})  # fmt: skip
             tr["tokens_in"] += tin
             tr["tokens_out"] += tout
             if content.strip() and not looks_internal(content):
@@ -968,6 +1272,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     except TimeoutError:
         # the cap cut the turn: say so, keep what was written, and record it as an error (A6)
         partial = ("".join(answer_parts) + "".join(live) + "".join(w.flush() for w in held)).strip()
+        if deep:  # the draft in progress was kept unsent: it gets the wording the stream gives
+            partial = _kept(partial)
         partial = held_guard.fix(partial, held_names, w5)
         tr["error"] = "timeout"
         tr["answer"] = partial
@@ -978,6 +1284,18 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         tr["error"] = f"model: {e}"
         yield finish("error", {"code": "model", "message": f"Model call failed: {e}. Slash commands still work.", "fallback": "slash"})
         return
+    dropped_nums: list[str] = []
+    if deep and not fixed_used and "".join(answer_parts).strip():
+        # C. the draft is done; D and E check it and write the answer that is sent
+        draft = "".join(answer_parts).strip()
+        gens = [n for n in nodes if n.get("type") == "generation" and not n.get("by_code")]
+        steps["draft"] = {"ms": sum(int(n.get("ms") or 0) for n in gens), "tokens_in": sum(int(n.get("tokens_in") or 0) for n in gens),
+                          "tokens_out": sum(int(n.get("tokens_out") or 0) for n in gens)}  # fmt: skip
+        yield "step", {"kind": "draft", "numbers": len(numbers_any(draft)), "ms": steps["draft"]["ms"]}
+        result: list[Any] = [draft, []]
+        yield from _self_critique(draft, result)
+        answer_parts[:] = [result[0]]
+        dropped_nums = list(result[1])
     answer = held_guard.fix("".join(answer_parts).strip(), held_names, w5)
     if answer != "".join(answer_parts).strip():
         tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
@@ -986,6 +1304,18 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     unverified = [n["text"] for n in numbers if not n["grounded"]]
     if not tool_rounds and numbers:
         unverified = [n["text"] for n in numbers if n["text"] not in question]
+    unverified += [t for t in dropped_nums if t not in unverified]
+    if steps:
+        tr["steps"] = steps
+    if not deep and answer:
+        # §6.1 on a quick answer: the text stays as it is; a number on the wrong object is
+        # unverified, the other findings are recorded
+        num_issues = critique.check_numbers(answer, tool_texts, known, lang=lg)
+        others = critique.banned(answer, tool_texts, lang=lg) + critique.band_sums(answer, bands, lang=lg)
+        unverified += [t for t in dict.fromkeys(i["number"] for i in num_issues) if t not in unverified]
+        if num_issues or others:
+            tr["code_checks"] = [_safe_obj(_issue_record(i), _safe) for i in num_issues + others]
+            yield "step", {"kind": "checks", "issues": len(num_issues) + len(others)}
     # a number found only in a result of another round: not checked against this round
     elsewhere = [n["text"] for n in ground(answer, other_round) if n["grounded"]] if other_round else []
     mismatch = [t for t in unverified if t in elsewhere]

@@ -12,7 +12,7 @@ import pytest
 from chat_index import make_idx  # noqa: F401
 from flywheel.console.chat import llm, wording
 from flywheel.console.paths import ConsolePaths
-from test_analysis import _body, _hosted
+from test_analysis import _body, _hosted, _side_call
 from test_tools_objects import _objects, ask
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "flywheel" / "console" / "web"
@@ -123,7 +123,8 @@ def _turn(q: str, answer: str, monkeypatch: pytest.MonkeyPatch, mode: str = "ask
     calls: list[Any] = []
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
-        calls.append(msgs)
+        if not _side_call(msgs):  # the draft calls only, not the self-critique ones
+            calls.append(msgs)
         for i in range(0, len(answer), 3):
             yield "tok", answer[i : i + 3]
         yield "end", (answer, [], 1, 1)
