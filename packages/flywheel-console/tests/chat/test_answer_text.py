@@ -77,3 +77,73 @@ def test_the_evidence_table_writes_id_columns_as_digits() -> None:
     assert m, "chat.js ID_COLUMNS"
     assert tuple(re.findall(r'"([^"]+)"', m.group(1))) == wording.ID_KEYS
     assert 'typeof r[c.key] === "number" && !ID_COLUMNS.has(c.key)' in chat
+
+
+# ------------------------------------------------------------------ next steps only when asked
+NEXT_LINE = "**Việc nên làm:** train run đối chứng K (498 episode đầy đủ) để tách phần do đồ gá."
+FACTS = "Lượt đặt lệch xa nhất của M: **15,85 cm**, mức 2.\n\n- Bước hỏng: đặt.\n"
+
+
+@pytest.mark.parametrize(("said", "shown"), [
+    (FACTS + "\n" + NEXT_LINE + "\n**Lưu ý:** số sơ bộ.", FACTS + "\n**Lưu ý:** số sơ bộ."),
+    (FACTS + "\n- **Việc nên làm:** train run K.\n", FACTS),
+    (FACTS + "\n**Việc nên làm:**\n- train run K\n- thi lại 60 lượt\n\nLưu ý: sơ bộ.", FACTS + "\n\nLưu ý: sơ bộ."),
+    (FACTS + "\n**Hướng tiếp theo**\n- Train run đối chứng K.\n", FACTS),
+    (FACTS + "\n### Next steps\n1. Train control run K.\n", FACTS),
+    ("Next step: train run K.\nM: 136/180.", "M: 136/180."),
+    # a task step is not a next step, and a bold line after the list stays
+    ("Bước tiếp theo của task là đặt khay.\n**Lưu ý:** x", "Bước tiếp theo của task là đặt khay.\n**Lưu ý:** x"),
+    ("**Kết luận:** M hỏng ở bước đặt.\n* Nguyên nhân: lệch.", "**Kết luận:** M hỏng ở bước đặt.\n* Nguyên nhân: lệch."),
+])  # fmt: skip
+def test_an_unasked_next_step_line_is_dropped(said: str, shown: str) -> None:
+    assert wording.drop_next_steps(said) == shown.rstrip()
+    for size in range(1, 9):
+        assert _streamed(said, size, drop_next=True).rstrip() == shown.rstrip(), size
+    # without drop_next the text is sent as written
+    assert _streamed(said, 4) == said
+
+
+@pytest.mark.parametrize(("q", "asks"), [
+    ("Giờ tôi nên làm gì để cải thiện kết quả này", True),
+    ("Có nên train run đối chứng K không?", True),
+    ("What should we do next?", True),
+    ("Trong các lượt hỏng của M, lượt nào đặt lệch xa nhất? Nó ở mức nào, seed nào, hỏng ở bước nào?", False),  # P1
+    ("Phân tích lỗi đặt lệch của M", False),  # S1
+    ("Dữ liệu riêng cho bước đặt (bản cắt lọc ≤ 3 cm) có thật sự giúp bước đặt của M không? Bằng chứng nào ủng hộ, bằng chứng nào chưa đủ?", False),  # N2
+    ("Kết quả so sánh 60 lượt cho thấy gì về chất lượng đặt khay của M so với các run vòng 1, và khi nới ngưỡng thì thứ hạng có đổi không?", False),  # R2
+    ("Cho tôi xem video 2 rollout thất bại của M ở mức 2", False),  # V1
+])  # fmt: skip
+def test_only_a_question_about_what_to_do_asks_for_next_steps(q: str, asks: bool) -> None:
+    from flywheel.console.chat import registry
+
+    assert registry.asks_next(q) is asks
+
+
+def _turn(q: str, answer: str, monkeypatch: pytest.MonkeyPatch, mode: str = "ask") -> tuple[str, list[Any]]:
+    calls: list[Any] = []
+
+    def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
+        calls.append(msgs)
+        for i in range(0, len(answer), 3):
+            yield "tok", answer[i : i + 3]
+        yield "end", (answer, [], 1, 1)
+
+    monkeypatch.setattr(llm, "generate", gen)
+    evs = list(llm.events(_body(q, mode=mode)))
+    return "".join(d["text"] for e, d in evs if e == "token"), calls
+
+
+@pytest.mark.parametrize("mode", ["ask", "investigate"])
+def test_a_turn_keeps_next_steps_for_next_step_questions_only(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    _objects(idx)
+    _hosted(monkeypatch)
+    answer = FACTS + "\n" + NEXT_LINE
+    shown, calls = _turn("Trong các lượt hỏng của M, lượt nào đặt lệch xa nhất?", answer, monkeypatch, mode)
+    assert "Việc nên làm" not in shown and "15,85 cm" in shown
+    system = calls[0][0]["content"]
+    if mode == "investigate":
+        assert "in four parts" in system and "Kết luận / Bằng chứng / Diễn giải / Giới hạn." in system and llm.DEEP_NO_NEXT in system
+    shown, calls = _turn("Giờ tôi nên làm gì để cải thiện kết quả của M?", answer, monkeypatch, mode)
+    assert NEXT_LINE in shown
+    if mode == "investigate":
+        assert "in five parts" in calls[0][0]["content"] and llm.DEEP_NEXT in calls[0][0]["content"]

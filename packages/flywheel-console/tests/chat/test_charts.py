@@ -106,7 +106,7 @@ def test_deep_analysis_has_five_parts_and_the_tray_jig_reading_rules() -> None:
     assert llm.DEEP_PARTS["Vietnamese"] == "Kết luận / Bằng chứng / Diễn giải / Giới hạn / Hướng tiếp theo"
     assert llm.DEEP_PARTS["English"] == "Conclusion / Evidence / Reading / Limits / Next steps"
     for phrase in ("at most four bullets, each tied to a number", "never invent one", "descriptive only", "lower bound of its interval reaches the mark", "several lookups in a row"):
-        assert phrase in llm.DEEP, phrase
+        assert phrase in llm.DEEP + llm.DEEP_NEXT, phrase
     assert "Nguồn" not in llm.DEEP
 
 

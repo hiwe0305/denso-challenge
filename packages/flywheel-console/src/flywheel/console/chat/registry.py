@@ -379,6 +379,18 @@ PROJECT_STATUS_RX = re.compile(r"tiến độ (của )?dự án|dự án.{0,30}(
 # next steps the documents give (sample C)
 NEXT_RX = re.compile(r"nên làm gì|cần làm gì|làm gì (tiếp|để|bây giờ|nữa)|cải thiện|bước tiếp|việc tiếp|hướng tiếp|"
                      r"what (should|do) (we|i) do|next steps?|\bimprove", re.I)  # fmt: skip
+# a question that asks what to do (answer shape §5): NEXT_RX, or one that weighs an action ("có nên
+# train lại", "should we") or names the control run; only these get a next-step line
+_ASKS_NEXT_RX = re.compile(r"nên làm|làm gì|tiếp theo|có nên|nên (train|thu|sinh|chạy|thêm|bỏ)|đối chứng|\brun K\b|"
+                           r"what next|what to do|should (we|i|the team)|control run|recommend", re.I)  # fmt: skip
+
+
+def asks_next(question: Any) -> bool:
+    """True when the question asks for next steps (the answer may end with 'Việc nên làm:')."""
+    q = str(question or "")
+    return bool(NEXT_RX.search(q) or _ASKS_NEXT_RX.search(q))
+
+
 # words that mean the newest result, not the round in the top bar ("mới nhất", "hiện tại")
 _LATEST_RX = re.compile(r"tốt nhất|cao nhất|mới nhất|gần nhất|hiện tại|hiện giờ|bây giờ|\bbest\b|highest|latest|newest|most recent|\bcurrent\b|\bnow\b", re.I)
 # ... unless the question points at the selected round itself
