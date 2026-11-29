@@ -863,6 +863,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
                          "source": "code"}  # fmt: skip
             if kind == "ranking":  # only these sentences rank across rounds; the cut keeps the others
                 it["sentences"] = [s for s, _ in rank]
+                it["runs"] = sorted(runs)  # a cut that takes a sentence's only run takes the sentence
             out.append(it)
         if found := _internal(line, names, stems):
             out.append({"check": "banned", "kind": "internal", "line": line, "phrase": found[0], "phrases": found,
@@ -981,7 +982,8 @@ def order_claims(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi")
         if hit:
             problem, fix = _order_fix(hit[0], fixed[hit[0]], numbers, lang)
             out.append({"check": "banned", "kind": "order", "line": line, "phrase": hit[1], "sentences": sents, "units": units,
-                        "claim": line.strip()[:200], "problem": problem, "fix": fix, "source": "code"})  # fmt: skip
+                        "runs": sorted(runs), "claim": line.strip()[:200], "problem": problem, "fix": fix,
+                        "source": "code"})  # fmt: skip
     return out
 
 
@@ -1198,7 +1200,7 @@ def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
     return kept, frag or (any(gone) and bool(kept) and bool(_BARE_IDS_RX.match(kept)))
 
 
-def _cut_text(text: str, sentence_hit: Any, clause_hit: Any, *, whole: bool) -> str | None:
+def _cut_text(text: str, sentence_hit: Any, clause_hit: Any, *, whole: bool, runs: Sequence[str] = ()) -> str | None:
     """``text`` without what ``sentence_hit`` / ``clause_hit`` find, never leaving a fragment; None
     when no clean cut is left. With ``whole``, a flagged sentence goes whole when the text has
     other sentences; a lone sentence (or, without ``whole``, any flagged one) loses its flagged
@@ -1214,16 +1216,18 @@ def _cut_text(text: str, sentence_hit: Any, clause_hit: Any, *, whole: bool) -> 
         elif whole and len(sents) > 1:
             kept.append(None)
         else:
-            kept.append(_cut_units(s, clause_hit))
+            kept.append(_cut_units(s, clause_hit, runs))
     out = "".join(x for x in kept if x is not None).strip()
     return out if re.search(r"\w", out) else None
 
 
-def _cut_units(s: str, has: Any) -> str | None:
+def _cut_units(s: str, has: Any, runs: Sequence[str] = ()) -> str | None:
     """A flagged sentence without its banned wording, None when no clean cut is left. A ";" ends a
     unit as a sentence end does: each unit loses its flagged clauses, and goes whole, with its
     "; ", when that leaves a fragment, a hanging lead or nothing and another unit is left. "…với
-    vòng 1; khi nới ngưỡng, M vẫn giữ vị trí cao nhất …." gives "…với vòng 1."."""
+    vòng 1; khi nới ngưỡng, M vẫn giữ vị trí cao nhất …." gives "…với vòng 1.". The sentence goes
+    whole when a unit cut takes its only run (``runs``): "M có … cao nhất …; chênh so với C_70 là
+    37/60 lượt …" would leave "Chênh so với C_70 …" with no word of whose difference it is."""
     space = s[len(s.rstrip()) :]
     body = s.rstrip()
     end = body[-1] if body[-1:] in ".!?…" else ""
@@ -1254,7 +1258,20 @@ def _cut_units(s: str, has: Any) -> str | None:
     text = "; ".join(out)
     while _DANGLING_RX.search(text):
         text = _DANGLING_RX.sub("", text).rstrip()
+    if runs and dropped and _runs_in(body, runs) - _runs_in(text, runs) and not _subject_in(text, runs):
+        return None  # the cut took the sentence's subject: what is left says nobody's numbers
     return text + end + space if re.search(r"\w", text) else None
+
+
+def _runs_in(text: str, runs: Sequence[str]) -> set[str]:
+    return {r for r in runs if re.search(rf"(?<!\w){re.escape(r)}(?!\w)", text)}
+
+
+def _subject_in(text: str, runs: Sequence[str]) -> bool:
+    """Whether ``text`` names a run before its first "so với" / "than" / "vs": "chênh so với C_70"
+    names C_70 only as what M is compared with, not whose difference it is."""
+    head = re.split(r"(?<!\w)(?:so với|than|vs\.?|versus|compared (?:with|to))(?!\w)", text, maxsplit=1, flags=re.I)[0]
+    return bool(_runs_in(head, runs))
 
 
 def _kind_hit(kinds: set[str], sentences: Iterable[str] = (), order: Iterable[str] = (),
@@ -1291,9 +1308,10 @@ def _cut_line(line: str, its: list[Issue], kinds: set[str]) -> str:
     flagged = [str(s) for x in its if x.get("kind") == "ranking" for s in x.get("sentences") or []]
     order = [str(s) for x in its if x.get("kind") == "order" for s in x.get("sentences") or []]
     units = [str(u) for x in its if x.get("kind") == "order" for u in x.get("units") or []]
+    runs = sorted({str(r) for x in its for r in x.get("runs") or []})
     sentence, clause = _kind_hit(kinds, flagged, order, units)
     head, space, text = _parts(line)
-    rest = _cut_text(text, sentence, clause, whole=True)
+    rest = _cut_text(text, sentence, clause, whole=True, runs=runs)
     return head + space + rest if rest else ""
 
 
