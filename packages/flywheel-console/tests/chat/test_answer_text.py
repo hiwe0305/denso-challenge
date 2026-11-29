@@ -147,3 +147,7 @@ def test_a_turn_keeps_next_steps_for_next_step_questions_only(idx: ConsolePaths,
     assert NEXT_LINE in shown
     if mode == "investigate":
         assert "in five parts" in calls[0][0]["content"] and llm.DEEP_NEXT in calls[0][0]["content"]
+
+
+def test_the_prompt_reads_a_filtered_count_against_its_scope() -> None:
+    assert "scope_rollouts=n is written k/n ('31/90 lượt hỏng ở mức 2'" in llm.SYSTEM and "never k/k" in llm.SYSTEM

@@ -412,6 +412,31 @@ def test_a_video_question_gets_its_rows_and_links(idx: ConsolePaths) -> None:
     assert "/evalmedia/C70_R1/" not in every and "/evalmedia/N/" not in every
 
 
+def test_a_filtered_count_comes_with_its_scope(idx: ConsolePaths) -> None:
+    """Website's review of #274: V4 wrote "mức 2 của M có 31/31 lượt thất bại"; the rows had no
+    count for the scope the user named (run M, level 2: 90)."""
+    _objects(idx)
+
+    def stats(t: str) -> str:
+        return next(ln for ln in t.splitlines() if ln.startswith("STATS |"))
+
+    t = ask("rollouts", "Cho tôi xem video 2 rollout thất bại của M ở mức 2")["model"]
+    assert "matching=31 | scope_rollouts=90 | of_rollouts=180" in t.splitlines()[0]
+    assert "rollouts=90 | successes=59 | failures=31 | matching=31" in stats(t) and "level=2" in stats(t)
+    # the failure and band rows stay on the filtered set
+    assert sum(int(x) for x in _vals(t, "FAILURE", "rollouts")) == 31
+    assert sum(int(x) for x in _vals(t, "DISTANCE_BAND", "rollouts")) == 31
+    t = ask("rollouts", "", args={"level": 1, "success": False})["model"]
+    assert "rollouts=90 | successes=77 | failures=13 | matching=13" in stats(t)
+    t = ask("rollouts", "", args={"level": 2, "failure": "L-PLACE-POSE"})["model"]
+    assert "rollouts=90 | successes=59 | failures=31 | matching=20" in stats(t)
+    # no outcome filter: the set is its own scope
+    t = ask("rollouts", "Lượt nào xa nhất?")["model"]
+    assert "STATS | run=M | rollouts=180 | successes=136 | failures=44" in t and "scope_rollouts" not in t
+    t = ask("rollouts", "", args={"level": 2})["model"]
+    assert "STATS | run=M | rollouts=90 | successes=59 | failures=31" in t and "scope_rollouts" not in t
+
+
 def test_a_hidden_runs_video_is_refused_with_no_link(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
     from flywheel.console.chat import llm, tools_round
     from test_analysis import _body, _hosted
