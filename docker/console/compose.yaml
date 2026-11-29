@@ -1,0 +1,44 @@
+# Flywheel Console in Docker: the same read-only server as scripts/console/console-demo.sh
+# (`fw console serve --lock --chat`), on 127.0.0.1 of the host only. How to run: README of
+# scripts/console. Run from the repo root with `-f docker/console/compose.yaml`, or from here.
+#
+# PORT=4178        host port on 127.0.0.1; the container listens on the same port, because the
+#                  server accepts only a Host/Origin of 127.0.0.1:<its port> or localhost:<port>
+# FW_DATA=...      host data folder mounted at /fwdata (default: <repo>/fwdata)
+# FW_ENV_FILE=...  file with CKEY_* for the hosted chat (default: <repo>/.env), read at run time
+# FW_UID, FW_GID   host user that owns the files written under fwdata (default 1000:1000)
+name: fw-console
+
+services:
+  console:
+    build:
+      context: ../..
+      dockerfile: docker/console/Dockerfile
+    image: fw-console:local
+    # Non-root (03 §10.3), as the host user: console/index, console/chat and job files written
+    # under the mount stay the user's.
+    user: "${FW_UID:-1000}:${FW_GID:-1000}"
+    init: true
+    # Secrets at run time only, never in the image: CKEY_* become FW_CHAT_* in `fw console serve`
+    # (cli.py), as with the .env of a native run. Missing file: the chat falls back to the saved
+    # provider (fwdata/console/config) and the index needs no key.
+    env_file:
+      - path: ${FW_ENV_FILE:-../../.env}
+        required: false
+    environment:
+      FW_ROOT: /fwdata # wins over a FW_ROOT line of the env file
+      HOME: /tmp
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      # Read-write: the server and `fw console index` write console/index, console/chat, logs.
+      # The eval videos (fwdata/tray/eval, ~4 GB) are served from here with Range requests.
+      - type: bind
+        source: ${FW_DATA:-../../fwdata}
+        target: /fwdata
+    ports:
+      - "127.0.0.1:${PORT:-4178}:${PORT:-4178}"
+    command:
+      ["fw", "console", "serve", "--host", "0.0.0.0", "--port", "${PORT:-4178}", "--lock", "--chat"]
+    # One server reads JSON and streams files; the cap keeps a leak from freezing a 14 GiB laptop.
+    mem_limit: ${CONSOLE_MEM_LIMIT:-2g}
+    memswap_limit: ${CONSOLE_MEM_LIMIT:-2g}
