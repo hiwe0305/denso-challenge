@@ -57,8 +57,11 @@ COUNT_VERB_RX = re.compile(
     r"(?<!chưa)(?<!not)(?:^|[\s,])(?:đạt(?:\s+được)?|met)\s+(?:(?:ở|tại|at)\s+)?\**\s*\d+\s*/\s*\d", re.I
 )
 VIDEO_RX = re.compile(r"\bvideos?\s+(?:này\s+)?cho\s+thấy|\bthe\s+videos?\s+(?:clearly\s+)?shows?\b", re.I)
+# "cao nhất" / "highest" last: a longer phrase at the same place is the one reported; alone they
+# are weak words, a ranking only of a run (``_across``) and never of "run vòng 1 cao nhất"
+_WEAK = ("cao nhất", "highest")
 RANKING = ("vị trí cao nhất", "vẫn cao nhất", "giữ mức cao nhất", "cao nhất ở mọi ngưỡng", "đứng đầu", "dẫn đầu", "xếp hạng", "thứ hạng", "tốt nhất", "cao nhất trong",
-           "ranks first", "ranked first", "the best", "highest of", "ranking")  # fmt: skip
+           "ranks first", "ranked first", "the best", "highest of", "ranking", "cao nhất", "highest")  # fmt: skip
 CAUSATION = ("không phải do thiếu dữ liệu", "không phải lỗi do thiếu dữ liệu", "lỗi kỹ năng",
              "nguyên nhân là", "not a data problem", "a skill error", "is caused by")  # fmt: skip
 # an order said to hold: "thứ tự trong bảng không đổi", "thứ tự ... giữ nguyên", "the order is unchanged"
@@ -77,6 +80,14 @@ _TEXT = {
                "{nums} is {other}'s number, not in the tool rows of {obj}."),
     "number_fix": ("Ghi đúng số của {obj} theo dòng dữ liệu, hoặc bỏ số này.",
                    "Give {obj}'s own number from the rows, or leave the number out."),
+    "threshold": ("Ở ngưỡng {cm} cm, {run} có {right} theo dòng dữ liệu; {nums} là số của {other}.",
+                  "At {cm} cm, {run} has {right} in the rows; {nums} is the count of {other}."),
+    "threshold_fix": ("Ghi {right} cho {run} ở ngưỡng {cm} cm, hoặc bỏ số này.",
+                      "Give {run} {right} at {cm} cm, or leave the number out."),
+    "order": ("Thứ tự các run {round} theo dòng dữ liệu không đổi khi nới ngưỡng.",
+              "The order of the {round} runs in the rows does not change across thresholds."),
+    "order_fix": ("Ghi thứ tự đã tính: {order} ở mọi ngưỡng{ties}.", "Give the computed order: {order} at every threshold{ties}."),
+    "order_ties": ("; chỉ hoà ở {ties}", "; tied only at {ties}"),
     "count_verb": ("Chữ 'đạt' đứng trước số lượt.", "'met' stands before a count."),
     "count_verb_fix": ("Viết '<run>: k/n lượt thành công'.", "Write '<run>: k/n successes'."),
     "video": ("Trợ lý không xem video, nên không mô tả điều video cho thấy.",
@@ -420,7 +431,134 @@ def check_numbers(answer: str, evidence_rows: Iterable[str], runs: Iterable[str]
             issues.append({"check": "number_object", "line": line, "number": tok, "object": obj, "other": other,
                            "claim": line.strip()[:200], "problem": _say("number", lang, nums=tok, obj=obj, other=other),
                            "fix": _say("number_fix", lang, obj=obj), "source": "code"})  # fmt: skip
-    return issues
+    return issues + _threshold_numbers(answer, rows, shown, lang, seen)
+
+
+# ------------------------------------------------------------------ a count at its threshold (ed4a)
+_CM = r"(\d+(?:[.,]\d+)?)\s*cm(?!\w)"
+# a threshold a clause names: "ở 10 cm", "từ 10 cm", "ngưỡng 20 cm", "≤ 7,5 cm", "chuẩn 5 cm",
+# "ở chuẩn 5 cm", "at 10 cm", "5 cm standard"; never a bare length ("p90 7,91 cm")
+THRESHOLD_RX = re.compile(
+    r"(?<!\w)(?:(?:ở|từ|tại|ngưỡng|chuẩn|nới|dung sai|at|from|within|threshold|standard|tolerance)\s+"
+    r"(?:(?:ngưỡng|chuẩn|nới|mức|the)\s+)?(?:(?:≤|<=)\s*)?|(?:≤|<=)\s*)" + _CM + r"|(?<![\w.,])" + _CM + r"\s+(?:standard|threshold)",
+    re.I,
+)
+
+
+def _cm_of(text: str) -> float | None:
+    try:
+        return float(text.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def thresholds_in(text: str) -> list[float]:
+    """The thresholds (cm) a text names, in order."""
+    out = []
+    for m in THRESHOLD_RX.finditer(text):
+        v = _cm_of(m.group(1) or m.group(2) or "")
+        if v is not None:
+            out.append(v)
+    return out
+
+
+def ladder(evidence_rows: Iterable[str]) -> tuple[dict[float, dict[str, tuple[int, int]]], list[tuple[str, str, int, int]]]:
+    """The 60-rollout ladder of the MEASURE rows: ({threshold cm: {run: (k, n)}}, every count as
+    (run, measure, k, n), "Tới bàn B" too)."""
+    by_cm: dict[float, dict[str, tuple[int, int]]] = {}
+    every: list[tuple[str, str, int, int]] = []
+    for ev in evidence_rows:
+        for row in str(ev or "").splitlines():
+            if not row.startswith("MEASURE |"):
+                continue
+            cells = _cells(row)
+            name = next((v for k, v in cells if k == "measure"), "")
+            m = re.search(_CM, name)
+            cm = _cm_of(m.group(1)) if m else None
+            for k, v in cells:
+                if k == "measure" or not (f := re.match(r"\s*(\d+)/(\d+)(?!\d)", v)):
+                    continue
+                cnt = (int(f.group(1)), int(f.group(2)))
+                every.append((k, name, *cnt))
+                if cm is not None:
+                    by_cm.setdefault(cm, {})[k] = cnt
+    return by_cm, every
+
+
+def _cm_say(cm: float, lang: str) -> str:
+    s = f"{cm:g}"
+    return s.replace(".", ",") if lang == "vi" else s
+
+
+def _threshold_numbers(answer: str, rows: list[str], shown: list[str], lang: str, seen: set[tuple[str, str]]) -> list[Issue]:
+    """One issue per count k/n of a run in a clause that names a threshold, when the MEASURE rows
+    give that run another count at that threshold and give k/n to another run or threshold (R2
+    live 29/11/2026, turn ed4a: "từ 10 cm … B_ALL (10/60)", but B_ALL has 15/60 at 10 cm and
+    10/60 at 7,5 cm). The run of a count is the one named last before it, else the first after
+    it; a count of another run the clause names at a threshold it names is fine. A count the rows give to
+    no one (a difference, 37/60) is left to ``ground``; a clause with no threshold is checked as
+    before."""
+    by_cm, every = ladder(rows)
+    rx = _run_rx(shown)
+    if not by_cm or rx is None:
+        return []
+    out: list[Issue] = []
+    fence = False
+    for line in answer.split("\n"):
+        if _FENCE.match(line):
+            fence = not fence
+            continue
+        if fence or line.strip().startswith("|"):
+            continue
+        # a clause that is only a threshold leads the next ones up to the end of the sentence or
+        # its ";" unit: "Ở ngưỡng 10 cm, B_ALL có 15/60"
+        lead: list[float] = []
+        last = 0
+        pieces = []
+        for m in CLAUSE_RX.finditer(line):
+            pieces.append((line[last : m.start()], m.group(0)))
+            last = m.end()
+        pieces.append((line[last:], ""))
+        for c, sep in pieces:
+            cms = [t for t in dict.fromkeys(thresholds_in(c)) if t in by_cm]
+            ends = sep.strip()[:1] in (";", ".", "!", "?", "…")
+            if cms and not FRACTION_RX.search(c) and not rx.search(c):
+                lead = [] if ends else cms
+                continue
+            cms = cms or lead
+            if ends:
+                lead = []
+            if not cms:
+                continue
+            names = [(m.start(), m.group(0)) for m in rx.finditer(c)]
+            for f in FRACTION_RX.finditer(c):
+                before = [r for at, r in names if at < f.start()]
+                after = [r for at, r in names if at > f.start()]
+                run = before[-1] if before else after[0] if after else None
+                k, n = _cm_of(f.group(1)), _cm_of(f.group(2))
+                if run is None or k is None or n is None or (line, f.group(1)) in seen:
+                    continue
+                have = [(t, by_cm[t][run]) for t in cms if run in by_cm[t]]
+                if not have or any(cnt[1] != n for _, cnt in have):
+                    continue
+                # the count of a run the clause names, at a threshold it names: "B_70 vượt C_ALL ở
+                # ngưỡng 20 cm (20/60 so với 17/60)" gives B_70's 20/60 after C_ALL
+                if any(by_cm[t].get(r) == (k, n) for t in cms for _, r in names):
+                    continue
+                owners = [(r, name) for r, name, kk, nn in every if (kk, nn) == (k, n)]
+                # none's, or the run's own count of a measure with no threshold ("tới bàn B 50/60")
+                if not owners or any(r == run and not re.search(_CM, name) for r, name in owners):
+                    continue
+                owners.sort(key=lambda o: (o[0] != run, o[1]))  # the same run at another threshold first
+                seen.add((line, f.group(1)))
+                t, (rk, rn) = have[0]
+                cm = _cm_say(t, lang)
+                other = f"{owners[0][0]} ({owners[0][1]})"
+                out.append({"check": "number_threshold", "line": line, "number": f.group(1), "object": f"run {run}",
+                            "other": other, "claim": line.strip()[:200],
+                            "problem": _say("threshold", lang, nums=f.group(0), run=run, cm=cm, right=f"{rk}/{rn}", other=other),
+                            "fix": _say("threshold_fix", lang, run=run, cm=cm, right=f"{rk}/{rn}"), "source": "code"})  # fmt: skip
+    return out
 
 
 # ------------------------------------------------------------------ banned wording
@@ -446,16 +584,26 @@ def has_control(evidence_rows: Iterable[str]) -> bool:
     return any(_CONTROL_RX.search(str(ev or "")) for ev in evidence_rows)
 
 
-def _ranking(line: str) -> re.Match[str] | None:
-    """The first ranking word of ``line`` that no negation before it in its clause takes back:
+def _rankings(line: str) -> list[re.Match[str]]:
+    """The ranking words of ``line`` that no negation before them in their clause takes back:
     "M vẫn đứng đầu" and "thứ hạng không đổi" rank; "không phải xếp hạng" and "chưa có kiểm định
-    thứ hạng" do not."""
+    thứ hạng" do not, nor a weak word that picks the top run of a round ("run vòng 1 cao nhất")."""
+    out = []
     for m in sorted([*_RANK_RX.finditer(line), *_ORDER_RX.finditer(line)], key=lambda x: x.start()):
         head = line[: m.start()]
         cut = max((x.end() for x in CLAUSE_RX.finditer(head)), default=0)
-        if not NEGATION_RX.search(head[cut:]):
-            return m
-    return None
+        if NEGATION_RX.search(head[cut:]):
+            continue
+        if m.group(0).lower() in _WEAK and re.search(r"(?<!\w)(?:vòng|round)\s+\d+\s+$", head, re.I):
+            continue
+        out.append(m)
+    return out
+
+
+def _ranking(line: str) -> re.Match[str] | None:
+    """The first ranking word of ``line`` (``_rankings``)."""
+    found = _rankings(line)
+    return found[0] if found else None
 
 
 def run_rounds() -> tuple[dict[str, str], dict[str, str]]:
@@ -468,6 +616,27 @@ def run_rounds() -> tuple[dict[str, str], dict[str, str]]:
         return {}, {}
     runs = {str(x.id): str(r.id) for r in m.rounds for x in r.runs if not gone.run(x.id) and x.id not in held}
     return runs, {str(r.number): str(r.id) for r in m.rounds}
+
+
+def row_rounds(evidence_rows: Iterable[str]) -> dict[str, str]:
+    """{run: its round id} as the tool rows give it: a row with ``run=`` and ``round=`` (RUN,
+    SIDE_BY_SIDE), and a ROUND row's ``id=`` with its ``run=``."""
+    out: dict[str, str] = {}
+    for ev in evidence_rows:
+        for row in str(ev or "").splitlines():
+            cells = dict(_cells(row))
+            rnd = cells.get("round") or (cells.get("id") if row.startswith("ROUND |") else None)
+            run = cells.get("run")
+            if run and rnd and re.fullmatch(r"[\w.-]+", run):
+                out.setdefault(run, rnd)
+    return out
+
+
+def rounds_of(evidence_rows: Iterable[str]) -> tuple[dict[str, str], dict[str, str]]:
+    """``run_rounds()`` with the rounds the tool rows give their runs: a ranking across rounds is
+    found from the rows of the turn even where the seed has no round for a run."""
+    runs, numbers = run_rounds()
+    return {**runs, **row_rounds(evidence_rows)}, numbers
 
 
 _ROUND_NO_RX = re.compile(r"\b(?:vòng|round)\s+(\d+)(?![.,]?\d)", re.I)
@@ -529,9 +698,41 @@ def _rank_sentences(line: str, runs: dict[str, str], numbers: dict[str, str]) ->
         return []
     out = []
     for s in _sentences(_parts(line)[2]):
-        m = _ranking(s)
-        if m is not None and not _one_round(s, runs, numbers):
-            out.append((s, m))
+        found = _rankings(s)
+        strong = any(m.group(0).lower() not in _WEAK for m in found)
+        if found and _across(s, runs, numbers, strong=strong):
+            out.append((s, found[0]))
+    return out
+
+
+def _across(s: str, runs: dict[str, str], numbers: dict[str, str], *, strong: bool = True) -> bool:
+    """A sentence with a ranking word, in an answer of two rounds, ranks across them:
+
+    - unless it keeps itself to one round (``_one_round``);
+    - when it touches two rounds (its runs' rounds and the rounds it writes);
+    - when it touches none, for a strong word ("thứ tự trong bảng không đổi"); a weak one ranks
+      no run ("S1-04 có số ước tính cao nhất");
+    - when it touches one round, unless it names two of its runs ("C_70 cao nhất, rồi B_70"),
+      writes that round and names no run ("thứ tự vòng 1 không đổi, chỉ hoà ở 10 cm"), or writes
+      it beside a weak word ("Ở vòng 1, C_70 … cao nhất"). A run named alone is ranked against the
+      other round ("M có số lượt thành công cao nhất ở cả năm ngưỡng", R2 ed4a), its round as a
+      label or not ("run M (vòng tray-jig-r1) … tỉ lệ cao nhất trong bảng")."""
+    if _one_round(s, runs, numbers):
+        return False
+    named = set(objects_in(s, list(runs), _NONE)["runs"])
+    said = _rounds_said(s, runs, numbers)
+    rounds = {runs[r] for r in named if r in runs} | said
+    if len(rounds) != 1:
+        return len(rounds) > 1 or strong
+    return not (len(named) > 1 or (said and (not named or not strong)))
+
+
+def _rounds_said(text: str, runs: dict[str, str], numbers: dict[str, str]) -> set[str]:
+    """The rounds a text writes: the round ids, and "vòng N" / "round N" (as written when the seed
+    has no round N)."""
+    ids = set(numbers.values()) | set(runs.values())
+    out = {rid for rid in ids if re.search(rf"(?<![\w-]){re.escape(rid)}(?![\w-])", text)}
+    out |= {numbers.get(m.group(1), f"#{m.group(1)}") for m in _ROUND_NO_RX.finditer(text)}
     return out
 
 
@@ -539,9 +740,7 @@ def _rounds_named(text: str, runs: dict[str, str], numbers: dict[str, str]) -> s
     """The rounds a text touches: those of the runs it names, the round ids it writes, and
     "vòng N" / "round N"."""
     out = {runs[r] for r in objects_in(text, list(runs), _NONE)["runs"] if r in runs}
-    out |= {rid for rid in numbers.values() if re.search(rf"(?<![\w-]){re.escape(rid)}(?![\w-])", text)}
-    out |= {numbers[m.group(1)] for m in _ROUND_NO_RX.finditer(text) if m.group(1) in numbers}
-    return out
+    return out | {r for r in _rounds_said(text, runs, numbers) if not r.startswith("#")}
 
 
 # the tool rows' own names, which an answer never writes: a key=value (never a one-letter one such
@@ -636,7 +835,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
     names = sections(rows)
     stems = name_stems(rows)  # a model the rows name is data the answer may quote
     lines = str(answer or "").split("\n")
-    runs, numbers = run_rounds()
+    runs, numbers = rounds_of(rows)  # the rows' round= first: a run the seed has no round for still counts
     touched: set[str] = set()
     for ln in lines:
         touched |= _rounds_named(ln, runs, numbers)
@@ -669,6 +868,120 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
             out.append({"check": "banned", "kind": "internal", "line": line, "phrase": found[0], "phrases": found,
                         "claim": line.strip()[:200], "problem": _say("internal", lang, phrase=", ".join(found)),
                         "fix": _say("internal_fix", lang), "source": "code"})  # fmt: skip
+    return out + order_claims(answer, rows, lang=lang)
+
+
+# ------------------------------------------------------------------ the order inside a round (ed4a)
+# "thứ tự … có đổi", "đổi chỗ", "the order changes"; "vượt" is checked against the order itself
+_CHANGE_RX = re.compile(r"(?<!\w)(?:có\s+(?:sự\s+)?(?:thay\s+)?đổi|đổi\s+chỗ|đảo\s+chỗ|swap(?:s|ped)?|changes?|changed)(?!\w)", re.I)
+_PASS_RX = re.compile(r"(?<!\w)(?:vượt|overtakes?|overtook)(?!\w)", re.I)
+_ORDER_WORD_RX = re.compile(r"(?<!\w)(?:thứ tự|thứ hạng|vị trí|order|ranking|places?)(?!\w)", re.I)
+
+
+def orders(evidence_rows: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """{round: {"cms": {cm: [[run, ...], ...]}, "changes": "yes" | "no", "ties": str}} of the
+    ORDER and ORDER_CHANGE rows of compare_runs_60: the order of each round's runs, computed by
+    the tool, ties in one group."""
+    out: dict[str, dict[str, Any]] = {}
+    for ev in evidence_rows:
+        for row in str(ev or "").splitlines():
+            cells = dict(_cells(row))
+            rnd = cells.get("round")
+            if not rnd:
+                continue
+            o = out.setdefault(rnd, {"cms": {}, "changes": None, "ties": ""})
+            if row.startswith("ORDER |") and (cm := _cm_of(cells.get("cm", ""))) is not None:
+                o["cms"][cm] = [[x.strip() for x in g.split("=")] for g in cells.get("order", "").split(">")]
+            elif row.startswith("ORDER_CHANGE |"):
+                o["changes"], o["ties"] = cells.get("changes"), cells.get("ties", "")
+    return {r: o for r, o in out.items() if o["cms"]}
+
+
+def _place(groups: list[list[str]], run: str) -> int | None:
+    return next((i for i, g in enumerate(groups) if run in g), None)
+
+
+def _negated(text: str, at: int) -> bool:
+    head = text[:at]
+    cut = max((x.end() for x in CLAUSE_RX.finditer(head)), default=0)
+    return bool(NEGATION_RX.search(head[cut:]))
+
+
+def _order_claim(unit: str, fixed: dict[str, dict[str, Any]], runs: dict[str, str], numbers: dict[str, str]) -> tuple[str, str] | None:
+    """(round, verb) when a ";" unit about the runs of one round says their order changes, while
+    the ORDER rows say it does not: "có đổi", "đổi chỗ" (with an order word or two of its runs),
+    or "X vượt Y" where X is above Y at no threshold the unit names (at none, when it names
+    none). None for a unit about two rounds or about a round whose order does change."""
+    rounds = _rounds_named(unit, runs, numbers)
+    if len(rounds) != 1 or (rid := next(iter(rounds))) not in fixed:
+        return None
+    o = fixed[rid]
+    members = {x for groups in o["cms"].values() for g in groups for x in g}
+    names = [(m.start(), m.group(0)) for m in (_run_rx(list(members)) or re.compile(r"(?!)")).finditer(unit)]
+    for m in _CHANGE_RX.finditer(unit):
+        if not _negated(unit, m.start()) and (_ORDER_WORD_RX.search(unit) or len({r for _, r in names}) > 1):
+            return rid, m.group(0)
+    for m in _PASS_RX.finditer(unit):
+        before = [r for at, r in names if at < m.start()]
+        after = [r for at, r in names if at > m.start()]
+        if _negated(unit, m.start()) or not before or not after or before[-1] == after[0]:
+            continue
+        x, y = before[-1], after[0]
+        cms = [t for t in thresholds_in(unit) if t in o["cms"]] or list(o["cms"])
+        above = [(px := _place(o["cms"][t], x)) is not None and (py := _place(o["cms"][t], y)) is not None and px < py
+                 for t in cms]  # fmt: skip
+        if not any(above):
+            return rid, m.group(0)
+    return None
+
+
+def _order_fix(rid: str, o: dict[str, Any], numbers: dict[str, str], lang: str) -> tuple[str, str]:
+    """(problem, fix) of a wrong order claim: the fix states the order the tool computed."""
+    no = next((n for n, r in numbers.items() if r == rid), None)
+    label = (("vòng " if lang == "vi" else "round ") + no) if no else rid
+    first = o["cms"][min(o["cms"])]
+    order = " > ".join(x for g in first for x in g)
+    ties = []
+    for part in [p for p in str(o.get("ties") or "").split("; ") if ": " in p]:
+        at, grp = part.split(": ", 1)
+        ties.append(f"{at} ({grp})")
+    tie = _say("order_ties", lang, ties=", ".join(ties)) if ties else ""
+    return _say("order", lang, round=label), _say("order_fix", lang, order=order, ties=tie)
+
+
+def order_claims(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> list[Issue]:
+    """One issue per line that says the order of one round's runs changes when the ORDER_CHANGE
+    row of that round says ``changes=no`` (R2 live 29/11/2026, turn ed4a: "thứ tự giữa các run
+    vòng 1 có đổi khi nới ngưỡng", "Thứ tự giữa các run vòng 1 có đổi: ở 5 cm …"). Narrow: only
+    the order verbs of ``_order_claim``, only a unit about the runs of that round. The issue holds
+    the sentences and the ";" units that say it: the cut takes those units."""
+    rows = [str(e) for e in evidence_rows if e]
+    fixed = {r: o for r, o in orders(rows).items() if o.get("changes") == "no"}
+    if not fixed or not answer:
+        return []
+    runs, numbers = rounds_of(rows)
+    out: list[Issue] = []
+    fence = False
+    for line in str(answer).split("\n"):
+        if _FENCE.match(line):
+            fence = not fence
+            continue
+        if fence or line.strip().startswith("|"):
+            continue
+        sents: list[str] = []
+        units: list[str] = []
+        hit: tuple[str, str] | None = None
+        for s in _sentences(_parts(line)[2]):
+            for u in re.split(r";\s+", s.rstrip()):
+                if got := _order_claim(u, fixed, runs, numbers):
+                    hit = hit or got
+                    units.append(u)
+                    if s not in sents:
+                        sents.append(s)
+        if hit:
+            problem, fix = _order_fix(hit[0], fixed[hit[0]], numbers, lang)
+            out.append({"check": "banned", "kind": "order", "line": line, "phrase": hit[1], "sentences": sents, "units": units,
+                        "claim": line.strip()[:200], "problem": problem, "fix": fix, "source": "code"})  # fmt: skip
     return out
 
 
@@ -781,7 +1094,7 @@ def parse_issues(text: Any) -> list[Issue] | None:
 # ------------------------------------------------------------------ dropping lines
 _HEADING_RX = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*:?\s*$)")  # a heading alone on its line
 _LABEL_RX = re.compile(r"^\s*(?:[-*]\s+)?\*\*[^*\n]+\*\*\s*:?")  # "**Kết luận:** text": heading and text
-_BANNED_KINDS = ("ranking", "causation", "video")
+_BANNED_KINDS = ("ranking", "causation", "video", "order")
 
 
 def _layout(lines: list[str]) -> tuple[list[int], list[int], list[int]]:
@@ -944,21 +1257,29 @@ def _cut_units(s: str, has: Any) -> str | None:
     return text + end + space if re.search(r"\w", text) else None
 
 
-def _kind_hit(kinds: set[str], sentences: Iterable[str] = ()) -> tuple[Any, Any]:
+def _kind_hit(kinds: set[str], sentences: Iterable[str] = (), order: Iterable[str] = (),
+              units: Iterable[str] = ()) -> tuple[Any, Any]:  # fmt: skip
     """(whether a sentence, whether a clause holds one of the banned ``kinds``). A ranking word
     after a negation is none; with the ``sentences`` banned() flagged, a ranking counts only in
-    those (a sentence kept to one round stays)."""
-    flagged = set(sentences)
+    those (a sentence kept to one round stays). A wrong order claim is the ``order`` sentences,
+    and in them the clauses of its ";" ``units``."""
+    flagged, osents = set(sentences), set(order)
+    held = [u for u in units if u.strip()] if "order" in kinds else []
 
     def other(x: str) -> bool:
         return ("causation" in kinds and bool(_CAUSE_RX.search(x))) or ("video" in kinds and bool(VIDEO_RX.search(x)))
 
-    def clause(x: str) -> bool:
+    def ranked(x: str) -> bool:
         return ("ranking" in kinds and _ranking(x) is not None) or other(x)
 
+    def clause(x: str) -> bool:
+        return ranked(x) or (len(x.strip()) > 3 and any(x.strip() in u for u in held))
+
     def sentence(x: str) -> bool:
+        if "order" in kinds and x in osents:
+            return True
         if not flagged:
-            return clause(x)
+            return ranked(x)
         return ("ranking" in kinds and x in flagged) or other(x)
 
     return sentence, clause
@@ -968,7 +1289,9 @@ def _cut_line(line: str, its: list[Issue], kinds: set[str]) -> str:
     """``line`` (not a table row) without its banned wording (``_cut_text`` with whole sentences);
     a bold heading and a bullet stay. Empty when no clean cut is left."""
     flagged = [str(s) for x in its if x.get("kind") == "ranking" for s in x.get("sentences") or []]
-    sentence, clause = _kind_hit(kinds, flagged)
+    order = [str(s) for x in its if x.get("kind") == "order" for s in x.get("sentences") or []]
+    units = [str(u) for x in its if x.get("kind") == "order" for u in x.get("units") or []]
+    sentence, clause = _kind_hit(kinds, flagged, order, units)
     head, space, text = _parts(line)
     rest = _cut_text(text, sentence, clause, whole=True)
     return head + space + rest if rest else ""
