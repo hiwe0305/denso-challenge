@@ -4,9 +4,10 @@ _Ngày 30/10/2026. Trạng thái: **[Đề xuất]**, chờ Product Owner (Hiế
 
 | Ngày | Phiên bản | Thay đổi | Tác giả |
 |---|---|---|---|
+| 29/11/2026 | 0.6 | Mục 7.2: bỏ trỏ tới 10; bản nháp schema PostgreSQL (10, `db/schema.sql`, `db/tests.sql`) đã xóa vì L0 không thêm DB server (03 mục 2.4) | PO (Hiếu) |
 | 3/11/2026 | 0.5 | Mục 4 (F1, F2, F3, F4, F9): người làm theo 07 bản 1.6; phần của Thông (DA-02, DA-03, DA-17, DA-27) sang Hiếu, DA-21 chưa có chủ; DA-31 của Châu | PO (Hiếu) |
 | 3/11/2026 | 0.4 | Mục 1: ước tính và thực đo của `LedgerEntry` là hai dòng, theo 03 bản 0.9 | PO (Hiếu) |
-| 30/10/2026 | 0.3 | Mục 7.2: trỏ tới [10](10-database.md), nơi schema đề xuất cách lấp G2, G4, G5, G6, G9 | PO (Hiếu), soạn cùng Claude |
+| 30/10/2026 | 0.3 | Mục 7.2: trỏ tới 10 (bản nháp schema, đã xóa 29/11/2026), nơi schema đề xuất cách lấp G2, G4, G5, G6, G9 | PO (Hiếu), soạn cùng Claude |
 | 30/10/2026 | 0.2 | Mục 2: sơ đồ tách train stage 1 và stage 3, ghi rõ teleop và synthetic vào stage 3; mục 4 F4: thành phần release và `MixSpec`; F5: bảng dữ liệu theo stage và công thức dữ liệu theo nhánh; F7 bước 11; mục 7.2 thêm G9 | PO (Hiếu), soạn cùng Claude |
 | 30/10/2026 | 0.1 | Bản đầu | PO (Hiếu), soạn cùng Claude |
 
@@ -388,7 +389,7 @@ Quyết định cần chốt ở Q-B2: backend gọi lệnh `fw` (tách tiến t
 
 ### 7.2 Khoảng trống trong tài liệu
 
-Backend cần các điểm này có câu trả lời; mỗi dòng cần chủ quyết. (bản 0.3) Schema ở [10](10-database.md) đã đề xuất cách lấp G2 (vòng đời `job`), G4 (bốn loại Decision mới), G5 (bảng `train_flag`), G6 (ba `purpose` mới) và G9 (`dataset_export` nối release với `MixSpec`); các đề xuất này vẫn cần PR hợp đồng (10 mục 8).
+Backend cần các điểm này có câu trả lời; mỗi dòng cần chủ quyết. (bản 0.6) Bản nháp schema 10 đề xuất cách lấp G2, G4, G5, G6 và G9 đã bỏ ngày 29/11/2026, vì L0 không thêm DB server (03 mục 2.4); các khoảng trống này vẫn mở và cần PR hợp đồng nếu làm.
 
 | # | Khoảng trống | Ở đâu | Đề xuất người chốt |
 |---|---|---|---|
