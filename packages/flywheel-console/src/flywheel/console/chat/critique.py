@@ -814,8 +814,10 @@ def _layout(lines: list[str]) -> tuple[list[int], list[int], list[int]]:
     return part, table, body
 
 
-_DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?|khi|nếu|vì|do|sau khi|mỗi khi|rồi|"
-                          r"when|if|as|since|after)|[,;:—–])\s*$", re.I)  # fmt: skip
+# what a kept text never ends on: a separator, a connective, or a subordinator left as a whole
+# piece ("…; khi"), never one that ends an ordinary word ("lý do", "tự do", "đôi khi", "such as")
+_DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?)|[,;:—–])\s*$"
+                          r"|(?:^|[,;:—–]\s*)(?:khi|nếu|vì|do|sau khi|mỗi khi|rồi|when|if|as|since|after)\s*$", re.I)  # fmt: skip
 # a leading subordinate phrase: a kept piece that opens with one and is followed by a cut clause
 # hangs ("…; khi nới ngưỡng, <gone>." leaves "…; khi nới ngưỡng."), unless it has its own main
 # clause ("Khi nới ngưỡng thì M …")

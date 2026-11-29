@@ -757,3 +757,15 @@ def test_a_name_that_holds_the_end_mark_is_found_in_the_last_unit() -> None:
     ln = "- Không có chuỗi thời gian tốc độ để đánh giá tốc độ trong suốt run; run kết thúc đủ 100000 bước với exit_code=0."
     plan = critique.plan_drops(ln, [{"check": "banned", "kind": "internal", "line": ln, "phrase": "exit_code=0.", "phrases": ["exit_code=0."]}])
     assert plan["text"] == "- Không có chuỗi thời gian tốc độ để đánh giá tốc độ trong suốt run."
+
+
+@pytest.mark.parametrize(("text", "kept"), [
+    ("M khác cảnh, đó là lý do, M cao nhất trong bảng.", "M khác cảnh, đó là lý do."),
+    ("Bộ dữ liệu tự do, M cao nhất trong bảng.", "Bộ dữ liệu tự do."),
+    ("M đôi khi lệch; khi nới ngưỡng, M cao nhất trong bảng.", "M đôi khi lệch."),
+    ("Such runs serve as a reference, M is the best in the table.", "Such runs serve as a reference."),
+])  # fmt: skip
+def test_a_cut_keeps_an_ordinary_word_that_ends_in_a_subordinator(text: str, kept: str) -> None:
+    """#287 review: "lý do", "tự do", "đôi khi" end in a subordinator but are no hanging lead."""
+    sentence, clause = critique._kind_hit({"ranking"})
+    assert critique._cut_text(text, sentence, clause, whole=True) == kept
