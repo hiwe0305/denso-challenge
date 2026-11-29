@@ -14,6 +14,7 @@ import {
   friendlyBatchTitle,
   getCurrentTask,
   getJSON,
+  getRoundsForTask,
   hasI18nKey,
   hasIndexAccess,
   pickLang,
@@ -168,6 +169,81 @@ function simPosterByDataset(rawSim) {
     if (poster) out.set(String(part.release), poster);
   }
   return out;
+}
+
+// A sim media path of sim.json ("204ff448/ep_000064.mp4"); anything else is dropped.
+const SIM_MEDIA_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(mp4|jpg)$/;
+const simMediaUrl = (rel) =>
+  typeof rel === "string" && SIM_MEDIA_RE.test(rel) && !rel.includes("..") ? `/simmedia/${rel}` : null;
+
+// The sampled sim videos of the cut a dataset is stored as (catalog row.sim_samples, written by
+// index/catalog.py from sim.json), for the selected round only: run M's cut shows in its own
+// round, never in another one.
+export function simSamplesForRow(row, roundId = state.roundId, canSim = hasIndexAccess("sim")) {
+  if (!row || !canSim || !roundId || !Array.isArray(row.sim_samples)) return null;
+  const link = row.sim_samples.find((s) => s && s.round === roundId);
+  if (!link || !Array.isArray(link.samples)) return null;
+  const samples = link.samples.filter((s) => s && simMediaUrl(s.video));
+  return samples.length > 0 ? { ...link, samples } : null;
+}
+
+// Rounds other than the selected one where the dataset's sim samples show.
+function simSampleRounds(row, roundId = state.roundId) {
+  if (!row || !Array.isArray(row.sim_samples)) return [];
+  const rounds = getRoundsForTask(state.taskId);
+  return row.sim_samples
+    .filter((s) => s && s.round !== roundId && Array.isArray(s.samples) && s.samples.length > 0)
+    .map((s) => rounds.find((r) => r.id === s.round))
+    .filter(Boolean);
+}
+
+function simSamplePoster(row) {
+  const link = simSamplesForRow(row);
+  const hit = link ? link.samples.find((s) => simMediaUrl(s.poster)) : null;
+  return hit ? simMediaUrl(hit.poster) : null;
+}
+
+// Content tab of a dataset with no episode index on disk but sampled sim videos: one playable
+// card per sample, each linking to its #/sim page in the round that holds it.
+export function renderSimSampleCards(link) {
+  const total = Number(link.total) || link.samples.length;
+  return el("section", { className: "card" }, [
+    el("h2", { text: t("ds.simSamplesTitle") }),
+    el("p", {
+      className: "muted",
+      text: t("ds.simSamplesLine", {
+        shown: formatNumber(link.samples.length),
+        total: formatNumber(total),
+      }),
+    }),
+    el(
+      "div",
+      { className: "grid-3", style: "margin-top:10px" },
+      link.samples.map((s) =>
+        el("div", { className: cls("meta-box", "sim-sample-card"), "data-episode": String(s.i) }, [
+          el("div", { className: "tag-row" }, [
+            el("b", { className: "mono", text: `#${s.i}` }),
+            s.label ? el("span", { className: cls("mini-tag", "mono"), text: String(s.label) }) : null,
+          ]),
+          el("video", {
+            className: "video-player",
+            controls: true,
+            preload: "none",
+            poster: simMediaUrl(s.poster),
+            src: simMediaUrl(s.video),
+          }),
+          el(
+            "a",
+            {
+              className: "link",
+              href: `#/sim/${encodeURIComponent(s.i)}?round=${encodeURIComponent(link.round)}`,
+            },
+            [t("ds.simSampleOpen")]
+          ),
+        ])
+      )
+    ),
+  ]);
 }
 
 function locationLabel(row, forceOnLaptop = false) {
@@ -966,7 +1042,10 @@ export function renderDataCatalogPage() {
       // Picture of a dataset: its own poster, else a poster of the sim cut it holds.
       const borrowed = simPosterByDataset(rawSim);
       const rowImage = (r) =>
-        (Array.isArray(r.thumbs) ? safeThumbUrl(r.thumbs[0]) : null) || borrowed.get(String(r.id)) || null;
+        (Array.isArray(r.thumbs) ? safeThumbUrl(r.thumbs[0]) : null) ||
+        borrowed.get(String(r.id)) ||
+        simSamplePoster(r) ||
+        null;
 
       const groups = Array.from(new Set(rows.map((r) => r.group).filter(Boolean))).sort();
       const curatedCount = rows.filter(isCuratedRow).length;
@@ -1908,9 +1987,27 @@ export function renderDatasetDetailPage(ctx) {
               );
               return;
             }
+            const simLink = simSamplesForRow(row);
+            if (simLink) {
+              setChildren(contentBox, renderSimSampleCards(simLink));
+              return;
+            }
+            const elsewhere = simSampleRounds(row);
             setChildren(
               contentBox,
-              el("div", { className: "empty", text: t("ds.episodesEmpty") })
+              el("div", { className: "empty" }, [
+                el("p", { text: t("ds.episodesEmpty") }),
+                ...elsewhere.map((r) =>
+                  el(
+                    "a",
+                    {
+                      className: "btn",
+                      href: `#/data/${encodeURIComponent(dsId)}?tab=content&round=${encodeURIComponent(r.id)}`,
+                    },
+                    [t("ds.simSamplesInRound", { round: pickLang(r.title) || r.id })]
+                  )
+                ),
+              ])
             );
             return;
           }
