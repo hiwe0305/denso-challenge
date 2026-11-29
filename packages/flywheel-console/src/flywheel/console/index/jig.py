@@ -576,22 +576,38 @@ _REACH_B_NONE = {
 REACH_B_RULE = {k: f"{_REACH_B_BASE[k]} {_REACH_B_NONE[k]}" for k in ("vi", "en")}
 
 
+# M's count is by the jig rule (Hiếu, 29/11/2026): a tray resting on the jig's guides counts, so it
+# is never like-for-like with round 1's onb.py 3 cm count; the note says so beside the file's
+# geometry text
+_REACH_B_JIG = {
+    "vi": "Run {run} (lần lặp 0) theo luật đồ gá: tâm khay trong mặt bàn B và đáy khay cao "
+          "không quá chiều cao gờ dẫn, nên khay tựa trên gờ dẫn của đồ gá vẫn tính là trên "
+          "bàn B; không so ngang được với số onb.py 3 cm của vòng 1. Hình học: {geometry}. "
+          "Số đo: {path}{rest}.",
+    "en": "Run {run} (repeat 0) by the jig rule: tray centre inside table B's top and its "
+          "underside no higher than the guides, so a tray resting on the jig's guides counts "
+          "as on table B; not like-for-like with round 1's onb.py 3 cm count. "
+          "Geometry: {geometry}. Measured in {path}{rest}.",
+}
+
+
 def reach_b_rule(run: str, m: dict[str, Any] | None) -> dict[str, str]:
     """The ladder's "Tới bàn B" note: ``REACH_B_RULE`` without a measurement of ``run``, else the
-    round-1 rule and where ``run``'s count comes from, its rule as the file words it and the
-    other repeats (repeat 0 is the cell, as the success row)."""
+    round-1 rule, then ``run``'s jig rule, the file's geometry text, the file and the other
+    repeats (repeat 0 is the cell, as the success row)."""
     if not m:
         return dict(REACH_B_RULE)
     tot = m["totals"]
     rest = [k for k in sorted(tot, key=int) if k != "0"]
-    n = tot["0"]["n"]
     others = ", ".join(str(tot[k]["on_b"]) for k in rest)
     span = f"{rest[0]}–{rest[-1]}" if len(rest) > 1 else (rest[0] if rest else "")
-    vi = (f"Run {run}: lặp 0, đo trong {m['path']} (luật của file: {m['rule']}; "
-          f"hình học: {m['geometry']})" + (f"; lặp {span}: {others}/{n}." if rest else "."))
-    en = (f"Run {run}: repeat 0, measured in {m['path']} (the file's rule: {m['rule']}; "
-          f"geometry: {m['geometry']})" + (f"; repeat {span}: {others}/{n}." if rest else "."))
-    return {"vi": f"{_REACH_B_BASE['vi']} {vi}", "en": f"{_REACH_B_BASE['en']} {en}"}
+    tail = {"vi": f"; lần lặp {span}: {others}" if rest else "",
+            "en": f"; repeats {span}: {others}" if rest else ""}  # fmt: skip
+    return {
+        k: f"{_REACH_B_BASE[k]} "
+        + _REACH_B_JIG[k].format(run=run, geometry=m["geometry"], path=m["path"], rest=tail[k])
+        for k in ("vi", "en")
+    }
 
 
 class OnTableBError(ValueError):
@@ -800,7 +816,9 @@ def ladder60(
         sources.append(f"seed/cited.yaml {ON_B_KEY} (docs/he/tray.md §20.18 (c), onb.py)")
     if m_on_b:
         sha = m_on_b["git_sha"][:12]
-        sources.append(f"{m_on_b['path']} (repeat 0; {m_on_b['script']} @ {sha})")
+        sources.append(
+            f"{m_on_b['path']} (repeat 0; rule: {m_on_b['rule']}; {m_on_b['script']} @ {sha})"
+        )
     return {"rule": LADDER_RULE, "reach_b_rule": reach_b_rule(rnd.baseline, m_on_b), "n": len(mine),
             "thresholds_cm": list(LADDER_CM), "runs": runs, "sources": sources}  # fmt: skip
 
