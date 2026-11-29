@@ -1,5 +1,5 @@
 {
- "_note": "Copy of story.jig.compare60 (repeats, ladder) from fw index built with PR #266 at 41462f09 on 28/11/2026; counts only, no hidden or withheld run.",
+ "_note": "Copy of story.jig.compare60 (repeats, ladder) from fw index built with PR #266 at 41462f09 on 28/11/2026; counts only, no hidden or withheld run. Updated 29/11/2026 for B4: reach_b = tray on table B at the end (cited round-1 counts; M none), reach_b_rule added.",
  "repeats": [
   {
    "repeat": 0,
@@ -19,6 +19,10 @@
  ],
  "ladder": {
   "rule": "place_error.py tolerance_curve: success, or L-PLACE-POSE with dist ≤ t and yaw ≤ 10° (reach_b not required)",
+  "reach_b_rule": {
+   "vi": "Tới bàn B: khay nằm trên bàn B ở cuối lượt (onb.py: tâm khay trong mặt bàn B, đáy cách mặt bàn không quá 3 cm; số của docs/he/tray.md §20.18 (c)), không phải số lượt qua bước tới bàn B. Run M chưa có số đo theo cách này.",
+   "en": "Reached table B: the tray lies on table B at the end of the rollout (onb.py: tray centre inside table B's top, underside within 3 cm of it; figures of docs/he/tray.md §20.18 (c)), not the rollouts past the reach_b step. Run M has no count by this rule yet."
+  },
   "n": 60,
   "thresholds_cm": [
    "5",
@@ -45,7 +49,7 @@
      "15": 14,
      "20": 17
     },
-    "reach_b": 39,
+    "reach_b": 43,
     "dev": {
      "n": 39,
      "dist_cm": {
@@ -72,7 +76,7 @@
      "15": 23,
      "20": 23
     },
-    "reach_b": 46,
+    "reach_b": 50,
     "dev": {
      "n": 46,
      "dist_cm": {
@@ -99,7 +103,7 @@
      "15": 18,
      "20": 18
     },
-    "reach_b": 37,
+    "reach_b": 44,
     "dev": {
      "n": 37,
      "dist_cm": {
@@ -126,7 +130,7 @@
      "15": 19,
      "20": 20
     },
-    "reach_b": 47,
+    "reach_b": 51,
     "dev": {
      "n": 47,
      "dist_cm": {
@@ -153,7 +157,7 @@
      "15": 53,
      "20": 53
     },
-    "reach_b": 60,
+    "reach_b": null,
     "dev": {
      "n": 60,
      "dist_cm": {
@@ -173,7 +177,8 @@
    "fwdata/tray/pair60k/stage1-60k/place-error-C_70.json rows",
    "fwdata/tray/pair60k/stage1-60k/place-error-B_ALL.json rows",
    "fwdata/tray/pair60k/stage1-60k/place-error-B_70.json rows",
-   "story.jig.rollouts (repeat 0; reach_b = steps[:5] all passed)"
+   "story.jig.rollouts (repeat 0; dev = rollouts past the reach_b step, steps[:5] all passed)",
+   "seed/cited.yaml demo.ladder.on_table_b (docs/he/tray.md §20.18 (c), onb.py)"
   ]
  }
 }

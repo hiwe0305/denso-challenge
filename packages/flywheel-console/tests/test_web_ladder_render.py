@@ -4,6 +4,7 @@ block (``story.jig.compare60``, PR #266) and fail when a cell reads "not availab
 The page's ES modules run unchanged: a local HTTP server serves ``web/`` plus a test page that
 imports ``pages_story.js``. Skipped when no Chrome is installed.
 """
+# ruff: noqa: E501  (expected cells stay on one line each)
 
 import functools
 import html
@@ -107,10 +108,14 @@ def test_ladder_cells_are_filled_from_the_real_block(lang: str, na: str, pct: st
     assert len(got["rows"]) == 1 + (len(fixture["thresholds_cm"]) - 1) + 1 + 2 + 1
     cells = [c for row in got["rows"] for c in row[1:]]
     assert len(cells) == len(got["rows"]) * len(fixture["runs"])
-    assert not [c for c in cells if na in c or not c.strip()], got["rows"]
+    # B4: "Tới bàn B" is the tray on table B at the end; M has no such count, its cell says so
+    reach = next(r for r in got["rows"] if r[0] in ("Tới bàn B", "Reached table B"))
+    assert [c.split(" · ")[0] for c in reach[1:-1]] == ["43/60", "50/60", "44/60", "51/60"] and na in reach[-1]
+    assert not [c for row in got["rows"] if row is not reach for c in row[1:] if na in c or not c.strip()], got["rows"]
     assert got["rows"][0][-1] == f"47/60 · {pct}"  # M, success at repeat 0
     assert got["rows"][-1][-1].startswith("55/60 · ")  # M, rotation <= 10 of reached B
     assert "42–47/60" in got["notes"][-1]
+    assert fixture["reach_b_rule"][lang] in got["notes"]  # the rule the chat lookup gives too
 
 
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
