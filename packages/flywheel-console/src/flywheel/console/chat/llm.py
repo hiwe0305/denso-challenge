@@ -182,7 +182,10 @@ REVIEW = (
     "or a description of what a video shows ('video cho thấy')? "
     'Reply with one JSON object and nothing else: {{"issues": [{{"q": <1-6>, "claim": "<the words of the draft, short>", '
     '"problem": "<what is wrong, one sentence>", "fix": "<how to fix it, one sentence>"}}]}}, '
-    'or {{"issues": []}} when nothing is wrong. Raise only real problems the rows show, at most six; write problem and fix in {lang}.'
+    'or {{"issues": []}} when nothing is wrong. Raise only real problems the rows show, at most six. '
+    "Write problem and fix in {lang}, the language of the answer, with no word of another language; "
+    "call the draft 'bản nháp' in Vietnamese and 'the draft' in English. "
+    "List only what must change: leave out a point whose fix would be no change."
 )
 REVISE = (
     "A check of your answer against the tool rows found these points:\n{issues}\n\n"
@@ -1259,7 +1262,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             r_msgs = [{"role": "system", "content": REVIEW.format(lang=lang)},
                       {"role": "user", "content": f"Question: {rq[:1500]}\nRound: {turn_round or '-'}\n\nTool rows:\n{rows}\n\nDraft:\n{draft_h}"}]  # fmt: skip
             r_text, r_tin, r_tout = _side(r_msgs, time.time() + REVIEW_S, REVIEW_TOKENS)
-            review = critique.parse_issues(r_text)
+            review = critique.parse_issues(r_text, lang)
             why = None if review is not None else "unparsed"
         except TimeoutError:
             why = "timeout"
