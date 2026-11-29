@@ -217,3 +217,19 @@ def test_lookups_take_the_focus_only_where_the_question_and_arguments_say_nothin
     # no focus: as before
     t = registry.call("rollouts", {}, {k: v for k, v in ctx.items() if k != "focus"})["model"]
     assert t.startswith("ROLLOUTS | round=jig-r1 | run=M | matching=")
+
+
+def test_s1_turn_three_opens_the_worst_misplaced_rollout(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """S1 as one conversation: turn 3 keeps run M and the misplaced label through turn 2, so the
+    rollouts lookup lists the misplaced rollouts of M farthest first."""
+    _objects(idx)
+    msgs: list[dict[str, Any]] = []
+    rec: dict[str, Any] = {}
+    for q in (*S1, "Mở video lượt tệ nhất cho tôi"):
+        msgs.append({"role": "user", "content": q})
+        evs, _, rec = _turn(monkeypatch, msgs, mode="investigate")
+        msgs.append({"role": "assistant", "content": rec["answer"], "focus": rec["focus"]})
+    assert rec["focus"] == "FOCUS | kind=rollouts | run=M | failure=L-PLACE-POSE | inherited_from=previous"
+    t = _tool_text(evs, rec, "rollouts")
+    assert t.startswith("ROLLOUTS | round=jig-r1 | run=M | failure=Đặt lệch") and "sorted_by=dist_cm desc" in t
+    assert set(rec["skills"]) == {"video_request", "rollout_drilldown"}

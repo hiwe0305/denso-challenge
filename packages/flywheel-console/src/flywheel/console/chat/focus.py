@@ -496,7 +496,12 @@ def resolve(
     own = {"round", "rollout", "dataset", "story", "compare_runs", "compare_rounds"} & set(named)
     # "Còn C_70 thì sao?": the same question for another run, the previous kind and filters kept
     swap = bool(usable_prev and "run" in named and not own and _SWAP_RX.search(q) and _follow_up(q))
-    inherit = bool(usable_prev and "run" not in named and not own and _follow_up(q))
+    # a short question that names no object of its own and asks about rollouts or conditions
+    # ("Mở video lượt tệ nhất cho tôi" after "lỗi đặt lệch của M", S1) keeps the previous object;
+    # other kinds need a word that points back, so a checklist asked in one conversation ("Run nào
+    # tốt nhất?", "Tổng chi phí cả dự án?") never takes the run of the question before (Hiếu 29/11)
+    bare = not named and cue in ("rollouts", "rollout", "condition") and 0 < len(q.strip()) <= FOLLOW_MAX
+    inherit = bool(usable_prev and "run" not in named and not own and (bare or _follow_up(q)))
     kind = cue
     if not kind and swap and prev is not None:
         kind = "rollouts" if prev.kind == "rollout" else prev.kind
@@ -516,6 +521,8 @@ def resolve(
     base: dict[str, Any] = {}
     if (inherit or swap) and prev is not None:
         drop = {"run", "rollout"} if swap else set()
+        if RUN_LEVEL_RX.search(q):
+            drop |= {"run", "rollout"}  # a question across runs ("run nào", "cao nhất") never keeps one run
         base = {k: v for k, v in prev.objects().items() if k in keep and k not in drop}
     for k, v in from_route.items():
         if k in keep:
