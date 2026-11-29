@@ -4,6 +4,7 @@ questions route to their skill, a plain question routes to none, and the files s
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -172,6 +173,77 @@ def test_suite_traps(q: str, first: str | None, never: str | None) -> None:
         assert got and got[0] == first, (q, got)
     if never:
         assert never not in got, (q, got)
+
+
+R2 = (
+    "Kết quả so sánh 60 lượt cho thấy gì về chất lượng đặt khay của M so với các run vòng 1, "
+    "và khi nới ngưỡng thì thứ hạng có đổi không?"
+)
+_FX = json.loads(
+    (Path(__file__).parent / "fixtures" / "deep25_dropped.json").read_text(encoding="utf-8")
+)
+
+
+def test_r2_routes_to_the_order_step() -> None:
+    """R2 asks whether the order changes: it routes to compare_side_by_side, whose script answers
+    that part from the ORDER_CHANGE row (2 of 3 live answers skipped it, 29/11/2026)."""
+    got = skills.route(R2, mode="investigate")
+    assert got and got[0].id == "compare_side_by_side", [s.id for s in got]
+    assert "order_claims" in got[0].checks
+
+
+@pytest.mark.parametrize("sid", ["compare_side_by_side", "benchmark"])
+def test_order_step_in_skill(sid: str) -> None:
+    s = skills.get(sid)
+    assert s is not None and "order_claims" in s.checks
+    for words in ("ORDER_CHANGE row", "never compute the order yourself", "inside one round only",
+                  "never place M in round 1's order", "Trong nhóm run vòng 1"):  # fmt: skip
+        assert words in s.body, (sid, words)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- Trong nhóm run vòng 1, thứ tự không đổi khi nới ngưỡng; ở 10 cm, B_70 và B_ALL bằng nhau.",
+        "- Trong nhóm run vòng 1, thứ tự C_70 > B_70 > B_ALL > C_ALL giữ nguyên ở mọi ngưỡng, chỉ hoà ở 10 cm.",
+    ],
+)
+def test_an_order_sentence_as_the_skill_says_passes_the_checks(line: str) -> None:
+    """The order sentence of step 7, in an answer that also names M (two rounds), passes the
+    critique's ranking and order checks on the rows of R2 (compare_runs_60 with ORDER rows)."""
+    rows = _FX["order_check"][0]["rows"]
+    assert any(r.startswith("ORDER_CHANGE |") for ev in rows for r in str(ev).splitlines())
+    answer = (
+        "- M: 47/60 lượt thành công (78,3 %), khác cảnh và bộ chấm nên chỉ đặt cạnh nhau.\n" + line
+    )
+    issues = critique.check_numbers(answer, rows, critique.known_runs()) + critique.banned(
+        answer, rows
+    )
+    assert issues == [], issues
+
+
+@pytest.mark.parametrize(
+    ("line", "kind"),
+    [
+        (
+            "- Thứ tự không đổi: M > C_70 > B_70 > B_ALL > C_ALL ở mọi ngưỡng.",
+            "ranking",
+        ),  # M in round 1's order
+        (
+            "- Trong nhóm run vòng 1, thứ tự có đổi khi nới ngưỡng.",
+            "order",
+        ),  # against ORDER_CHANGE changes=no
+    ],
+)
+def test_an_order_sentence_against_the_skill_fails_the_checks(line: str, kind: str) -> None:
+    rows = _FX["order_check"][0]["rows"]
+    answer = (
+        "- M: 47/60 lượt thành công (78,3 %), khác cảnh và bộ chấm nên chỉ đặt cạnh nhau.\n" + line
+    )
+    issues = critique.check_numbers(answer, rows, critique.known_runs()) + critique.banned(
+        answer, rows
+    )
+    assert [i.get("kind") for i in issues] == [kind], issues
 
 
 def test_busy_question_gives_two() -> None:

@@ -55,6 +55,7 @@ KNOWN_CHECKS: dict[str, tuple[str, str | None]] = {
     "no_ranking_across_rounds": ("banned", "ranking"),  # "đứng đầu" in an answer naming two rounds
     "no_causation": ("banned", "causation"),  # a cause stated without a control run
     "no_internal_names": ("banned", "internal"),  # LOSS_SUMMARY, key=value, None
+    "order_claims": ("order_claims", "order"),  # an order claim against the computed ORDER rows
 }
 # the chat's modes (``llm.answer``'s ``mode``) and the shape each prefers when two skills tie
 MODE_SHAPE = {"investigate": "deep", "deep": "deep", "ask": "quick", "quick": "quick"}
