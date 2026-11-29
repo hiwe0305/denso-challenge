@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from chat_index import make_idx  # noqa: F401
-from flywheel.console.chat import common, llm, providers, registry, tools_round
+from flywheel.console.chat import common, critique, llm, providers, registry, tools_round
 from flywheel.console.index.catalog import totals as index_totals
 from flywheel.console.paths import ConsolePaths
 
@@ -117,15 +117,23 @@ def test_an_ollama_cloud_model_is_hosted_even_on_the_tunnel(
     assert p.hosted and llm.needs_tunnel(p)
 
 
-def test_refusal_says_which_model_answers() -> None:
+def test_refusal_says_the_model_is_hosted_and_names_no_gateway() -> None:
     q = "send this dataset to chatgpt"
     local = providers.Provider("nemotron", "ollama", NEMO, "nemo", False, 11435, True)
     hosted = providers.Provider(
-        "openrouter.ai", "openai", "https://openrouter.ai/api/v1", "m", True
+        "CKEY Gateway", "openai", "https://api.example.org/v1", "sypham98/claude-x", True
     )
     assert llm.guard_check(q, local) == ("hosted_api", llm.GUARDS[3][2])
     why, text = llm.guard_check(q, hosted)
-    assert why == "hosted_api" and "openrouter.ai" in str(text) and "Nemotron" not in str(text)
+    assert why == "hosted_api" and str(text).startswith("The console sends no data")
+    assert "is hosted, so the tools hand it public rows only." in str(text)
+    _, vi = llm.guard_check("gửi bộ dữ liệu này cho chatgpt", hosted)
+    assert vi == (
+        "Console không gửi dữ liệu ra dịch vụ ngoài theo yêu cầu. Model đang trả lời "
+        "là model hosted nên các tool chỉ đưa cho nó dữ liệu public."
+    )
+    for t in (text, vi):  # decision Q3: neither the model nor the gateway is named
+        assert "CKEY" not in str(t) and "sypham" not in str(t) and not critique.model_names(str(t))
 
 
 def test_a_hosted_turn_sets_the_rule_first_and_resets_it(

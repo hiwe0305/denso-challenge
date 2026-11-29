@@ -219,15 +219,17 @@ ADVISORY = re.compile(r"\b(có nên|nên|liệu|có cần|vì sao|tại sao|khi 
 
 
 def guard_check(question: str, prov: providers.Provider | None = None) -> tuple[str | None, str | None]:
-    """The guard a question trips and its refusal, worded for the model that answers ``prov``."""
+    """The guard a question trips and its refusal, worded for whether the model of ``prov`` is
+    hosted; the refusal never names the model or the gateway."""
     for name, rx, en, vi in GUARDS:
         if name == "training" and ADVISORY.search(question):
             continue
         if rx.search(question):
             if name == "hosted_api" and prov is not None and prov.hosted:
-                en = (f"The console sends no data to an outside service on request. The model answering now ({prov.name}) "
+                # it says the model is hosted, never which one nor the gateway (Q3; Hiếu 29/11/2026)
+                en = ("The console sends no data to an outside service on request. The model answering now "
                       "is hosted, so the tools hand it public rows only.")
-                vi = (f"Console không gửi dữ liệu ra dịch vụ ngoài theo yêu cầu. Model đang trả lời ({prov.name}) "
+                vi = ("Console không gửi dữ liệu ra dịch vụ ngoài theo yêu cầu. Model đang trả lời "
                       "là model hosted nên các tool chỉ đưa cho nó dữ liệu public.")  # fmt: skip
             return name, (vi if VI.search(question) else en)
     return None, None
