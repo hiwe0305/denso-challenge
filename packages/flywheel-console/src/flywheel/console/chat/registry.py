@@ -461,15 +461,34 @@ ROLLOUTS_RX = re.compile(r"lượt nào|những lượt|các lượt (hỏng|th�
                          r"which rollouts?|farthest|furthest|rollouts? (between|from) \d|simulated time|sim time|at which step", re.I)  # fmt: skip
 
 
+# the video of an eval rollout ("xem video 2 rollout thất bại của M", "failed rollout videos"):
+# the rollouts lookup, whose rows carry the links (design 0.3 §7); a human egocentric clip
+# (_EGO_RX) is the egocentric pipeline's, never a rollout
+VIDEO_RX = re.compile(r"\bvideos?\b|\bclips?\b|\bxem lại\b.{0,30}(lượt|rollouts?|lần thi)|\b(replay|recording)s?\b.{0,30}rollouts?", re.I)
+# a rollout named by its outcome ("rollout thất bại", "lượt thành công", "failed rollouts") is a
+# listing of rollouts, unless the question only asks how many or what share (round_report)
+OUTCOME_RX = re.compile(r"rollouts? (thất bại|hỏng|thành công)|lượt (thất bại|thành công|hỏng)|"
+                        r"\b(failed|failing|successful|succeeded) rollouts?|rollouts? that (failed|succeeded)", re.I)  # fmt: skip
+# ... and only of an eval: a rollout, an eval or a run named ("upload raw team video" is not one)
+_EVAL_CTX_RX = re.compile(r"rollouts?|\blượt\b|lần thi|\beval\b|\bthi\b|\btest\b", re.I)
+_SHARE_RX = re.compile(r"bao nhiêu|tỉ lệ|tỷ lệ|mấy lượt|how many|what share|\brate\b|percent|phần trăm", re.I)
+
+
 def object_tool(question: Any) -> str | None:
     """The lookup by object a question asks for (P1), or None."""
     q = str(question or "")
     if asks_hidden(q) or _EARLIER_RX.search(q):
         return None  # the earlier eval of policy C has its own lookups (eval_summary, eval_failures)
-    for rx, name in ((BENCH_RX, "benchmark"), (RUN_CARD_RX, "run_card"), (TRAIN_LOG_RX, "train_log"),
+    if BENCH_RX.search(q):
+        return "benchmark"
+    if not _EGO_RX.search(q) and not _dataset_in(strip_round_refs(q)) and (
+            (VIDEO_RX.search(q) and (_EVAL_CTX_RX.search(q) or runs_named(q)))
+            or (OUTCOME_RX.search(q) and not _SHARE_RX.search(q))):  # fmt: skip
+        return "rollouts"  # an eval rollout's video, or rollouts named by their outcome
+    for rx, name in ((RUN_CARD_RX, "run_card"), (TRAIN_LOG_RX, "train_log"),
                      (ROLLOUTS_RX, "rollouts"), (CONDITIONS_RX, "conditions")):  # fmt: skip
         # a rollout asked for with its seed ("lượt nào ..., seed nào") is a rollout, not a condition
-        if rx.search(q) and (name == "benchmark" or not _dataset_in(strip_round_refs(q))):
+        if rx.search(q) and not _dataset_in(strip_round_refs(q)):
             return name
     return None
 
@@ -544,7 +563,8 @@ def forced_tool(question: Any) -> str | None:
     if _specific(bare):
         return None  # a named dataset, run, job, policy or a list request: the model picks the lookup
     if _EGO_RX.search(q):
-        return "ego_summary" if _COUNT_RX.search(q) and usable("ego_summary") else None
+        asks = _COUNT_RX.search(q) or VIDEO_RX.search(q)  # "video egocentric của đội": the pipeline's clips
+        return "ego_summary" if asks and usable("ego_summary") else None
     return "round_report" if _ANALYSE_RX.search(q) else None
 
 
@@ -565,7 +585,7 @@ def offered_names(route: Any, question: Any) -> list[str]:
     # an analysis question, or a page about the task as a whole, gets the round's facts first
     q = str(question or "")
     has_id = _specific(strip_round_refs(q))
-    if _EGO_RX.search(q) and _COUNT_RX.search(q) and not has_id:
+    if _EGO_RX.search(q) and (_COUNT_RX.search(q) or VIDEO_RX.search(q)) and not has_id:
         names = ["ego_summary"] + names
     elif analysis_question(q) or (_ANALYSE_RX.search(q) and not has_id):
         # the round's tools only, no page to open: a model otherwise spends rounds on lookups or pages

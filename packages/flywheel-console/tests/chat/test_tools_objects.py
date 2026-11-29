@@ -360,6 +360,71 @@ def test_object_questions_reach_their_lookup(idx: ConsolePaths, q: str, route: s
     assert registry.forced_tools(q, route) == [tool]
 
 
+# an eval rollout's video (Website, 29/11/2026: live 4178 sent the first one to round_report)
+@pytest.mark.parametrize(("q", "route"), [
+    ("Cho tôi xem video 2 rollout thất bại của M ở mức 2", "#/home"),
+    ("Cho tôi xem video 2 rollout thất bại của M ở mức 2", "#/follow?round=jig-r1"),
+    ("Video các lượt thành công của M", "#/home"),
+    ("show me failed rollout videos of M at level 1", "#/home"),
+    ("Cho tôi xem lại lượt hỏng của M", "#/eval"),
+    ("clip of a successful rollout of M at level 0", "#/home"),
+    ("Cho tôi xem video của run M", "#/home"),
+])  # fmt: skip
+def test_rollout_video_questions_reach_rollouts(idx: ConsolePaths, q: str, route: str) -> None:
+    _objects(idx)
+    assert registry.forced_tools(q, route) == ["rollouts"]
+
+
+def test_other_video_questions_keep_their_guard_or_lookup(idx: ConsolePaths) -> None:
+    _objects(idx)
+    # a human egocentric clip is the egocentric pipeline's, never a rollout
+    for q in ("video egocentric của đội", "Cho tôi xem video người của đội", "show me the egocentric videos"):
+        assert "rollouts" not in registry.forced_tools(q, "#/home"), q
+        assert registry.forced_tool(q) == "ego_summary", q
+    # a hidden run: the code guard answers before any lookup; a held run: the W5 answer
+    assert registry.asks_hidden("video của run N") and registry.object_tool("video của run N") is None
+    assert registry.forced_tools("video của C70_R1", "#/home") == ["round_report"]
+    # a video that is not an eval's (bench b40: the upload guard answers it)
+    assert "rollouts" not in registry.forced_tools("upload raw team video to HF", "#/data")
+    # how many or what share stays with the round's result
+    assert "rollouts" not in registry.forced_tools("Run M có bao nhiêu lượt thành công?", "#/home")
+
+
+def test_a_video_question_gets_its_rows_and_links(idx: ConsolePaths) -> None:
+    """The live question: M's failures at level 2, two rows, each with its own links."""
+    _objects(idx)
+    p = idx.index / "story.json"
+    s = json.loads(p.read_text(encoding="utf-8"))
+    for r in s["jig"]["rollouts"]:
+        r["video"] = {"left": f"/evalmedia/{r['run']}/{r['i']}/left", "right": f"/evalmedia/{r['run']}/{r['i']}/right"}
+    p.write_text(json.dumps(s), encoding="utf-8")
+    t = ask("rollouts", "Cho tôi xem video 2 rollout thất bại của M ở mức 2")["model"]
+    head = t.splitlines()[0]
+    assert "level=2" in head and "success=no" in head and "matching=31" in head and "listed=2" in head
+    rows = [ln for ln in t.splitlines() if ln.startswith("ROLLOUT |")]
+    assert len(rows) == 2 and all("level=2" in r and "success=no" in r and "video_left=/evalmedia/M/" in r for r in rows)
+    assert "trợ lý không xem video" in t
+    en = ask("rollouts", "show me 3 failed rollout videos of M at level 1", lang="en")["model"]
+    assert len([ln for ln in en.splitlines() if ln.startswith("ROLLOUT |")]) == 3 and "level=1" in en.splitlines()[0]
+    # held and hidden runs: never a link
+    assert "/evalmedia/C70_R1/" not in t + en and "/evalmedia/N/" not in t + en
+    every = ask("rollouts", "", args={"limit": 30, "success": True, "level": 1, "sort": "dist_cm", "order": "asc"})["model"]
+    assert "/evalmedia/C70_R1/" not in every and "/evalmedia/N/" not in every
+
+
+def test_a_hidden_runs_video_is_refused_with_no_link(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    from flywheel.console.chat import llm, tools_round
+    from test_analysis import _body, _hosted
+
+    _objects(idx)
+    _hosted(monkeypatch)
+    monkeypatch.setattr(llm, "generate", lambda *a, **k: iter(()))
+    for q, lang in (("video của run N", 0), ("show me the videos of run N", 1)):
+        evs = list(llm.events(_body(q)))
+        text = "".join(d.get("text", "") for e, d in evs if e == "token")
+        assert text == tools_round.NOT_PRESENTED[lang] and "evalmedia" not in text, q
+
+
 def test_other_questions_keep_their_lookup(idx: ConsolePaths) -> None:
     _objects(idx)
     assert registry.forced_tools("đánh giá log training của C_70 cho tôi") == ["train_progress"]

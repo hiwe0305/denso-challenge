@@ -89,6 +89,10 @@ _SORTS = (
     ("dist_cm", r"xa nhất|lệch (xa|nhiều)|độ lệch|khoảng cách|gần nhất|farthest|furthest|largest distance|distance|nearest|closest"),
 )
 _ASC_RX = re.compile(r"gần nhất|nhanh nhất|nhỏ nhất|ít nhất|nearest|closest|fastest|smallest|least", re.I)
+# how many rows a question asks for ("xem video 2 rollout thất bại", "3 failed rollouts"); a
+# count after "cả" / "all" ("hỏng cả 3 lượt") is the repeats of a condition, not a row limit
+_LIMIT_RX = re.compile(r"(?<![\d.,])(?<!cả )(?<!hết )(?<!all )(?<!every )(\d{1,2})\s+(?:(?:failed|failing|successful)\s+)?"
+                       r"(?:rollouts?|lượt(?! lặp)|videos?|clips?)\b", re.I)  # fmt: skip
 
 
 # ------------------------------------------------------------------ helpers
@@ -241,6 +245,7 @@ def _filters(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     elif q and re.search(r"thành công (cả|hết) (3|ba)|passed (all|every) (3|three)|all (3|three) (repeats )?(passed|succeeded)", q, re.I):
         pk = 3
     f["passed"] = _int(pk)
+    f["limit"] = _int(m.group(1)) if q and (m := _LIMIT_RX.search(q)) else None
     return f
 
 
@@ -369,7 +374,7 @@ def rollouts(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     key = f["sort"]
     ranked = sorted((r for r in sel if isinstance(r.get(key), (int, float))), key=lambda r: float(r[key]), reverse=not f["asc"])
     ranked += [r for r in sel if not isinstance(r.get(key), (int, float))]
-    limit = to_int(args.get("limit"), MAX_ROWS, 1, MAX_ROWS)
+    limit = to_int(args.get("limit") or f["limit"], MAX_ROWS, 1, MAX_ROWS)
     run_label = ",".join(runs) if runs else ",".join(sorted({str(r.get("run")) for r in pool})) or None
     head = row("ROLLOUTS", [("round", rid), ("run", run_label), ("level", f["level"]), ("seed", f["seed"]), ("repeat", f["repeat"]),
                             ("failure", _word(say, FAIL, f["failure"])),

@@ -69,6 +69,11 @@ SYSTEM = (
     "(5) Next steps only when the question asks what to do, as one bold 'Việc nên làm:' / 'Next step:' line after the facts (never the first line), taken from the OPTION or NEXT rows; never offer a ticket or intervention the rows mark closed or handled. "
     "(6) No source line: the interface shows the sources. No rule numbers (luật 1, rule 2) and no internal ids (failure codes such as L-PLACE-POSE, job or session ids, cluster ids unless the user asks about clusters). "
     "(7) Short: about 120 words, at most 200. "
+    # V0 of design 0.3 §7: the assistant gives the links, never what a video shows
+    "VIDEO. When the user asks for a rollout's video and ROLLOUT rows carry video_left / video_right, list each rollout (run, level, seed, repeat, outcome) "
+    "with its two links as markdown links copied exactly, '[trái](<video_left>) · [phải](<video_right>)' / '[left](<video_left>) · [right](<video_right>)', "
+    "and say once that the assistant does not watch videos and gives what the scorer measured (distance, yaw, failure, step). "
+    "Never describe what a video shows ('video cho thấy', 'the video shows'). When no row carries a link, say that rollout's video is not in the console. "
     "CHARTS. Only when the answer compares at least four values across runs, levels or thresholds, or gives a trend over training steps, you may add a chart as a fenced block "
     "```chart holding one JSON object and nothing else: "
     '{"type": "bar" or "line", "title": "...", "unit": "...", "x": ["label", ...], "series": [{"name": "...", "data": [number, ...]}]}. '
