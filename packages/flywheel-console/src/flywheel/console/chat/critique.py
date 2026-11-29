@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from typing import Any
 
 from .common import ManifestUnreadable, hidden_runs, seed_manifest, withheld_runs
@@ -565,10 +565,24 @@ _STEMS = ("claude", "anthropic", "opus", "sonnet", "haiku", "fable", "nemotron",
           "gpt", "sypham", "ckey", "xah")  # fmt: skip
 
 
-def model_names(text: str) -> list[str]:
-    """The model, vendor and gateway names a text writes, never in a link's target."""
+def _stem(name: str) -> str:
+    """The name token a name is matched on: "Nemotron 3.5 Super" and "nemotron" are one."""
+    n = re.sub(r"^api\.", "", name.lower())
+    return next((s for s in _STEMS if n.startswith(s)), n)
+
+
+def model_names(text: str, data: Collection[str] = ()) -> list[str]:
+    """The model, vendor and gateway names a text writes, never in a link's target. A name whose
+    token is in ``data`` (``name_stems`` of the turn's tool rows) is the console's data, not who
+    answers: Agent QA runs ``fw agentqa run --model nemotron``."""
     s = _LINKS_RX.sub(" ", str(text or ""))
-    return list(dict.fromkeys(m.group(0).strip() for m in MODEL_RX.finditer(s)))
+    found = dict.fromkeys(m.group(0).strip() for m in MODEL_RX.finditer(s))
+    return [n for n in found if _stem(n) not in data]
+
+
+def name_stems(rows: Iterable[str]) -> set[str]:
+    """The name tokens the tool rows write: the answer may quote them."""
+    return {_stem(n) for r in rows for n in model_names(str(r or ""))}
 
 
 def name_tail(text: str) -> int:
@@ -582,9 +596,10 @@ def name_tail(text: str) -> int:
     return 0
 
 
-def unnamed(text: str) -> str:
-    """The text with each model, vendor or gateway name written as "…" (what the trace shows)."""
-    return MODEL_RX.sub("…", str(text or ""))
+def unnamed(text: str, data: Collection[str] = ()) -> str:
+    """The text with each model, vendor or gateway name written as "…" (what the trace shows),
+    but for one the tool rows write."""
+    return MODEL_RX.sub(lambda m: m.group(0) if _stem(m.group(0)) in data else "…", str(text or ""))
 
 
 def sections(evidence_rows: Iterable[str]) -> set[str]:
@@ -598,13 +613,13 @@ def sections(evidence_rows: Iterable[str]) -> set[str]:
     return out
 
 
-def _internal(line: str, names: set[str]) -> list[str]:
+def _internal(line: str, names: set[str], data: Collection[str] = ()) -> list[str]:
     """The internal names a line writes: section names of the rows, key=value, None, and a
     model, vendor or gateway name (Q3). Links and code blocks are not read."""
     text = _LINKS_RX.sub(" ", line)
     found = [m.group(0) for m in _KV_RX.finditer(text)]
     found += [m.group(0) for m in re.finditer(r"(?<![\w-])[A-Z][A-Z0-9_]{2,}(?![\w-])", text) if m.group(0) in names]
-    found += model_names(line)
+    found += model_names(line, data)
     return list(dict.fromkeys(x.strip() for x in found if x.strip()))
 
 
@@ -619,6 +634,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
     rows = [str(e) for e in evidence_rows if e]
     control = has_control(rows)
     names = sections(rows)
+    stems = name_stems(rows)  # a model the rows name is data the answer may quote
     lines = str(answer or "").split("\n")
     runs, numbers = run_rounds()
     touched: set[str] = set()
@@ -649,7 +665,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
             if kind == "ranking":  # only these sentences rank across rounds; the cut keeps the others
                 it["sentences"] = [s for s, _ in rank]
             out.append(it)
-        if found := _internal(line, names):
+        if found := _internal(line, names, stems):
             out.append({"check": "banned", "kind": "internal", "line": line, "phrase": found[0], "phrases": found,
                         "claim": line.strip()[:200], "problem": _say("internal", lang, phrase=", ".join(found)),
                         "fix": _say("internal_fix", lang), "source": "code"})  # fmt: skip
