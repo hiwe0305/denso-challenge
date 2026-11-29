@@ -942,3 +942,26 @@ def test_a_ranking_scoped_in_its_own_clause_to_one_round_is_in_round() -> None:
         issues, plan = _checked(_ED4A["final"] + "\n" + bad)
         assert [i["kind"] for i in issues] == ["ranking"], bad
         assert plan["text"] == _ED4A["final"] + ("\n" + kept if kept else ""), bad
+
+
+_FCA9 = ("**Kết luận:** Trên 60 lượt so sánh, M có tỉ lệ đặt khay cao hơn các run vòng 1 ở mọi ngưỡng, nhưng M chạy ở cảnh jig2 với "
+         "bộ chấm bản 2 nên các số chỉ đặt cạnh nhau; khi nới ngưỡng, các số của M vẫn cao nhất trong bảng nhưng đây là mô tả, "
+         "không phải xếp hạng.")  # fmt: skip
+
+
+def test_a_negated_ranking_left_after_its_cut_clause_goes_with_it() -> None:
+    """R2 live 29/11 (turn fca9, master a0e815ec): the cut of "các số của M vẫn cao nhất trong bảng"
+    kept the clause that takes it back, so the conclusion ended "…; không phải xếp hạng." A kept
+    clause that is only a negated ranking word goes with the cut clause before it."""
+    head = _ED4A["final"].split("\n")[0]
+    issues, plan = _checked(_ED4A["final"].replace(head, _FCA9))
+    assert [i["kind"] for i in issues] == ["ranking"]
+    cut = _FCA9.split("; khi nới ngưỡng")[0] + "."
+    assert plan["text"] == _ED4A["final"].replace(head, cut) and plan["unverified"] == []
+    issues, plan = _checked(_ED4A["final"] + "\n- M có 47/60, cao nhất trong bảng, not a ranking.")
+    assert plan["text"] == _ED4A["final"] + "\n- M có 47/60."
+    # with no cut before it, or with more to say, a negated ranking stays
+    for ok in ("- M có 47/60, không phải xếp hạng.", "- Các số chỉ đặt cạnh nhau, không phải xếp hạng giữa hai vòng."):
+        assert _checked(_ED4A["final"] + "\n" + ok)[1]["text"] == _ED4A["final"] + "\n" + ok, ok
+    assert not critique._only_negated_ranking("không phải xếp hạng giữa hai vòng")
+    assert critique._only_negated_ranking(" và đây không phải xếp hạng.") and critique._only_negated_ranking(" this is not a ranking")
