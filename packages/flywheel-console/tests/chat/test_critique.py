@@ -888,3 +888,27 @@ def test_a_unit_cut_that_takes_the_only_run_takes_the_sentence() -> None:
     bold = "**Kết luận:** M có số lượt thành công cao nhất ở cả năm ngưỡng; chênh so với C_70 là 37/60 lượt."
     _, plan = _checked(bold + "\n" + _ED4A["final"].split("\n", 1)[1])
     assert plan["text"].startswith(bold + "\n") and plan["kept"] == [bold]
+
+
+@pytest.mark.parametrize(("line", "kept"), [
+    ("Trong bảng đặt cạnh nhau 60 lượt, M có số lượt đặt trong ngưỡng cao nhất ở cả ngưỡng chuẩn lẫn các ngưỡng nới; "
+     "**thứ tự giữa các run vòng 1 không đổi khi nới ngưỡng**, chỉ có B_70 và B_ALL đồng hạng ở ngưỡng 10 cm.",
+     "**Thứ tự giữa các run vòng 1 không đổi khi nới ngưỡng**, chỉ có B_70 và B_ALL đồng hạng ở ngưỡng 10 cm."),
+    ("- Ở cả năm ngưỡng, M có số lượt trong ngưỡng cao nhất trong bảng; thứ tự vòng 1 luôn bắt đầu C_70, tiếp theo B_70, "
+     "rồi B_ALL/C_ALL, và tại 10 cm B_70 cùng B_ALL đồng hạng.",
+     "- Thứ tự vòng 1 luôn bắt đầu C_70, tiếp theo B_70, rồi B_ALL/C_ALL, và tại 10 cm B_70 cùng B_ALL đồng hạng."),
+])  # fmt: skip
+def test_a_cut_keeps_an_in_round_order_and_leaves_no_hanging_lead(line: str, kept: str) -> None:
+    """R2 live 29/11 (turn 64f4): the cut of a cross-round "cao nhất" took the correct in-round
+    "thứ tự giữa các run vòng 1 không đổi" with it, and left "Trong bảng đặt cạnh nhau 60 lượt;" and
+    "Ở cả năm ngưỡng;" hanging."""
+    issues, plan = _checked(_ED4A["final"] + "\n" + line)
+    assert [i["kind"] for i in issues] == ["ranking"]
+    assert plan["text"] == _ED4A["final"] + "\n" + kept and plan["unverified"] == []
+
+
+def test_a_lead_phrase_hangs_only_when_short_and_naming_no_run() -> None:
+    assert critique._hangs("Trong bảng đặt cạnh nhau 60 lượt") and critique._hangs("ở cả năm ngưỡng")
+    assert not critique._hangs("Ở vòng 1 C_70 có 10/60") and not critique._hangs("Trong vòng 1 thì C_70 có 10/60 lượt thành công cao")
+    assert not critique._hangs("M có 47/60") and critique._hangs("khi nới ngưỡng")
+    assert critique._cap("**thứ tự không đổi") == "**Thứ tự không đổi" and critique._cap("chỉ có") == "Chỉ có"

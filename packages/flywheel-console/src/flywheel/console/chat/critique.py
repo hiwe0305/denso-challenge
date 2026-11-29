@@ -863,7 +863,7 @@ def banned(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi") -> li
                          "source": "code"}  # fmt: skip
             if kind == "ranking":  # only these sentences rank across rounds; the cut keeps the others
                 it["sentences"] = [s for s, _ in rank]
-                it["runs"] = sorted(runs)  # a cut that takes a sentence's only run takes the sentence
+                it["scope"] = [dict(runs), dict(numbers)]  # the cut: a sentence's runs, a clause kept to one round
             out.append(it)
         if found := _internal(line, names, stems):
             out.append({"check": "banned", "kind": "internal", "line": line, "phrase": found[0], "phrases": found,
@@ -982,7 +982,7 @@ def order_claims(answer: str, evidence_rows: Iterable[str], *, lang: str = "vi")
         if hit:
             problem, fix = _order_fix(hit[0], fixed[hit[0]], numbers, lang)
             out.append({"check": "banned", "kind": "order", "line": line, "phrase": hit[1], "sentences": sents, "units": units,
-                        "runs": sorted(runs), "claim": line.strip()[:200], "problem": problem, "fix": fix,
+                        "scope": [dict(runs), dict(numbers)], "claim": line.strip()[:200], "problem": problem, "fix": fix,
                         "source": "code"})  # fmt: skip
     return out
 
@@ -1137,6 +1137,23 @@ _DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|agains
 # hangs ("…; khi nới ngưỡng, <gone>." leaves "…; khi nới ngưỡng."), unless it has its own main
 # clause ("Khi nới ngưỡng thì M …")
 _SUBORD_RX = re.compile(r"^(?:khi|nếu|vì|do|sau khi|trong khi|mỗi khi|còn|rồi|when|if|as|while|since|after)(?!\w)", re.I)
+# a short leading phrase of place or scope hangs the same way: "Trong bảng đặt cạnh nhau 60 lượt,
+# <gone>; …" and "Ở cả năm ngưỡng, <gone>; …" (R2 live 29/11, turn 64f4); it names no run
+_LEAD_RX = re.compile(r"^(?:ở|tại|trong|từ|với|qua|theo|trên|across|at|in|for|on|over|from|with)(?!\w)", re.I)
+_RUN_TOKEN_RX = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*(?!\w)")
+
+
+def _hangs(lead: str) -> bool:
+    if _SUBORD_RX.match(lead):
+        return not re.search(r"\sthì\s", lead)
+    return bool(_LEAD_RX.match(lead)) and len(lead.split()) <= 8 and not _RUN_TOKEN_RX.search(lead)
+
+
+def _cap(text: str) -> str:
+    """``text`` with its first letter capital, after any leading markup ("**thứ tự" gives "**Thứ tự")."""
+    m = re.match(r"[*_`\s]*", text)
+    i = m.end() if m else 0
+    return text[:i] + text[i : i + 1].upper() + text[i + 1 :]
 
 
 _LEADING_RX = re.compile(r"^(?:nhưng|và|còn|song|but|and|yet)\s+", re.I)
@@ -1164,7 +1181,7 @@ def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
     gone = [bool(has(seg)) for seg, _ in pieces]
     for i in range(len(pieces) - 2, -1, -1):  # right to left: "Khi A, nếu B, <gone>" loses both
         lead = _LEADING_RX.sub("", pieces[i][0].strip())
-        if not gone[i] and gone[i + 1] and _SUBORD_RX.match(lead) and not re.search(r"\sthì\s", lead):
+        if not gone[i] and gone[i + 1] and _hangs(lead):
             gone[i] = True
     frag, i = False, 0
     while i < len(pieces):
@@ -1190,8 +1207,7 @@ def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
             out[-1][1] = sep
     kept = "".join(seg + sep for seg, sep in out).strip()
     if out and gone[0]:  # the first clause went: no "nhưng ..." / "but ..." left in front
-        kept = _LEADING_RX.sub("", kept)
-        kept = kept[:1].upper() + kept[1:]
+        kept = _cap(_LEADING_RX.sub("", kept))
     while _DANGLING_RX.search(kept):
         kept = _DANGLING_RX.sub("", kept).rstrip()
     end = text.rstrip()[-1:] if text.rstrip()[-1:] in ".!?…" else ""
@@ -1243,8 +1259,7 @@ def _cut_units(s: str, has: Any, runs: Sequence[str] = ()) -> str | None:
             if dropped and out and _fragment(u):  # "A; <gone>; rồi B_70, B_ALL"
                 return None
             if dropped and not out:  # the first unit went: no "nhưng ..." left in front
-                u = _LEADING_RX.sub("", u.lstrip())
-                u = u[:1].upper() + u[1:]
+                u = _cap(_LEADING_RX.sub("", u.lstrip()))
             out.append(u[: len(u) - len(end)] if last and end and u.endswith(end) else u)
             continue
         rest, frag = _drop_clauses(u, has)
@@ -1275,11 +1290,13 @@ def _subject_in(text: str, runs: Sequence[str]) -> bool:
 
 
 def _kind_hit(kinds: set[str], sentences: Iterable[str] = (), order: Iterable[str] = (),
-              units: Iterable[str] = ()) -> tuple[Any, Any]:  # fmt: skip
+              units: Iterable[str] = (), scope: tuple[dict[str, str], dict[str, str]] | None = None) -> tuple[Any, Any]:  # fmt: skip
     """(whether a sentence, whether a clause holds one of the banned ``kinds``). A ranking word
     after a negation is none; with the ``sentences`` banned() flagged, a ranking counts only in
-    those (a sentence kept to one round stays). A wrong order claim is the ``order`` sentences,
-    and in them the clauses of its ";" ``units``."""
+    those (a sentence kept to one round stays), and in them a clause that ``scope`` ({run: round},
+    {number: round}) finds kept to one round stays too: "…cao nhất …; **thứ tự giữa các run vòng 1
+    không đổi**, …" loses the first clause only (R2 live 29/11, turn 64f4). A wrong order claim is
+    the ``order`` sentences, and in them the clauses of its ";" ``units``."""
     flagged, osents = set(sentences), set(order)
     held = [u for u in units if u.strip()] if "order" in kinds else []
 
@@ -1290,7 +1307,8 @@ def _kind_hit(kinds: set[str], sentences: Iterable[str] = (), order: Iterable[st
         return ("ranking" in kinds and _ranking(x) is not None) or other(x)
 
     def clause(x: str) -> bool:
-        return ranked(x) or (len(x.strip()) > 3 and any(x.strip() in u for u in held))
+        rank = "ranking" in kinds and _ranking(x) is not None and not (scope is not None and _one_round(x, *scope))
+        return rank or other(x) or (len(x.strip()) > 3 and any(x.strip() in u for u in held))
 
     def sentence(x: str) -> bool:
         if "order" in kinds and x in osents:
@@ -1308,8 +1326,10 @@ def _cut_line(line: str, its: list[Issue], kinds: set[str]) -> str:
     flagged = [str(s) for x in its if x.get("kind") == "ranking" for s in x.get("sentences") or []]
     order = [str(s) for x in its if x.get("kind") == "order" for s in x.get("sentences") or []]
     units = [str(u) for x in its if x.get("kind") == "order" for u in x.get("units") or []]
-    runs = sorted({str(r) for x in its for r in x.get("runs") or []})
-    sentence, clause = _kind_hit(kinds, flagged, order, units)
+    scopes = [x["scope"] for x in its if isinstance(x.get("scope"), list) and len(x["scope"]) == 2]
+    scope = (dict(scopes[0][0]), dict(scopes[0][1])) if scopes else None
+    runs = sorted(scope[0]) if scope else []
+    sentence, clause = _kind_hit(kinds, flagged, order, units, scope)
     head, space, text = _parts(line)
     rest = _cut_text(text, sentence, clause, whole=True, runs=runs)
     return head + space + rest if rest else ""
