@@ -1,0 +1,39 @@
+# Build context of docker/console (context: repo root). Keeps secrets, data and weights out of
+# the context; the Dockerfile copies only pyproject.toml, uv.lock, packages/, docs/, CLAUDE.md.
+
+# Secrets and local tool state
+.env
+.env.*
+**/.env
+**/.env.*
+.private/
+.remember/
+.openai/
+.agents/
+.codex/
+.aws/
+.sites-runtime/
+.claude/
+
+# Data, checkpoints, papers
+fwdata/
+**/fwdata/
+*.ckpt
+*.safetensors
+*.pt
+docs/references/papers/
+
+# Git, worktrees, environments, caches
+.git
+.worktrees/
+**/.venv/
+**/.venv-*/
+.uv-cache/
+**/__pycache__/
+**/*.py[cod]
+**/.mypy_cache/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.hypothesis/
+**/.import_linter_cache/
+**/node_modules/
