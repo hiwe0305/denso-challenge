@@ -134,16 +134,21 @@ def focus_line(f: Any, lang: str = "vi") -> str:
     empty for no focus."""
     if f is None or getattr(f, "kind", "none") == "none":
         return ""
+    from flywheel.console.chat import focus as _focus  # lazy: focus reads the index
+
     parts: list[str] = []
+    cmp = _focus.compare_words(f, lang) if isinstance(f, _focus.Focus) else ""
     if f.rollout:
         parts.append(_say(lang, "lượt ", "rollout ") + f.rollout)
     elif f.run:
         parts.append(f"run {f.run}")
-    if f.compare_runs:
+    if cmp:
+        parts.append(cmp)
+    elif f.compare_runs:
         parts.append(_say(lang, "các run ", "runs ") + ", ".join(f.compare_runs))
     if f.round:
         parts.append(_say(lang, "vòng ", "round ") + f.round)
-    if f.compare_rounds:
+    if f.compare_rounds and not cmp:
         parts.append(_say(lang, "các vòng ", "rounds ") + ", ".join(f.compare_rounds))
     if not f.rollout:
         if f.level is not None:

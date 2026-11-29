@@ -585,15 +585,18 @@ def focus_words(f: focus.Focus, lang: str = "vi") -> str:
     """The object in a few words, as the answer opens with it: "Run M, mức 2, đặt lệch"."""
     vi = lang != "en"
     parts: list[str] = []
+    cmp = "" if f.rollout or f.run else focus.compare_words(f, lang)
     if f.rollout:
         parts.append(("lượt " if vi else "rollout ") + f.rollout)
     elif f.run:
         parts.append(f"Run {f.run}")
+    elif cmp:
+        parts.append(cmp)
     elif f.compare_runs:
         parts.append(("Các run " if vi else "Runs ") + ", ".join(f.compare_runs))
     if f.round and not f.rollout:
         parts.append(("vòng " if vi else "round ") + f.round)
-    elif f.compare_rounds:
+    elif f.compare_rounds and not cmp:
         parts.append(("các vòng " if vi else "rounds ") + ", ".join(f.compare_rounds))
     if f.level is not None and not f.rollout:
         parts.append(("mức " if vi else "level ") + str(f.level))
