@@ -151,3 +151,22 @@ def test_reached_table_b_is_the_tray_on_b_with_its_rule(idx: ConsolePaths) -> No
     assert "M=not measured" in en and jig.REACH_B_RULE["en"] in en
     # the success row of the same table: C_70 10/60, as on the round-1 report
     assert "C_70=10/60 (16,7 %)" in t
+
+
+def test_m_reached_table_b_reads_its_own_measurement(idx: ConsolePaths) -> None:
+    """Hiếu, 29/11/2026: with run M's on-table-b.json (DA-42) the chat reads the ladder's cell,
+    repeat 0, and the note with repeats 1-2, the same sentence as #/eval."""
+    from flywheel.console.index import jig
+
+    m = {"path": "fwdata/tray/eval/jig-m-100000-r3/on-table-b.json", "rule": "fixture rule", "geometry": "fixture geometry",
+         "script": "s.py", "git_sha": "0" * 40,
+         "totals": {"0": {"on_b": 54, "flat": 52, "n": 60}, "1": {"on_b": 56, "flat": 54, "n": 60}, "2": {"on_b": 51, "flat": 49, "n": 60}}}  # fmt: skip
+    on_b = {"C_ALL": 43, "C_70": 50, "B_ALL": 44, "B_70": 51, "M": 54}
+    rule = jig.reach_b_rule("M", m)
+    ladder = {**LADDER, "reach_b_rule": rule, "runs": [{**r, "reach_b": on_b.get(r["run"])} for r in LADDER["runs"]]}
+    _with_ladder(idx, ladder)
+    t = _call()["model"]
+    assert "MEASURE | measure=Tới bàn B | C_ALL=43/60 (71,7 %) | C_70=50/60 (83,3 %) | B_ALL=44/60 (73,3 %) | B_70=51/60 (85,0 %) | M=54/60 (90,0 %)" in t
+    assert f"RULE | reached_table_b={rule['vi']}" in t and "lặp 1–2: 56, 51/60." in t and "chưa có số đo" not in t
+    en = _call("en")["model"]
+    assert "M=54/60 (90.0%)" in en and "repeat 1–2: 56, 51/60." in en

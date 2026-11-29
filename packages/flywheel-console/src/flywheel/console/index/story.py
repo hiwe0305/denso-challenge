@@ -648,7 +648,10 @@ def build(paths: ConsolePaths, out: Path) -> dict[str, int]:
             on_b = next((c.value for c in cited.load(paths) if c.key == jig.ON_B_KEY), None)
         except (OSError, KeyError, TypeError, ValueError):
             on_b = None
-        jig_block["compare60"] = jig.compare60(jig_block, jrnd, pair, rnd, fw, on_b)
+        # run M's own count (on_table_b, DA-42); a bad file stops the index (OnTableBError)
+        base = next((x for x in jrnd.runs if x.id == jrnd.baseline), None) if jrnd else None
+        m_on_b = jig.on_table_b(fw, base, jig_block.get("rollouts") or [])
+        jig_block["compare60"] = jig.compare60(jig_block, jrnd, pair, rnd, fw, on_b, m_on_b)
         jig_block["cost"] = _jig_cost(paths, jrnd, ledger)
     try:
         diag: dict[str, Any] = cited.diag_block(paths)
