@@ -23,7 +23,8 @@ def _fx(idx: ConsolePaths) -> ConsolePaths:
     """Two rounds in the index: round 1 (pair) and round 2 on the jig scene (run M)."""
     tasks = {"tasks": [{"id": "tray", "rounds": ["tray-r1", JIG]}],
              "rounds": [{"id": "tray-r1", "task": "tray", "number": 1, "runs": [{"id": r} for r in ("C_ALL", "C_70", "B_ALL", "B_70")]},
-                        {"id": JIG, "task": "tray", "number": 2, "scene": "jig2", "index": ["story.jig"], "runs": [{"id": "M"}]}]}  # fmt: skip
+                        {"id": JIG, "task": "tray", "number": 2, "scene": "jig2", "index": ["story.jig"], "runs": [{"id": "M"}],
+                         "cost_stories": {"train": "DA-48", "eval": "DA-47"}, "doc": "docs/he/tray-jig.md (S1-04)"}]}  # fmt: skip
     (idx.index / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
     return idx
 
@@ -139,7 +140,7 @@ def test_follow_up_keeps_the_kind_or_narrows(fx: ConsolePaths) -> None:
 
 
 def test_named_object_does_not_inherit(fx: ConsolePaths) -> None:
-    f = resolve("Còn run C_70 thì lỗi này ở seed nào?", previous=PREV)
+    f = resolve("Run C_70 hỏng ở seed nào?", previous=PREV)
     assert f == Focus(kind="condition", run="C_70")
     g = resolve("Vòng 1 thì sao?", previous=PREV)
     assert g.inherited_from is None and g.run is None and g.round == "tray-r1"
@@ -275,3 +276,78 @@ def test_summary_drops_hidden_turns(fx: ConsolePaths) -> None:
     assert "Run N" not in s and "0,0987" not in s
     assert "TURN | ago=2 | q=(not presented)" in s and "FOCUS | kind=run | run=M" in s
     assert not re.search(r"\bN\b", s)
+
+
+# ------------------------------------------------------------------ review of #291
+def test_runs_success_counts_are_the_round(fx: ConsolePaths) -> None:
+    """#289 on master: which run is highest, or the runs' success counts, read the round's report."""
+    q = "Trong vòng 1, run nào có số lượt thành công cao nhất?"
+    f = resolve(q)
+    assert f == Focus(kind="round", round="tray-r1") and preload(f, q) == ["round_report"]
+    q = "Run nào tốt nhất, vì sao?"
+    assert (f := resolve(q)).kind == "round" and preload(f, q) == ["round_report"]
+    # one run's success count: its card and the round's report; a failure count stays rollouts
+    q = "Số lượt thành công của M?"
+    assert (f := resolve(q)) == Focus(kind="run", run="M") and preload(f, q) == ["run_card", "round_report"]
+    assert resolve("Số lượt đặt lệch của M ở mức 2?").kind == "rollouts"
+    assert focus.RUN_LEVEL_RX.pattern == registry._RUN_LEVEL_RX.pattern
+
+
+@pytest.mark.parametrize("sid", ["DA-47", "DA-34", "S1-04"])
+def test_presented_story_ids_resolve(fx: ConsolePaths, sid: str) -> None:
+    f = resolve(f"Story {sid} làm gì?")
+    assert f == Focus(kind="project", story=sid) and preload(f) == ["project_status"]
+
+
+@pytest.mark.parametrize("q", ["Story DA-50 làm gì?", "DA-99 là gì?", "tray-s1yaw-jig2-20261126 là gì?"])
+def test_hidden_or_unknown_story_and_ids_are_none(fx: ConsolePaths, q: str) -> None:
+    assert resolve(q) == Focus()
+    assert resolve(q, stories=["DA-47"]) == Focus()
+
+
+def test_compare_runs_and_rounds(fx: ConsolePaths) -> None:
+    q = "So sánh run M với C_70"
+    f = resolve(q)
+    assert f == Focus(kind="round", compare_runs=("M", "C_70"), compare_rounds=(JIG, "tray-r1"))
+    assert preload(f, q) == ["rounds_side_by_side", "compare_runs_60"]
+    q = "So sánh C_70 với C_ALL"
+    f = resolve(q)
+    assert f == Focus(kind="round", round="tray-r1", compare_runs=("C_70", "C_ALL"))
+    assert preload(f, q) == ["round_report"]
+    q = "So vòng 1 với vòng đồ gá"
+    f = resolve(q)
+    assert f.kind == "round" and set(f.compare_rounds) == {"tray-r1", JIG} and not f.compare_runs and f.round is None
+    assert preload(f, q) == ["rounds_side_by_side"]
+    assert Focus.parse(Focus(kind="round", compare_runs=("M", "C_70"), compare_rounds=(JIG, "tray-r1")).row()).compare_runs == ("M", "C_70")
+    assert "compare_runs=M,C_70 | compare_rounds=tray-jig-r1,tray-r1" in resolve("So sánh run M với C_70").row()
+
+
+def test_run_marks_also_preload_the_round_report(fx: ConsolePaths) -> None:
+    q = "Run M đạt mốc ở những mức nào?"
+    assert (f := resolve(q)) == Focus(kind="run", run="M") and preload(f, q) == ["run_card", "round_report"]
+    q = "Phân tích run M từ đầu đến cuối"
+    assert preload(resolve(q), q) == ["run_card"]
+
+
+def test_what_about_another_run_swaps_only_the_run(fx: ConsolePaths) -> None:
+    prev = Focus(kind="rollouts", run="M", level=2, failure="L-PLACE-POSE")
+    want = Focus(kind="rollouts", run="C_70", level=2, failure="L-PLACE-POSE", inherited_from="previous")
+    assert resolve("Còn C_70 thì sao?", previous=prev) == want
+    assert resolve("What about C_70?", previous=prev) == want
+    # the question's own words still give the kind; one rollout of M becomes the rollouts of C_70
+    f = resolve("Còn run C_70 thì lỗi này ở seed nào?", previous=prev)
+    assert f == Focus(kind="condition", run="C_70", level=2, failure="L-PLACE-POSE", inherited_from="previous")
+    one = Focus(kind="rollout", run="M", level=2, seed=1000107, repeat=1, rollout="M/l2-s1000107-r1")
+    g = resolve("Còn C_70 thì sao?", previous=one)
+    assert g.kind == "rollouts" and g.run == "C_70" and g.rollout is None
+    assert resolve("Còn run N thì sao?", previous=prev) == Focus()
+
+
+def test_every_preload_name_is_a_tool(fx: ConsolePaths) -> None:
+    samples = [Focus(kind=k) for k in focus.KINDS] + [
+        Focus(kind="round", compare_runs=("M", "C_70"), compare_rounds=(JIG, "tray-r1")),
+        Focus(kind="round", compare_rounds=(JIG, "tray-r1")),
+        Focus(kind="dataset", dataset="S70"),
+    ]
+    names = {n for f in samples for n in preload(f, "đạt mốc ở mức nào")}
+    assert names <= set(registry.TOOLS) and not names & registry.LOCAL_ONLY, names

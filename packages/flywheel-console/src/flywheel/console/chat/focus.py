@@ -6,13 +6,17 @@ model call, and returns a ``Focus``: what kind of object the question asks about
 the rollouts, one rollout, a condition, a dataset, a training log, a benchmark, the cost, the
 project) and which one (run, round, level, seed, repeat, failure label, rollout id, dataset id).
 A short follow-up ("Lỗi này tập trung ở seed nào?") keeps the previous object and changes the
-kind. ``preload`` names the lookups to call first for the kind (round_report only for a round),
-and ``summarize_turns`` writes the last question/answer pairs in a few rows for the model.
+kind; "Còn C_70 thì sao?" keeps the previous kind and filters and swaps the run. Two runs or two
+rounds named fill ``compare_runs`` / ``compare_rounds``. ``preload`` names the lookups to call
+first (round_report for a round, or a run question about marks), and ``summarize_turns`` writes
+the last question/answer pairs in a few rows for the model.
 
-A hidden run (``withhold_runs``: run N, DA-50, its ``da50-*`` sessions, its ``jig-n`` folders)
-and a run whose test result is not presented (``withhold_eval``) are never resolved: the focus
-is ``kind=none``, so the chat's guards answer as they do today. So is a run name or an object id
-the console does not present, and every question while the seed cannot be read.
+``kind=none`` means **no focus**: the turn runs as it does today, with today's guards. It never
+means "refuse"; the existing guards (hidden, held, identity, prompt) decide refusals. A question
+with no object gets it, and so does every question that names something the console does not
+present: a hidden run (``withhold_runs``: run N, DA-50, its ``da50-*`` sessions, its ``jig-n``
+folders), a run whose test result is not presented (``withhold_eval``), a run name, story id or
+object id the index does not show, and every question while the seed cannot be read.
 
 Not wired into the chat yet: the turn (``llm.py``) calls it in a later PR.
 """
@@ -39,7 +43,9 @@ from .tools_round import (
 )
 
 KINDS = ("run", "round", "rollouts", "rollout", "condition", "dataset", "train_log", "benchmark", "cost", "project", "none")
-OBJECT_FIELDS = ("run", "round", "level", "seed", "repeat", "failure", "rollout", "dataset")
+OBJECT_FIELDS = ("run", "round", "level", "seed", "repeat", "failure", "rollout", "dataset", "story")
+# what a comparison sets side by side: the runs, and the rounds they come from (or the rounds named)
+LIST_FIELDS = ("compare_runs", "compare_rounds")
 _INT_FIELDS = ("level", "seed", "repeat")
 
 
@@ -56,20 +62,25 @@ class Focus:
     failure: str | None = None
     rollout: str | None = None
     dataset: str | None = None
+    story: str | None = None  # a story id the index shows ("DA-47")
+    compare_runs: tuple[str, ...] = ()
+    compare_rounds: tuple[str, ...] = ()
     inherited_from: str | None = None  # "previous" when a follow-up kept the last turn's object
 
     def row(self) -> str:
         """``FOCUS | kind=rollouts | run=M | level=2 | failure=L-PLACE-POSE``: empty fields left out."""
         cells = [f"kind={self.kind}"]
-        for f in (*OBJECT_FIELDS, "inherited_from"):
+        for f in (*OBJECT_FIELDS, *LIST_FIELDS, "inherited_from"):
             v = getattr(self, f)
+            if isinstance(v, tuple):
+                v = ",".join(v)
             if v is not None and v != "":
                 cells.append(f"{f}={_cell(v)}")
         return "FOCUS | " + " | ".join(cells)
 
     def objects(self) -> dict[str, Any]:
-        """The object fields that are set."""
-        return {f: getattr(self, f) for f in OBJECT_FIELDS if getattr(self, f) is not None}
+        """The object fields that are set (a comparison's lists when not empty)."""
+        return {f: getattr(self, f) for f in (*OBJECT_FIELDS, *LIST_FIELDS) if getattr(self, f) not in (None, ())}
 
     @classmethod
     def parse(cls, row: Any) -> Focus:
@@ -88,6 +99,8 @@ class Focus:
                 if not v.isdigit():
                     continue
                 vals[k] = int(v)
+            elif k in LIST_FIELDS:
+                vals[k] = tuple(x.strip() for x in v.split(",") if x.strip())
             else:
                 vals[k] = v
         if vals.get("kind") not in KINDS:
@@ -116,6 +129,16 @@ KIND_RX: list[tuple[str, re.Pattern[str]]] = [
 ]
 # a question about the next steps, with no round or run named, is about the project
 _NEXT = dict(FOCUS)["next"]
+# runs' success counts or which run is highest are about the runs, not the rollouts: the round's
+# report (#289). Mirrors ``registry._RUN_LEVEL_RX``; test_focus checks the two stay equal.
+RUN_LEVEL_RX = re.compile(r"\brun nào\b|\bwhich runs?\b|số lượt|cao nhất|tốt nhất|nhiều nhất|nhiều lượt|"
+                          r"\bmost\b|\bbest\b|\bhighest\b|\bnumber of\b", re.I)  # fmt: skip
+# a run question about marks, levels or success also reads the round's report (checklist question 1)
+MARKS_RX = re.compile(r"đạt mốc|\bmốc\b|\bmức\b|thành công|\bCI\b|số lượt|\bsuccess\w*|\blevels?\b|threshold|\bmarks?\b|\bmeets?\b", re.I)
+# a story id as the docs write it: DA-47, S1-04
+STORY_RX = re.compile(r"(?<![\w-])(?:[A-Za-z]{2,4}|[A-Za-z]\d)-\d{2,3}(?![\w-])")
+# "còn C_70 thì sao", "what about C_70": the same question for another run
+_SWAP_RX = re.compile(r"^\s*còn\b|thì sao|what about|how about|\band for\b", re.I)
 
 # a rollout id as the rollout tools write it: run/l<level>-s<seed>[-r<repeat>], repeat 0 unwritten
 ROLLOUT_RX = re.compile(r"(?<![\w/])([A-Za-z][\w]*)/l(\d)-s(\d+)(?:-r(\d))?(?![\w-])")
@@ -152,7 +175,7 @@ FAIL_RX: list[tuple[str, re.Pattern[str]]] = [
 # which object fields each kind keeps from the previous turn or the route (named ones stay)
 KEEP: dict[str, frozenset[str]] = {
     "run": frozenset({"run", "round"}),
-    "round": frozenset({"round", "level"}),
+    "round": frozenset({"round", "level", *LIST_FIELDS}),
     "rollouts": frozenset({"run", "round", "level", "seed", "repeat", "failure"}),
     "rollout": frozenset({"run", "round", "level", "seed", "repeat", "failure", "rollout"}),
     "condition": frozenset({"run", "round", "level", "seed", "failure"}),
@@ -160,7 +183,7 @@ KEEP: dict[str, frozenset[str]] = {
     "train_log": frozenset({"run", "round"}),
     "benchmark": frozenset({"run", "round", "level"}),
     "cost": frozenset({"run", "round"}),
-    "project": frozenset(),
+    "project": frozenset({"story"}),
     "none": frozenset(),
 }
 
@@ -202,7 +225,9 @@ def _run_pattern(run: str) -> re.Pattern[str]:
 
 
 def _runs_in(q: str, runs: Sequence[str]) -> list[str]:
-    return [r for r in runs if _run_pattern(r).search(q)]
+    """The runs ``q`` names, in the order it names them."""
+    at = {r: m.start() for r in runs if (m := _run_pattern(r).search(q))}
+    return sorted(at, key=lambda r: at[r])
 
 
 def _unknown_run(q: str, runs: Sequence[str], datasets: dict[str, str]) -> bool:
@@ -228,11 +253,11 @@ def _unknown_run(q: str, runs: Sequence[str], datasets: dict[str, str]) -> bool:
 _ID_TOKEN_RX = re.compile(r"(?<![\w/-])[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)+(?![\w/-])")
 
 
-def _unknown_id(q: str, runs: Sequence[str], rounds: Sequence[str], datasets: dict[str, str]) -> bool:
+def _unknown_id(q: str, runs: Sequence[str], rounds: Sequence[str], datasets: dict[str, str], stories: Sequence[str] = ()) -> bool:
     """The question writes an object id ("abc-x9": parts joined by - or _, a digit, a part of three
     letters or more) that is no presented run, round or dataset: a name the console does not show,
     which only the chat's guards may answer."""
-    known = {r.lower() for r in (*runs, *rounds)}
+    known = {r.lower() for r in (*runs, *rounds, *stories)}
     for m in _ID_TOKEN_RX.finditer(q):
         tok = m.group(0)
         if not re.search(r"\d", tok) or not re.search(r"[A-Za-z]{3}", tok):
@@ -306,6 +331,33 @@ def _default_rounds() -> list[str]:
     return [str(r.get("id")) for r in manifest().get("rounds") or [] if isinstance(r, dict) and r.get("id")]
 
 
+def _default_stories() -> list[str]:
+    """The story ids the index shows (``tasks.json`` and ``story.json``, both without the hidden
+    runs), never a hidden story (``withhold_runs[].stories``)."""
+    import json
+
+    from .common import hidden_runs, story
+
+    hide = hidden_runs()
+    text = json.dumps(manifest(), ensure_ascii=False) + json.dumps(story(), ensure_ascii=False)
+    ids = dict.fromkeys(m.group(0).upper() for m in STORY_RX.finditer(text))
+    return [s for s in ids if not hide.story(s)]
+
+
+def _run_rounds(rounds: Sequence[str]) -> dict[str, str]:
+    """{run: round} of the index rounds among ``rounds``; a run of two rounds keeps the first."""
+    out: dict[str, str] = {}
+    try:
+        for r in manifest().get("rounds") or []:
+            if isinstance(r, dict) and str(r.get("id")) in rounds:
+                for x in r.get("runs") or []:
+                    if isinstance(x, dict) and x.get("id"):
+                        out.setdefault(str(x["id"]), str(r["id"]))
+    except ManifestUnreadable:
+        return {}
+    return out
+
+
 def _follow_up(q: str) -> bool:
     if not 0 < len(q.strip()) <= FOLLOW_MAX:
         return False
@@ -325,10 +377,12 @@ def resolve(
     runs: Iterable[str] | None = None,
     rounds: Iterable[str] | None = None,
     datasets: Iterable[str] | None = None,
+    stories: Iterable[str] | None = None,
 ) -> Focus:
-    """The object ``question`` asks about. ``runs``, ``rounds`` and ``datasets`` are what may be
-    named (default: ``known_runs()``, the index rounds, the catalog ids and aliases); ``previous``
-    is the last turn's focus (a ``Focus`` or its row)."""
+    """The object ``question`` asks about. ``runs``, ``rounds``, ``datasets`` and ``stories`` are
+    what may be named (default: ``known_runs()``, the index rounds, the catalog ids and aliases, the
+    story ids the index shows); ``previous`` is the last turn's focus (a ``Focus`` or its row).
+    ``kind=none`` is no focus, never a refusal (see the module docstring)."""
     q = re.sub(r"^\[Pinned context:[^\]]*\]\s*", "", str(question or "")).strip()
     if not q or _blocked(q):
         return Focus()
@@ -336,6 +390,9 @@ def resolve(
         run_ids = [str(r) for r in (known_runs() if runs is None else runs) if r]
         round_ids = [str(r) for r in (_default_rounds() if rounds is None else rounds) if r]
         ds = _default_datasets() if datasets is None else {norm(d): str(d) for d in datasets if d and norm(d)}
+        story_ids: list[str] = []
+        if STORY_RX.search(q):  # read the index only when the question writes a story id
+            story_ids = [str(x).upper() for x in (_default_stories() if stories is None else stories) if x]
     except ManifestUnreadable:
         return Focus()
     if not run_ids:
@@ -352,17 +409,24 @@ def resolve(
         named.update(rollout=m.group(0) if m.group(1) == run else run + m.group(0)[len(m.group(1)):],
                      run=run, level=int(m.group(2)), seed=int(m.group(3)), repeat=int(m.group(4) or 0))  # fmt: skip
         text = ROLLOUT_RX.sub(" ", q)
-    if _unknown_run(text, run_ids, ds) or _unknown_id(text, run_ids, round_ids, ds):
+    for sm in STORY_RX.finditer(text):
+        if sm.group(0).upper() not in story_ids and norm(sm.group(0)) not in ds:
+            return Focus()  # a story the index does not show
+        if sm.group(0).upper() in story_ids:
+            named.setdefault("story", sm.group(0).upper())
+    if _unknown_run(text, run_ids, ds) or _unknown_id(text, run_ids, round_ids, ds, story_ids):
         return Focus()
-    many_runs = False
     if "run" not in named:
         found = _runs_in(text, run_ids)
         if len(found) == 1:
             named["run"] = found[0]
-        many_runs = len(found) > 1
+        elif len(found) > 1:
+            named["compare_runs"] = tuple(found)
     found_rounds = _rounds_in(text, round_ids)
     if len(found_rounds) == 1:
         named["round"] = found_rounds[0]
+    elif len(found_rounds) > 1:
+        named["compare_rounds"] = tuple(found_rounds)
     if found_ds := _datasets_in(text, ds, run_ids):
         named["dataset"] = found_ds[0]
     if "level" not in named and (lv := LEVEL_RX.search(text) or _LEVEL_L_RX.search(text)):
@@ -374,40 +438,59 @@ def resolve(
     if fl := _failure_in(text):
         named["failure"] = fl
 
-    # 2. the kind its words ask for
-    kind = "rollout" if "rollout" in named else next((k for k, rx in KIND_RX if rx.search(text)), "")
-    if kind in ("", "round", "project") and named.get("failure"):
-        kind = "rollouts"  # a failure label is read through the rollouts that have it
-    if kind in ("", "round") and "seed" in named:
-        kind = "condition"
-    if not kind and "dataset" in named:
-        kind = "dataset"
+    # 2. the kind its words ask for (``cue``); a run named alone gives "run" further down
+    cue = "rollout" if "rollout" in named else next((k for k, rx in KIND_RX if rx.search(text)), "")
+    if cue in ("", "round", "project") and named.get("failure"):
+        cue = "rollouts"  # a failure label is read through the rollouts that have it
+    if cue in ("", "round") and "seed" in named:
+        cue = "condition"
+    if cue == "rollouts" and RUN_LEVEL_RX.search(text) and not {"seed", "rollout"} & set(named):
+        # the runs' success counts or which run is highest: the round's report, not the rollouts
+        if "run" not in named:
+            cue = "round"
+        elif not named.get("failure"):
+            cue = "run"  # one run's success count: its card and the round's report
+    if not cue and "dataset" in named:
+        cue = "dataset"
+    if not cue and "story" in named:
+        cue = "project"
     try:
         planned = bool(names_planned(text))
     except ManifestUnreadable:
         return Focus()
-    if not kind and (planned or (_NEXT.search(text) and not named.get("run") and "round" not in named)):
-        kind = "project"
-    if kind in ("", "run") and many_runs:
-        kind = "round"  # two runs side by side are read from their round
-    if not kind and RANK_RX.search(text) and "run" not in named:
-        kind = "round"
-    if not kind and "run" in named:
-        kind = "run"
-    if kind == "round" and "run" in named:
-        kind = "run"  # one run named in its round: the run is the object
+    if not cue and (planned or (_NEXT.search(text) and not named.get("run") and "round" not in named)):
+        cue = "project"
+    if not cue and RANK_RX.search(text) and "run" not in named:
+        cue = "round"
+
+    compare = "compare_runs" in named or "compare_rounds" in named
+    if compare and cue in ("", "round", "run"):
+        cue = "round"
+        if "compare_runs" in named:
+            where = _run_rounds(round_ids)
+            homes = list(dict.fromkeys(where.get(r, "") for r in named["compare_runs"]))
+            if len(homes) == 1 and homes[0]:
+                named.setdefault("round", homes[0])  # runs of one round: that round's report
+            else:
+                named["compare_rounds"] = tuple(h for h in homes if h)  # the ladder across rounds
+                named.pop("round", None)
 
     # 3. a follow-up keeps the previous object; the route fills what is still missing
-    inherit = (
-        prev is not None
-        and prev.kind != "none"
-        and not any(f in named for f in ("run", "round", "rollout", "dataset"))
-        and (prev.run is None or prev.run in run_ids)
-        and _follow_up(q)
-    )
+    usable_prev = prev is not None and prev.kind != "none" and (prev.run is None or prev.run in run_ids)
+    own = {"round", "rollout", "dataset", "story", "compare_runs", "compare_rounds"} & set(named)
+    # "Còn C_70 thì sao?": the same question for another run, the previous kind and filters kept
+    swap = bool(usable_prev and "run" in named and not own and _SWAP_RX.search(q) and _follow_up(q))
+    inherit = bool(usable_prev and "run" not in named and not own and _follow_up(q))
+    kind = cue
+    if not kind and swap and prev is not None:
+        kind = "rollouts" if prev.kind == "rollout" else prev.kind
+    if not kind and "run" in named:
+        kind = "run"
+    if kind == "round" and "run" in named and not compare:
+        kind = "run"  # one run named in its round: the run is the object
     page, from_route = _route(route, run_ids, round_ids, ds)
-    if not kind:
-        kind = prev.kind if inherit and prev is not None else ""
+    if not kind and inherit and prev is not None:
+        kind = prev.kind
     if not kind:
         kind = "condition" if page == "follow" and "seed" in from_route else _PAGE_KIND.get(page, "")
     if not kind:
@@ -415,8 +498,9 @@ def resolve(
 
     keep = KEEP[kind]
     base: dict[str, Any] = {}
-    if inherit and prev is not None:
-        base = {k: v for k, v in prev.objects().items() if k in keep}
+    if (inherit or swap) and prev is not None:
+        drop = {"run", "rollout"} if swap else set()
+        base = {k: v for k, v in prev.objects().items() if k in keep and k not in drop}
     for k, v in from_route.items():
         if k in keep:
             base.setdefault(k, v)
@@ -424,15 +508,24 @@ def resolve(
         if rx.search(q):
             base.pop(f, None)
     vals = {**base, **named}
-    used_prev = inherit and prev is not None and any(vals.get(k) == v and k not in named for k, v in prev.objects().items())
+    used_prev = (inherit or swap) and prev is not None and any(vals.get(k) == v and k not in named for k, v in prev.objects().items())
     return Focus(kind=kind, inherited_from="previous" if used_prev else None, **vals)
 
 
-def preload(focus: Focus) -> list[str]:
-    """The lookups to call first for ``focus``: round_report only for a round, a dataset search
-    when a dataset question names none."""
+def preload(focus: Focus, question: Any = None) -> list[str]:
+    """The lookups to call first for ``focus``. round_report is preloaded only for a round, or for a
+    run when ``question`` asks about marks, levels or success. Runs of two rounds read the rounds
+    side by side and the 60-rollout ladder; two rounds named read the rounds side by side. A
+    dataset question that names no dataset searches the catalog."""
     if focus.kind == "dataset" and not focus.dataset:
         return ["catalog_search"]
+    if focus.kind == "round" and not focus.round:
+        if focus.compare_runs and focus.compare_rounds:
+            return ["rounds_side_by_side", "compare_runs_60"]
+        if len(focus.compare_rounds) > 1:
+            return ["rounds_side_by_side"]
+    if focus.kind == "run" and MARKS_RX.search(str(question or "")):
+        return [*PRELOAD["run"], "round_report"]
     return list(PRELOAD.get(focus.kind, []))
 
 
