@@ -18,7 +18,10 @@ present: a hidden run (``withhold_runs``: run N, DA-50, its ``da50-*`` sessions,
 folders), a run whose test result is not presented (``withhold_eval``), a run name, story id or
 object id the index does not show, and every question while the seed cannot be read.
 
-Not wired into the chat yet: the turn (``llm.py``) calls it in a later PR.
+The turn (``llm.py``) resolves the newest question after its guards with the previous turn's
+focus (the FOCUS row the client keeps on the answer, or the earlier questions resolved again),
+loads ``preload`` after the lookups it forces today, tells the model the row and the last two
+turns in short, and hands the object to the lookups as ``focus`` (``tools_objects``).
 """
 
 from __future__ import annotations

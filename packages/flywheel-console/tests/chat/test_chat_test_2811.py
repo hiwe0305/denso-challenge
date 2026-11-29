@@ -76,8 +76,9 @@ def test_m2_shorthand_and_a_lower_case_run_read_as_the_result_of_run_m(idx: Cons
     assert tools_round.normalize_question("run n thì sao") == "run n thì sao"
     evs = _turn("kq run m sao r", "r1", "#/home", monkeypatch)
     start = next(d for e, d in evs if e == "trace_start")
-    assert start["tools_forced"] == ["round_report"] and start["round"] == "jig-r1"
-    assert [d["name"] for e, d in evs if e == "tool_result"] == ["round_report"]
+    # today's lookup, then run M's own card (its focus, design §4)
+    assert start["tools_forced"] == ["round_report", "run_card"] and start["round"] == "jig-r1"
+    assert [d["name"] for e, d in evs if e == "tool_result"] == ["round_report", "run_card"]
 
 
 @pytest.mark.parametrize(
@@ -120,7 +121,8 @@ def test_k2_an_open_dataset_reads_its_own_card(idx: ConsolePaths, monkeypatch: p
     # a parent that is not a presented catalog row is never named
     assert "tray_s1_hidden000000" not in t
     evs = _turn("Giải thích bộ dữ liệu này cho tôi", "jig-r1", "#/data/M", monkeypatch)
-    assert [d["name"] for e, d in evs if e == "tool_result"] == ["dataset_stats"]
+    # the dataset's own card, then the data_card skill's catalog lookup (design §5)
+    assert [d["name"] for e, d in evs if e == "tool_result"] == ["dataset_stats", "catalog_search"]
     assert evs[-1][0] == "done" and evs[-1][1]["unverified"] == []
 
 

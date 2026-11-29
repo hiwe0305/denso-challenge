@@ -156,8 +156,8 @@ def test_a_deep_turn_sends_a_readable_view_on_every_step(idx: ConsolePaths, monk
 
 def test_a_quick_turn_sends_lookups_and_checks(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
     evs, _, _ = _run(idx, monkeypatch, mode="ask", draft=f"{HEAD}\n{WRONG_RUN}")
-    [checks] = [d for e, d in evs if e == "step"]
-    assert checks["kind"] == "checks" and checks["view"]["lines"][0].startswith("Đối chiếu ")
+    [checks] = [d for e, d in evs if e == "step" and d["kind"] == "checks"]
+    assert checks["view"]["lines"][0].startswith("Đối chiếu ")
     assert any("50/60" in x or "50" in x for x in checks["view"]["lines"][1:])
     assert [d["gist"] for e, d in evs if e == "tool_result"]
 

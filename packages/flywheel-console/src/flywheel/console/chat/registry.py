@@ -633,6 +633,8 @@ def context_defaults(context: Any) -> dict[str, Any]:
             d[k] = context[k]
     if context.get("deep") is True:
         d["deep"] = True  # a deep analysis: round_report reads the whole round
+    if isinstance(context.get("focus"), dict) and context["focus"]:
+        d["focus"] = dict(context["focus"])  # the turn's object (chat/focus.py): what a follow-up keeps
     m = re.search(r"data/([^/?#]+)(?:/ep/([^/?#]+))?", route)
     if m:
         d["dataset_id"] = m.group(1)

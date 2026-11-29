@@ -640,7 +640,8 @@ def test_a_round_run_asked_why_it_fails_reads_the_round_and_its_diagnosis_never_
     assert registry.forced_tools("C_70 có bao nhiêu lượt thành công?") == ["round_report"]
     assert registry.forced_tools("Loss của C_70 thế nào?") == []  # a training lookup stays with the model
     tools, msgs = _turn_tools(monkeypatch, q)
-    assert tools == ["round_report", "round_diagnosis"]
+    # today's lookups first, then the run's own (its focus, design §4): the card and the failure labels
+    assert tools == ["round_report", "round_diagnosis", "run_card", "failure_table"]
     given = "\n".join(str(m.get("content")) for m in msgs if m.get("role") == "tool")
     assert "carried_to_table_b=50" in given and "placed_within_tolerance=10" in given and "id=c1" in given  # the run's own numbers and the diagnosis
     assert "147" not in given and "68" not in given  # never the eval of policy C at 40k

@@ -20,7 +20,9 @@ then a working script in English that goes into the prompt of a turn the skill i
 - ``route``: at most ``MAX_SKILLS`` skills for a question, ranked by trigger hits.
 - ``prompt_block``: the text a turn's prompt gets for the routed skills.
 
-Not wired into the chat yet: ``llm.py`` neither routes nor loads tools from here (a later PR).
+The turn (``llm.py``) routes a question that has a focus, loads the routed skills' required tools
+that the turn offers after the forced and focus lookups, puts ``prompt_block`` into that turn's
+prompt and records the skills and their checks; a question no skill matches runs as before.
 Adding a skill needs one file and a routing test, no code.
 """
 
