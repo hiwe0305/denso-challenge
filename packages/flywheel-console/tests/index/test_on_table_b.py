@@ -90,16 +90,31 @@ def test_the_ladder_cell_is_repeat_0_and_the_note_gives_repeats_1_and_2(tmp_path
     by = {r["run"]: r for r in lad["runs"]}
     assert by["M"]["reach_b"] == 54 and by["C_70"]["reach_b"] == 50
     vi, en = lad["reach_b_rule"]["vi"], lad["reach_b_rule"]["en"]
-    assert "Run M: lặp 0, đo trong fwdata/tray/eval/jig-m/on-table-b.json (luật của file: TEST FIXTURE rule: not a measurement; hình học: test fixture geometry); lặp 1–2: 56, 51/60." in vi
-    assert "Run M: repeat 0, measured in fwdata/tray/eval/jig-m/on-table-b.json" in en and "repeat 1–2: 56, 51/60." in en
+    assert vi.endswith("Run M (lần lặp 0) theo luật đồ gá: tâm khay trong mặt bàn B và đáy khay cao không quá chiều cao gờ dẫn, nên khay tựa trên gờ dẫn của đồ gá vẫn tính là trên bàn B; không so ngang được với số onb.py 3 cm của vòng 1. Hình học: test fixture geometry. Số đo: fwdata/tray/eval/jig-m/on-table-b.json; lần lặp 1–2: 56, 51.")
+    assert en.endswith("Run M (repeat 0) by the jig rule: tray centre inside table B's top and its underside no higher than the guides, so a tray resting on the jig's guides counts as on table B; not like-for-like with round 1's onb.py 3 cm count. Geometry: test fixture geometry. Measured in fwdata/tray/eval/jig-m/on-table-b.json; repeats 1–2: 56, 51.")
     assert "chưa có số đo" not in vi and "Run M chưa có" not in vi and "no count" not in en
     assert vi.startswith("Tới bàn B: khay nằm trên bàn B ở cuối lượt (onb.py")
-    assert f"fwdata/{REL} (repeat 0; tests/index/fixtures/jig/on-table-b.json @ 000000000000)" in lad["sources"]
+    assert f"fwdata/{REL} (repeat 0; rule: TEST FIXTURE rule: not a measurement; tests/index/fixtures/jig/on-table-b.json @ 000000000000)" in lad["sources"]
     assert any("demo.ladder.on_table_b" in x for x in lad["sources"])
     # without the file: M's cell is missing and the note says so
     bare = _ladder(tmp_path, None)
     assert {r["run"]: r["reach_b"] for r in bare["runs"]}["M"] is None
     assert bare["reach_b_rule"] == jig.REACH_B_RULE and not any("on-table-b" in x for x in bare["sources"])
+
+
+def test_nhom_a_extra_fields_are_accepted_and_only_on_b_is_read(tmp_path: Path) -> None:
+    """Nhóm A's file adds ``flat_rule`` and ``onb_3cm`` per repeat (Website, 29/11/2026): accepted,
+    never read into the ladder (the cell is on_b of the jig rule, never the onb.py 3 cm count)."""
+    d = _doc()
+    d["flat_rule"] = "fixture flat rule"
+    for k, v in zip(("0", "1", "2"), (11, 12, 13), strict=True):
+        d["totals"][k]["onb_3cm"] = v
+    _put(tmp_path, d)
+    m = jig.on_table_b(tmp_path, _run(), _rollouts())
+    assert m is not None and m["totals"]["0"] == {"on_b": 54, "flat": 52, "n": 60}
+    lad = _ladder(tmp_path, m)
+    assert {r["run"]: r["reach_b"] for r in lad["runs"]}["M"] == 54
+    assert "onb_3cm" not in json.dumps(lad) and "flat_rule" not in json.dumps(lad)
 
 
 def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
