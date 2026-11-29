@@ -814,7 +814,12 @@ def _layout(lines: list[str]) -> tuple[list[int], list[int], list[int]]:
     return part, table, body
 
 
-_DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?)|[,;:—–])\s*$", re.I)
+_DANGLING_RX = re.compile(r"(?:\s(?:còn|trong khi|so với|while|whereas|against|versus|vs\.?|khi|nếu|vì|do|sau khi|mỗi khi|rồi|"
+                          r"when|if|as|since|after)|[,;:—–])\s*$", re.I)  # fmt: skip
+# a leading subordinate phrase: a kept piece that opens with one and is followed by a cut clause
+# hangs ("…; khi nới ngưỡng, <gone>." leaves "…; khi nới ngưỡng."), unless it has its own main
+# clause ("Khi nới ngưỡng thì M …")
+_SUBORD_RX = re.compile(r"^(?:khi|nếu|vì|do|sau khi|trong khi|mỗi khi|còn|rồi|when|if|as|while|since|after)(?!\w)", re.I)
 
 
 _LEADING_RX = re.compile(r"^(?:nhưng|và|còn|song|but|and|yet)\s+", re.I)
@@ -840,6 +845,10 @@ def _drop_clauses(text: str, has: Any) -> tuple[str, bool]:
         last = m.end()
     pieces.append((text[last:], ""))
     gone = [bool(has(seg)) for seg, _ in pieces]
+    for i in range(len(pieces) - 2, -1, -1):  # right to left: "Khi A, nếu B, <gone>" loses both
+        lead = _LEADING_RX.sub("", pieces[i][0].strip())
+        if not gone[i] and gone[i + 1] and _SUBORD_RX.match(lead) and not re.search(r"\sthì\s", lead):
+            gone[i] = True
     frag, i = False, 0
     while i < len(pieces):
         if not gone[i]:
@@ -890,10 +899,47 @@ def _cut_text(text: str, sentence_hit: Any, clause_hit: Any, *, whole: bool) -> 
         elif whole and len(sents) > 1:
             kept.append(None)
         else:
-            rest, frag = _drop_clauses(s, clause_hit)
-            kept.append(None if frag or not re.search(r"\w", rest) else rest + s[len(s.rstrip()) :])
+            kept.append(_cut_units(s, clause_hit))
     out = "".join(x for x in kept if x is not None).strip()
     return out if re.search(r"\w", out) else None
+
+
+def _cut_units(s: str, has: Any) -> str | None:
+    """A flagged sentence without its banned wording, None when no clean cut is left. A ";" ends a
+    unit as a sentence end does: each unit loses its flagged clauses, and goes whole, with its
+    "; ", when that leaves a fragment, a hanging lead or nothing and another unit is left. "…với
+    vòng 1; khi nới ngưỡng, M vẫn giữ vị trí cao nhất …." gives "…với vòng 1."."""
+    space = s[len(s.rstrip()) :]
+    body = s.rstrip()
+    end = body[-1] if body[-1:] in ".!?…" else ""
+    units = re.split(r";\s+", body)  # the last keeps the end mark: a phrase may hold it ("exit_code=0.")
+    if len(units) == 1:
+        rest, frag = _drop_clauses(s, has)
+        return None if frag or not re.search(r"\w", rest) else rest + space
+    out: list[str] = []
+    dropped = False
+    for k, u in enumerate(units):
+        last = k == len(units) - 1
+        if not any(has(c) for c in _clauses(u)):
+            if dropped and out and _fragment(u):  # "A; <gone>; rồi B_70, B_ALL"
+                return None
+            if dropped and not out:  # the first unit went: no "nhưng ..." left in front
+                u = _LEADING_RX.sub("", u.lstrip())
+                u = u[:1].upper() + u[1:]
+            out.append(u[: len(u) - len(end)] if last and end and u.endswith(end) else u)
+            continue
+        rest, frag = _drop_clauses(u, has)
+        rest = rest.rstrip(".!?…") if last else rest
+        if frag or not re.search(r"\w", rest):
+            dropped = True
+            continue
+        if out and u[:1].islower():  # a later unit keeps its small letter after "; "
+            rest = rest[:1].lower() + rest[1:]
+        out.append(rest)
+    text = "; ".join(out)
+    while _DANGLING_RX.search(text):
+        text = _DANGLING_RX.sub("", text).rstrip()
+    return text + end + space if re.search(r"\w", text) else None
 
 
 def _kind_hit(kinds: set[str], sentences: Iterable[str] = ()) -> tuple[Any, Any]:
