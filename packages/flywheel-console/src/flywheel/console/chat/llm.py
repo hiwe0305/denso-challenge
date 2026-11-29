@@ -107,6 +107,13 @@ SYSTEM = (
     "If the question is not about this console's data, say so in one short sentence and call no tool."
 )
 
+# L2 on #276 (Website, 29/11/2026): the deep answer said "Đây là lỗi kỹ năng ở bước đặt, không phải lỗi
+# do thiếu dữ liệu", a cause no control run supports
+DEEP_NO_CAUSE = (
+    "Without a control run on the same conditions, never state a cause, and never that a result is not caused by the data "
+    "(no 'lỗi kỹ năng', 'không phải do thiếu dữ liệu', 'a skill error', 'not a data problem'): the conclusion says where the failures sit, "
+    "in the round's own numbers (carried to table B, placed off by more than 5 cm), and the missing control run goes under Limits. "
+)
 DEEP = (
     " Mode: DEEP ANALYSIS. round_report for the selected round is already read. Look further only where it adds evidence: you may call several lookups in a row "
     "(round_diagnosis, pair_comparisons, failure_table, train_progress, rounds_side_by_side, project_status), never the same one twice. "
@@ -118,6 +125,7 @@ DEEP = (
     "{next_rule}"
     "Reading rules (docs/he/tray-jig.md section 2): a comparison across rounds is descriptive only, the numbers side by side with what differs, never 'better' or 'up by'; "
     "a level or the task counts as met ('đạt' / 'met') only when the lower bound of its interval reaches the mark; never credit the place-step data for a result without a control run on the same conditions. "
+    f"{DEEP_NO_CAUSE}"
     "No source part: the interface shows the sources. Cite only verified tool numbers."
 )
 # the next-steps part only for a question that asks what to do (answer shape §5, Website 29/11/2026)
