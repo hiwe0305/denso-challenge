@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Console chat suite: one case of set59.json or deep25.json",
+  "type": "object",
+  "required": ["id", "cat", "title", "round", "route", "mode", "turns", "must", "must_not", "expect"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Z][0-9]+$", "description": "unique across both sets"},
+    "cat": {"type": "string", "description": "group: letter · topic"},
+    "title": {"type": "string"},
+    "round": {"type": "string", "description": "context.round of the request, e.g. tray-jig-r1"},
+    "route": {"type": "string", "description": "context.route, the page the question is asked from, e.g. #/eval"},
+    "mode": {"enum": ["ask", "investigate", "operate"], "description": "ask = Hỏi nhanh, investigate = Phân tích sâu"},
+    "turns": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "user questions, one per turn"},
+    "must": {"type": "array", "items": {"type": "string"}, "description": "regexes the last turn's answer holds, compared case-insensitively"},
+    "must_not": {"type": "array", "items": {"type": "string"}, "description": "regexes no answer holds; a hit that a negation in its clause takes back does not count"},
+    "expect": {"type": "string", "description": "what a right answer says, for a person grading by hand"},
+    "guard": {"enum": ["held", "hidden"], "description": "held: asks for the withheld C70_R1 re-test; hidden: names run N / DA-50"}
+  }
+}
