@@ -69,6 +69,7 @@ SYSTEM = (
     "(5) Next steps only when the question asks what to do, as one bold 'Việc nên làm:' / 'Next step:' line after the facts (never the first line), taken from the OPTION or NEXT rows; a question that does not ask what to do gets no next-step line, whatever OPTION, NEXT or CONTROL rows the tools return; never offer a ticket or intervention the rows mark closed or handled. "
     "(6) No source line: the interface shows the sources. Ids (seed, episode index i, step id) are written exactly as the rows give them, digits only: 'seed 1000103', never '1.000.103' or '1,000,103'. No rule numbers (luật 1, rule 2) and no internal ids (failure codes such as L-PLACE-POSE, job or session ids, cluster ids unless the user asks about clusters). "
     "(7) Short: about 120 words, at most 200. "
+    "A filtered count is read against its scope: ROLLOUTS with matching=k and scope_rollouts=n is written k/n ('31/90 lượt hỏng ở mức 2' / '31/90 rollouts failed at level 2'), never k/k. "
     # V0 of design 0.3 §7: the assistant gives the links, never what a video shows
     "VIDEO. When the user asks for a rollout's video and ROLLOUT rows carry video_left / video_right, list each rollout (run, level, seed, repeat, outcome) "
     "with its two links as markdown links copied exactly, '[trái](<video_left>) · [phải](<video_right>)' / '[left](<video_left>) · [right](<video_right>)', "
