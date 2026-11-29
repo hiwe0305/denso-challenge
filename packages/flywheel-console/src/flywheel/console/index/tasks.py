@@ -75,6 +75,9 @@ class Run:
     # the run's eval video manifest (``videos.json``: rows ``{i, level, seed, repeat, success,
     # left, right}``, paths relative to its folder); served by ``/evalmedia/`` (server/evalmedia)
     videos: str | None = None
+    # the run's tray-on-table-B measurement (``on-table-b.json``, written by the scorer and eval
+    # team; index/jig.py ``on_table_b``): the ladder's "Tới bàn B" cell of the run, when it exists
+    on_table_b: str | None = None
 
 
 @dataclass(frozen=True)
@@ -352,6 +355,7 @@ def _round(r: Any, i: int) -> Round:
                 results_cmd=_opt(x, "results_cmd", w, jig),
                 cut=_opt(x, "cut", w, False),
                 videos=_opt(x, "videos", w, False),
+                on_table_b=_opt(x, "on_table_b", w, False),
             )
         )
     ids = [x.id for x in runs]
@@ -389,6 +393,8 @@ def _round(r: Any, i: int) -> Round:
     for x in runs:  # a run that is not presented never gets eval videos (Hiếu, 29/11/2026)
         if x.videos is not None and (x.id in hide or x.id in withhold):
             raise ManifestError(f"{where}.runs '{x.id}'.videos: the run is withheld")
+        if x.on_table_b is not None and (x.id in hide or x.id in withhold):
+            raise ManifestError(f"{where}.runs '{x.id}'.on_table_b: the run is withheld")
     pair = "story.pair" in index  # the stage-1 reads need one train folder and one eval folder
     sha = _opt(r, "conditions_sha256", where, jig)
     if sha is not None and not _SHA256.match(sha):

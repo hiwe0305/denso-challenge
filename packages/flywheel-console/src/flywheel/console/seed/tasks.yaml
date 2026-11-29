@@ -287,6 +287,9 @@ rounds:
         # the 180 eval videos (head camera left and right), one row per rollout; only run M has
         # them on the console (design 2026-11-29 §7, V1). A withheld run may never get this key
         videos: tray/eval/jig-m-100000-r3/videos.json
+        # the tray on table B at the end of each rollout (the ladder's "Tới bàn B"), written by the
+        # scorer and eval team (DA-42); until it exists the cell reads "chưa có số đo"
+        on_table_b: tray/eval/jig-m-100000-r3/on-table-b.json
         bootstrap_seed: 20261125
         rules_block: jig-m-rules
         # the command that writes results.json (story DA-53 step 3.1; FW = fwdata/tray)

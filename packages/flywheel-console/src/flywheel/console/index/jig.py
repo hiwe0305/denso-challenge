@@ -556,18 +556,149 @@ LADDER_RULE = (
 
 # B4 (Hiếu, 29/11/2026): "Tới bàn B" of the ladder is the round-1 report's "Khay trên bàn B", the
 # tray on table B at the end of the rollout (onb.py), never the count of rollouts past the reach_b
-# step. Round 1 has it cited from docs/he/tray.md §20.18 (c); run M has no such count in fwdata
-# (the console cannot run onb.py: it reads files, never adapters), so its cell is missing.
+# step. Round 1 has it cited from docs/he/tray.md §20.18 (c). Run M's count is measured by the
+# scorer and eval team (DA-42) into the file its manifest names (``on_table_b``, read by
+# ``on_table_b`` below; the console cannot measure it: it reads files, never adapters). Until that
+# file exists M's cell is missing.
 ON_B_KEY = "demo.ladder.on_table_b"
-REACH_B_RULE = {
+_REACH_B_BASE = {
     "vi": "Tới bàn B: khay nằm trên bàn B ở cuối lượt (onb.py: tâm khay trong mặt bàn B, "
           "đáy cách mặt bàn không quá 3 cm; số của docs/he/tray.md §20.18 (c)), "
-          "không phải số lượt qua bước tới bàn B. Run M chưa có số đo theo cách này.",
+          "không phải số lượt qua bước tới bàn B.",
     "en": "Reached table B: the tray lies on table B at the end of the rollout (onb.py: "
           "tray centre inside table B's top, underside within 3 cm of it; figures of "
-          "docs/he/tray.md §20.18 (c)), not the rollouts past the reach_b step. "
-          "Run M has no count by this rule yet.",
+          "docs/he/tray.md §20.18 (c)), not the rollouts past the reach_b step.",
 }
+_REACH_B_NONE = {
+    "vi": "Run M chưa có số đo theo cách này.",
+    "en": "Run M has no count by this rule yet.",
+}
+REACH_B_RULE = {k: f"{_REACH_B_BASE[k]} {_REACH_B_NONE[k]}" for k in ("vi", "en")}
+
+
+def reach_b_rule(run: str, m: dict[str, Any] | None) -> dict[str, str]:
+    """The ladder's "Tới bàn B" note: ``REACH_B_RULE`` without a measurement of ``run``, else the
+    round-1 rule and where ``run``'s count comes from, its rule as the file words it and the
+    other repeats (repeat 0 is the cell, as the success row)."""
+    if not m:
+        return dict(REACH_B_RULE)
+    tot = m["totals"]
+    rest = [k for k in sorted(tot, key=int) if k != "0"]
+    n = tot["0"]["n"]
+    others = ", ".join(str(tot[k]["on_b"]) for k in rest)
+    span = f"{rest[0]}–{rest[-1]}" if len(rest) > 1 else (rest[0] if rest else "")
+    vi = (f"Run {run}: lặp 0, đo trong {m['path']} (luật của file: {m['rule']}; "
+          f"hình học: {m['geometry']})" + (f"; lặp {span}: {others}/{n}." if rest else "."))
+    en = (f"Run {run}: repeat 0, measured in {m['path']} (the file's rule: {m['rule']}; "
+          f"geometry: {m['geometry']})" + (f"; repeat {span}: {others}/{n}." if rest else "."))
+    return {"vi": f"{_REACH_B_BASE['vi']} {vi}", "en": f"{_REACH_B_BASE['en']} {en}"}
+
+
+class OnTableBError(ValueError):
+    """A run's ``on-table-b.json`` the index refuses; ``fw console index`` stops with it and
+    keeps the previous index."""
+
+
+ON_B_REPEAT_N = 60  # rollouts per repeat of the jig baseline (story DA-53)
+_ON_B_TEXT = ("rule", "script", "git_sha", "geometry")
+
+
+def _int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def on_table_b(fw: Path, run: Run | None, rollouts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The run's tray-on-table-B measurement, checked; None when the run names no file or the
+    file does not exist yet. Raises ``OnTableBError`` naming the file and the first bad field.
+
+    The file (written by the scorer and eval team, DA-42)::
+
+        {"rule": str, "script": str, "git_sha": str, "geometry": str,
+         "rows": [{"i", "level", "seed", "repeat": int, "on_b", "flat": bool}],
+         "totals": {"0": {"on_b", "flat", "n": 60}, "1": {...}, "2": {...}}}
+
+    Every rollout of the run in ``rollouts`` (``story.jig.rollouts``) has one row with its
+    ``i``, ``level``, ``seed`` and ``repeat``, and no other row; ``flat`` implies ``on_b``; each
+    repeat has ``ON_B_REPEAT_N`` rows and its totals are the rows' counts.
+    """
+    if run is None or not run.on_table_b:
+        return None
+    path = fw / run.on_table_b
+    if not path.is_file():
+        return None
+
+    def bad(why: str) -> OnTableBError:
+        return OnTableBError(f"fwdata/{run.on_table_b}: {why}")
+
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise bad(f"not readable as JSON ({e})") from e
+    if not isinstance(doc, dict):
+        raise bad("expected a JSON object")
+    for k in _ON_B_TEXT:
+        if not isinstance(doc.get(k), str) or not doc[k].strip():
+            raise bad(f"'{k}': expected a non-empty string")
+    rows, totals = doc.get("rows"), doc.get("totals")
+    if not isinstance(rows, list) or not rows:
+        raise bad("'rows': expected a non-empty list")
+    if not isinstance(totals, dict):
+        raise bad("'totals': expected an object")
+    mine = {
+        r["i"]: (r.get("level"), r.get("seed"), r.get("repeat"))
+        for r in rollouts
+        if isinstance(r, dict) and r.get("run") == run.id and _int(r.get("i"))
+    }  # fmt: skip
+    seen: set[int] = set()
+    counts: dict[str, dict[str, int]] = {}
+    for j, r in enumerate(rows):
+        w = f"rows[{j}]"
+        if not isinstance(r, dict):
+            raise bad(f"{w}: expected an object")
+        for k in ("i", "level", "seed", "repeat"):
+            if not _int(r.get(k)):
+                raise bad(f"{w}.{k}: expected an integer, got {r.get(k)!r}")
+        for k in ("on_b", "flat"):
+            if not isinstance(r.get(k), bool):
+                raise bad(f"{w}.{k}: expected true or false, got {r.get(k)!r}")
+        if r["flat"] and not r["on_b"]:
+            raise bad(f"{w}: flat but not on_b (flat counts trays on table B only)")
+        i, key = r["i"], (r["level"], r["seed"], r["repeat"])
+        if i in seen:
+            raise bad(f"{w}.i: rollout {i} is listed twice")
+        seen.add(i)
+        if i not in mine:
+            raise bad(f"{w}.i: run {run.id} has no rollout {i} in story.jig.rollouts")
+        if mine[i] != key:
+            raise bad(f"{w}: rollout {i} is (level, seed, repeat) {mine[i]} in story.jig.rollouts, "
+                      f"the row says {key}")  # fmt: skip
+        c = counts.setdefault(str(r["repeat"]), {"on_b": 0, "flat": 0, "n": 0})
+        c["n"] += 1
+        c["on_b"] += int(r["on_b"])
+        c["flat"] += int(r["flat"])
+    if seen != set(mine):
+        gone = sorted(set(mine) - seen)
+        raise bad(f"rows: {len(gone)} rollouts of run {run.id} have no row (i {gone[:10]})")
+    if set(totals) != set(counts):
+        raise bad(f"'totals': repeats {sorted(totals)}, the rows have repeats {sorted(counts)}")
+    if "0" not in counts:
+        raise bad("rows: no repeat 0 (the ladder reads repeat 0)")
+    for rep in sorted(counts, key=int):
+        c, t = counts[rep], totals[rep]
+        if c["n"] != ON_B_REPEAT_N:
+            raise bad(f"rows: repeat {rep} has {c['n']} rows, expected {ON_B_REPEAT_N}")
+        if not isinstance(t, dict):
+            raise bad(f"totals['{rep}']: expected an object")
+        for k in ("on_b", "flat", "n"):
+            if not _int(t.get(k)):
+                raise bad(f"totals['{rep}'].{k}: expected an integer, got {t.get(k)!r}")
+            if t[k] != c[k]:
+                raise bad(f"totals['{rep}'].{k}: {t[k]}, the rows give {c[k]}")
+    return {
+        "path": f"fwdata/{run.on_table_b}",
+        **{k: doc[k].strip() for k in _ON_B_TEXT},
+        "totals": {rep: counts[rep] for rep in sorted(counts, key=int)},
+    }
 
 
 def _pct(xs: list[float], p: float) -> float | None:
@@ -613,7 +744,7 @@ def _ladder_run(run: str, round_id: str, scene: str, scorer: str,
 
 def ladder60(
     fw: Path, block: dict[str, Any], rnd: Round, pair_rnd: Round, earlier: list[str],
-    on_b: dict[str, Any] | None = None,
+    on_b: dict[str, Any] | None = None, m_on_b: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:  # fmt: skip
     """Relaxed-tolerance ladder of the 60-rollout comparison (Hiếu, 28/11/2026): every run
     counted by the rule of ``place_error.py`` (``LADDER_RULE``), so both rounds count the same
@@ -622,8 +753,9 @@ def ladder60(
     Counts only; the pages format the shares. The 180-rollout ladder is not this one.
 
     ``reach_b`` of each run is the tray on table B at the end (``REACH_B_RULE``): ``on_b[run]``,
-    the cited round-1 counts, for an ``earlier`` run, and None for the jig baseline. ``dev`` still
-    takes the rollouts past the reach_b step that have a distance."""
+    the cited round-1 counts, for an ``earlier`` run; for the jig baseline repeat 0 of ``m_on_b``
+    (``on_table_b``), None without it. ``dev`` still takes the rollouts past the reach_b step that
+    have a distance."""
     on_b = on_b if isinstance(on_b, dict) else {}
     runs: list[dict[str, Any]] = []
     sources: list[str] = []
@@ -658,14 +790,18 @@ def ladder60(
     ]  # fmt: skip
     scorer = f"bản {rnd.scorer_version}" if rnd.scorer_version else None
     base = _ladder_run(rnd.baseline, rnd.id, rnd.scene or "", scorer or "", norm)
-    base["reach_b"] = None  # no tray-on-B count for the jig baseline in fwdata (REACH_B_RULE)
+    # the jig baseline's tray-on-B count, repeat 0 as every other row; missing without the file
+    base["reach_b"] = m_on_b["totals"]["0"]["on_b"] if m_on_b else None
     runs.append(base)
     sources.append(
         "story.jig.rollouts (repeat 0; dev = rollouts past the reach_b step, steps[:5] all passed)"
     )
-    if any(r["reach_b"] is not None for r in runs):
+    if any(r["reach_b"] is not None for r in runs[:-1]):
         sources.append(f"seed/cited.yaml {ON_B_KEY} (docs/he/tray.md §20.18 (c), onb.py)")
-    return {"rule": LADDER_RULE, "reach_b_rule": dict(REACH_B_RULE), "n": len(mine),
+    if m_on_b:
+        sha = m_on_b["git_sha"][:12]
+        sources.append(f"{m_on_b['path']} (repeat 0; {m_on_b['script']} @ {sha})")
+    return {"rule": LADDER_RULE, "reach_b_rule": reach_b_rule(rnd.baseline, m_on_b), "n": len(mine),
             "thresholds_cm": list(LADDER_CM), "runs": runs, "sources": sources}  # fmt: skip
 
 
@@ -676,6 +812,7 @@ def compare60(
     pair_rnd: Round | None,
     fw: Path | None = None,
     on_b: dict[str, Any] | None = None,
+    m_on_b: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Repeat 0 of the jig round's baseline beside the earlier round's runs, same size.
 
@@ -708,7 +845,7 @@ def compare60(
         return None
     folder = (row.get("source") or "").removesuffix("/scores.jsonl")
     names = [str(e["run"]) for e in earlier]
-    ladder = ladder60(fw, block, rnd, pair_rnd, names, on_b) if fw else None
+    ladder = ladder60(fw, block, rnd, pair_rnd, names, on_b, m_on_b) if fw else None
     if ladder is not None:
         succ = [r["successes"] for r in reps]
         ladder["repeats_range"] = [min(succ), max(succ)]

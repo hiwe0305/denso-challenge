@@ -58,11 +58,12 @@ out.textContent = JSON.stringify({ bad });
 class _Handler(http.server.SimpleHTTPRequestHandler):
     lang = "vi"
     page = PAGE
+    fixture: bytes | None = None  # the story block served; FIXTURE when None
 
     def do_GET(self) -> None:  # noqa: N802 (http.server API)
         if self.path.startswith("/__ladder.html") or self.path.startswith("/__fixture.json"):
             html = self.path.startswith("/__ladder.html")
-            body = self.page.encode() if html else FIXTURE.read_bytes()
+            body = self.page.encode() if html else (self.fixture or FIXTURE.read_bytes())
             self.send_response(200)
             self.send_header("Content-Type", "text/html" if html else "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -75,9 +76,10 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def _render(lang: str, page: str | None = None) -> dict:
+def _render(lang: str, page: str | None = None, fixture: dict | None = None) -> dict:
     page = page if page is not None else PAGE % {"lang": lang}
-    handler = type("H", (_Handler,), {"lang": lang, "page": page})
+    body = json.dumps(fixture).encode() if fixture is not None else None
+    handler = type("H", (_Handler,), {"lang": lang, "page": page, "fixture": body})
     server = http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(handler, directory=str(WEB))
     )
@@ -116,6 +118,26 @@ def test_ladder_cells_are_filled_from_the_real_block(lang: str, na: str, pct: st
     assert got["rows"][-1][-1].startswith("55/60 · ")  # M, rotation <= 10 of reached B
     assert "42–47/60" in got["notes"][-1]
     assert fixture["reach_b_rule"][lang] in got["notes"]  # the rule the chat lookup gives too
+
+
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
+@pytest.mark.parametrize(("lang", "rest"), [("vi", "lặp 1–2: 56, 51/60."), ("en", "repeat 1–2: 56, 51/60.")])
+def test_m_reach_cell_is_its_measurement_with_repeats_1_and_2_in_the_note(lang: str, rest: str) -> None:
+    """Hiếu, 29/11/2026: with run M's on-table-b.json the cell is repeat 0, the note repeats 1-2."""
+    from flywheel.console.index import jig
+
+    doc = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    m = {"path": "fwdata/tray/eval/jig-m-100000-r3/on-table-b.json", "rule": "fixture rule", "geometry": "fixture geometry",
+         "script": "s.py", "git_sha": "0" * 40,
+         "totals": {"0": {"on_b": 54, "flat": 52, "n": 60}, "1": {"on_b": 56, "flat": 54, "n": 60}, "2": {"on_b": 51, "flat": 49, "n": 60}}}  # fmt: skip
+    lad = doc["ladder"]
+    lad["reach_b_rule"] = jig.reach_b_rule("M", m)
+    next(r for r in lad["runs"] if r["run"] == "M")["reach_b"] = 54
+    got = _render(lang, fixture=doc)
+    reach = next(r for r in got["rows"] if r[0] in ("Tới bàn B", "Reached table B"))
+    assert [c.split(" · ")[0] for c in reach[1:]] == ["43/60", "50/60", "44/60", "51/60", "54/60"]
+    note = next(x for x in got["notes"] if x.startswith(("Tới bàn B:", "Reached table B:")))
+    assert note == lad["reach_b_rule"][lang] and note.endswith(rest)
 
 
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
