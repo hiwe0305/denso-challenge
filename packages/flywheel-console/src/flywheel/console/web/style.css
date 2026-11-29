@@ -2708,9 +2708,23 @@ main {
   min-width: 0;
 }
 
-/* what a lookup brought back, in one sentence: it wraps rather than ends in "…" */
+/* what a lookup brought back, in one sentence: on its own line under the label and the time,
+   so it wraps across the full width even in the narrow side box */
 .step-args-preview.step-gist {
   white-space: normal;
+  order: 1;
+  flex-basis: 100%;
+  padding-left: 23px;
+  line-height: 1.45;
+}
+
+.agent-step > summary:has(.step-gist) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.agent-step > summary:has(.step-gist) > b {
+  flex: 1;
 }
 
 .step-ms {
@@ -4219,6 +4233,10 @@ body:has(.is-studio-route) { height: 100dvh; min-height: 0; }
 .reasoning-step .reasoning-label { min-width: 0; overflow-wrap: anywhere; }
 .reasoning-step .reasoning-rows { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .reasoning-step .turn-action-btn { padding: 2px 8px; font-size: 12px; }
+/* what a lookup brought back (chat/trace_view.py), on its own line under the label */
+.reasoning-step .reasoning-gist { grid-column: 3 / -1; color: var(--soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.reasoning-block > .trace-lines { margin: 6px 0 4px; }
+.reasoning-block > .trace-step-title { margin-top: 8px; font-size: 12px; }
 .reasoning-total { display: block; margin-top: 2px; }
 @media (max-width: 560px) {
   .reasoning-step { grid-template-columns: 22px 16px minmax(0, 1fr) auto; }

@@ -296,8 +296,8 @@ def test_withhold_filter_covers_the_jig_block() -> None:
 
 
 def test_reasoning_block_shows_steps_and_never_the_thinking() -> None:
-    """'Quá trình suy luận' under each chat answer (Hiếu 28/11): saved steps only, open while
-    the answer streams."""
+    """'Quá trình suy luận' under each chat answer (Hiếu 28/11): saved steps and the server's views
+    only, open while the answer streams."""
     src = (WEB / "pages_chat.js").read_text(encoding="utf-8")
     assert src.startswith("import") and src.count("const renderReasoning") == 1
     block = src[src.index("const renderReasoning") : src.index("const renderStudioTurn")]
@@ -308,7 +308,16 @@ def test_reasoning_block_shows_steps_and_never_the_thinking() -> None:
     # at the top of the answer, above the answer text, like a thinking block
     top = turn.index("renderReasoning(tr, isRunning")
     assert top < turn.index("tr.answer || isRunning ? mdZone")
-    assert "(tr.steps || []).length > 0 ? renderReasoning" in turn  # no steps, no block
+    assert "hasTrace(tr) ? renderReasoning" in turn  # nothing to show, no block
+    # Hiếu 29/11: the same content as the side box, from the helpers chat.js exports (no copy)
+    helpers = ("traceHeadNodes(tr)", "traceTailNodes(tr, isRunning)", "traceStepCount(tr)")
+    helpers += ("st.gist",)
+    for helper in helpers:
+        assert helper in block, helper
+    side = (WEB / "chat.js").read_text(encoding="utf-8")
+    for name in ("traceHeadNodes", "traceTailNodes", "traceStepCount", "hasTrace"):
+        assert f"export function {name}(" in side and side.count(f"function {name}(") == 1, name
+    assert "function viewNodes(" not in src and "function reasoningLines(" not in src
     code = "\n".join(ln for ln in block.splitlines() if not ln.lstrip().startswith("//"))
     for needle in ("tr.thinking", "system", "/api/chat/traces"):
         assert needle not in code, needle

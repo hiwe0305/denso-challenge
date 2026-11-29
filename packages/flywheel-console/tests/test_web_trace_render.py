@@ -65,3 +65,39 @@ def test_each_step_shows_its_content_collapsed() -> None:
     # a turn stored before the views: its counts, as before; the lookup shows no key=value when locked
     assert old["summary"] == "💭 Quá trình suy luận · 2 bước · 4 số đã đối chiếu"
     assert old["plain"][-2:] == ["Kiểm bằng mã: 2 điểm", "Đối chiếu số: 4 khớp, 1 chưa khớp"]
+
+
+PARTS = """<!doctype html><meta charset="utf-8"><body><pre id="out">pending</pre>
+<script>try { localStorage.setItem("fw_lang", "%(lang)s"); } catch (e) {}</script>
+<script type="module">
+import { traceHeadNodes, traceTailNodes, traceStepCount, hasTrace } from "/chat.js";
+const out = document.getElementById("out");
+try {
+  const turns = await (await fetch("/__fixture.json")).json();
+  const text = (nodes) => nodes.map((x) => x.textContent);
+  out.textContent = JSON.stringify(turns.map((tr) => ({
+    head: text(traceHeadNodes(tr)), tail: text(traceTailNodes(tr, false)), count: traceStepCount(tr), has: hasTrace(tr),
+  })));
+} catch (e) { out.textContent = "ERROR " + e; }
+</script>"""
+
+
+@pytest.mark.skipif(CHROME is None, reason="no headless Chrome")
+@pytest.mark.parametrize(("lang", "say"), [
+    ("vi", {"round": "Vòng: ", "understand": "Hiểu câu hỏi", "revise": "Đã sửa", "checks": "Kiểm bằng mã", "check": "Đối chiếu số: {} khớp, {} chưa khớp"}),
+    ("en", {"round": "Round: ", "understand": "Reading the question", "revise": "Revised", "checks": "Code checks", "check": "Number check: {} matched, {} not matched"}),
+])  # fmt: skip
+def test_the_chat_page_gets_the_same_parts_as_the_side_box(lang: str, say: dict[str, str]) -> None:
+    """Hiếu 29/11: the chat page (pages_chat.js renderReasoning) draws the head, tail and step
+    count these helpers give, the same the side box draws; a quick turn with no lookup has a trace."""
+    quick = {"kind": "chat", "question": "q", "steps": [], "groundedCount": 22, "unverified": [],
+             "reasoning": [{"kind": "checks", "issues": 0, "view": {"lines": ["22 khớp."]}}]}  # fmt: skip
+    viewed, old, q = _render(lang, page=PARTS % {"lang": lang}, fixture=[VIEWED, OLD, quick])
+    assert viewed["count"] == 5 and viewed["has"] is True
+    assert viewed["head"][0] == say["round"] + "tray-jig-r1" and viewed["head"][1].startswith(say["understand"])
+    assert len(viewed["tail"]) == 4 and viewed["tail"][2].startswith(say["revise"]) and "→ - C_70 có 10/60." in viewed["tail"][2]
+    assert viewed["tail"][-1] == say["check"].format(31, 0)
+    assert old == {"head": [say["round"] + "tray-r1"], "tail": [old["tail"][0], say["check"].format(4, 1)], "count": 2, "has": True}
+    # a quick turn whose checks step has its view: that view, and no second count line
+    assert q["head"] == [] and q["count"] == 1 and q["has"] is True
+    assert len(q["tail"]) == 1 and q["tail"][0] == say["checks"] + "22 khớp."

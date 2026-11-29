@@ -1873,17 +1873,55 @@ function reasoningLines(r) {
   return [];
 }
 
-// "Quá trình suy luận": the steps the console took for the turn (round, each lookup with its
-// rows and time, the number check), never the model's own reasoning, prompt or tool text
-export function renderTraceBox(tr, isRunning) {
-  const steps = tr.steps || [];
-  const reasoning = Array.isArray(tr.reasoning) ? tr.reasoning : [];
-  if (steps.length === 0 && !tr.traceRound && reasoning.length === 0) return null;
+// "Quá trình suy luận" of a turn, shared by the side box (renderTraceBox) and the chat page
+// (pages_chat.js): the round and step A above the lookups, steps C to E and the number check
+// below them, and the step count. Only what the server sent through its guards (the views of
+// chat/trace_view.py) or counts; never the model's own reasoning, prompt or tool text.
+function traceReasoning(tr) {
+  return Array.isArray(tr && tr.reasoning) ? tr.reasoning : [];
+}
+
+export function traceHeadNodes(tr) {
   const head = [];
   if (tr.traceRound) head.push(el("li", { className: "trace-line", text: t("chat.trace.round", { round: tr.traceRound }) }));
-  for (const r of reasoning) {
+  for (const r of traceReasoning(tr)) {
     if (r.kind === "understand") head.push(viewNodes(r) || el("li", { className: "trace-line", text: understandLine(r) }));
   }
+  return head;
+}
+
+export function traceTailNodes(tr, isRunning) {
+  const reasoning = traceReasoning(tr);
+  const tail = [];
+  for (const r of reasoning) {
+    if (r.kind !== "understand") tail.push(...reasoningLines(r));
+  }
+  // a quick answer whose checks step has its view says the count there already
+  const checksViewed = reasoning.some((r) => r.kind === "checks" && r.view);
+  if (!isRunning && tr.kind !== "slash" && !checksViewed) {
+    const n = tr.groundedCount || 0;
+    const bad = (tr.unverified || []).length;
+    tail.push(el("li", { className: "trace-line", text: t("chat.trace.check", { ok: n, bad }) }));
+  }
+  return tail;
+}
+
+// the lookups and the reasoning steps together, as the header counts them
+export function traceStepCount(tr) {
+  return (tr.steps || []).length + traceReasoning(tr).length;
+}
+
+// whether a turn has anything for "Quá trình suy luận" to show
+export function hasTrace(tr) {
+  return (tr.steps || []).length > 0 || Boolean(tr.traceRound) || traceReasoning(tr).length > 0;
+}
+
+// the side box: the steps the console took for the turn (round, each lookup with its rows and
+// time, the number check)
+export function renderTraceBox(tr, isRunning) {
+  const steps = tr.steps || [];
+  if (!hasTrace(tr)) return null;
+  const head = traceHeadNodes(tr);
   const stepNodes = steps.map((st) => {
     const meta = [];
     if (Number.isFinite(st.rows)) meta.push(t("chat.trace.rows", { n: st.rows }));
@@ -1907,21 +1945,9 @@ export function renderTraceBox(tr, isRunning) {
       ]
     );
   });
-  const tail = [];
-  for (const r of reasoning) {
-    if (r.kind !== "understand") tail.push(...reasoningLines(r));
-  }
-  // a quick answer whose checks step has its view says the count there already
-  const checksViewed = reasoning.some((r) => r.kind === "checks" && r.view);
-  if (!isRunning && tr.kind !== "slash" && !checksViewed) {
-    const n = tr.groundedCount || 0;
-    const bad = (tr.unverified || []).length;
-    tail.push(
-      el("li", { className: "trace-line", text: t("chat.trace.check", { ok: n, bad }) })
-    );
-  }
+  const tail = traceTailNodes(tr, isRunning);
   const checked = !isRunning && tr.kind !== "slash" ? ` · ${t("chat.trace.checked", { n: tr.groundedCount || 0 })}` : "";
-  const summaryText = `💭 ${t("chat.reasoningTitle")} · ${t("chat.trace.steps", { n: steps.length + reasoning.length })}${checked}`;
+  const summaryText = `💭 ${t("chat.reasoningTitle")} · ${t("chat.trace.steps", { n: traceStepCount(tr) })}${checked}`;
   const hasChart = steps.some((st) => st.ui && ["bar", "line", "thumbs", "confirm"].includes(st.ui.type));
   return el("details", { className: "reasoning-box", open: Boolean(isRunning) || hasChart }, [
     el("summary", { text: summaryText }),
