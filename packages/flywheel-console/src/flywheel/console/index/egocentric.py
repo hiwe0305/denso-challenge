@@ -18,7 +18,7 @@ from flywheel.console.index.robot import (
     read_jsonl,
     write_json,
 )
-from flywheel.console.paths import ConsolePaths, PathDenied, deid_only, guard
+from flywheel.console.paths import ConsolePaths, PathDenied, deid_only, guard, rebase
 
 FPS = 30.0
 
@@ -28,15 +28,16 @@ def _reason(x: str) -> str:
 
 
 def _deid_video(paths: ConsolePaths, work: Path, ep: str) -> Path | None:
-    """The episode's ``*.deid.mp4`` inside ``fw_root``, else None. A raw video is never returned."""
+    """The episode's ``*.deid.mp4`` inside ``fw_root``, else None. A raw video is never returned.
+
+    The bundle's absolute ``mp4`` was written on the host; ``rebase`` finds the same file under
+    another mount of fwdata (``/fwdata`` in the container), then the guard checks it as before.
+    """
     b = read_json(work / "egocentric" / ep / "bundle.json")
     if not isinstance(b, dict) or not b.get("mp4"):
         return None
-    p = Path(b["mp4"])
-    if not p.is_absolute():
-        p = paths.fw_root / p
     try:
-        p = deid_only(guard(p, [paths.fw_root]))
+        p = deid_only(guard(rebase(b["mp4"], paths.fw_root), [paths.fw_root]))
     except PathDenied:
         return None
     return p if p.is_file() else None

@@ -125,6 +125,28 @@ def guard(p: Path | str, roots: Sequence[Path]) -> Path:
     raise PathDenied(f"outside allowed roots: {p}")
 
 
+def rebase(p: Path | str, root: Path) -> Path:
+    """Map ``p``, recorded under another mount of ``root``, onto ``root``.
+
+    Pipeline records keep the writer's absolute paths (a ``bundle.json`` ``mp4`` reads
+    ``<host checkout>/fwdata/egocentric-raw/...``), while the container mounts the same data at
+    ``/fwdata``. A relative path joins ``root``; an absolute path under ``root`` is kept; any
+    other absolute path becomes ``root`` joined with its longest tail that exists there, or is
+    returned unchanged. This only picks a candidate inside ``root``: callers still ``guard`` it.
+    """
+    p = Path(p)
+    if not p.is_absolute():
+        return root / p
+    if p.is_relative_to(root):
+        return p
+    parts = p.parts[1:]
+    for i in range(len(parts)):  # longest tail first
+        cand = root.joinpath(*parts[i:])
+        if cand.exists():
+            return cand
+    return p
+
+
 def deid_only(p: Path) -> Path:
     if not p.name.endswith(".deid.mp4"):
         raise PathDenied(f"not a de-identified video: {p}")
