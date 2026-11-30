@@ -100,6 +100,9 @@ SYSTEM = (
     "Give each run its own numbers only, side by side: never 'tốt hơn', 'cao hơn', 'thấp hơn', 'vượt', 'better', 'higher', 'lower', 'tăng X điểm', 'up by', nor a difference between two runs. "
     "METHOD NOTES. For what a term means or how something is done (là gì, hoạt động thế nào, cách tính, khác nhau thế nào, kiến trúc, recipe), call method_notes and answer from its FACT rows only, "
     "in the user's language, with their numbers as written; never explain a method from memory, and when it gives TOPIC rows instead, say the console's data does not cover the question. "
+    "The same holds for the project's robot (G1: joints, degrees of freedom, action, controller), model, simulator, data and methods: never answer about them from general knowledge "
+    "and never write 'theo hiểu biết chung', 'kiến thức chung' or 'general knowledge'; when the rows lack a fact (a count the notes do not give), say the console's data does not have it, "
+    "then give what the rows do have (for G1: the 36-D action, the decoupled WBC). "
     "Answer only the newest question: earlier questions of the conversation are already answered, so never answer or repeat them. "
     "A follow-up such as 'chi tiết hơn', 'thành bảng', 'vì sao', 'more detail', 'as a table' or 'why' applies to the topic of the previous question; for 'thành bảng' / 'as a table' give the same facts as a table. "
     "GLOSSARY. The task carries a tray from table A to table B: write 'bàn A' / 'bàn B' (table A / table B), never 'bảng A' / 'bảng B'. "
@@ -835,6 +838,31 @@ EMPTY_ANSWER = (
 )
 
 
+# an answer that says it comes from general knowledge, not from the console's rows (probe of
+# 30/11/2026: "theo hiểu biết chung, G1 có 23–43 DoF"): retried once, then those sentences go
+_GENERAL_RX = re.compile(r"(hiểu biết|kiến thức) (chung|phổ thông)|general knowledge", re.I)
+NO_GENERAL = ("Answer only from the tool rows above, never from general knowledge; where they lack a fact, "
+              "say the console's data does not have it.")  # fmt: skip
+
+
+def looks_general(text: str) -> bool:
+    """True for a reply that says it answers from general knowledge."""
+    return bool(_GENERAL_RX.search(text))
+
+
+def drop_general(text: str) -> str:
+    """``text`` without its sentences that say they come from general knowledge; a line left
+    empty goes too."""
+    out: list[str] = []
+    for line in text.split("\n"):
+        if _GENERAL_RX.search(line):
+            line = " ".join(x for x in re.split(r"(?<=[.!?;])\s+", line) if not _GENERAL_RX.search(x)).rstrip()
+            if not line.strip():
+                continue
+        out.append(line)
+    return "\n".join(out).strip()
+
+
 def looks_empty(text: str) -> bool:
     """True for a reply that is no answer: no letter or digit at all, or a single character
     ("", ".", "**", "-", "a")."""
@@ -1456,13 +1484,13 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 # DSML markup that could not be read and nothing else: the lookup made by the code
                 unread = dsml_dropped[0] and not tcalls and not content.strip()
                 drop = ("dsml" if unread else "internal" if looks_internal(content)
-                        else "empty" if looks_empty(content) else None)  # fmt: skip
+                        else "empty" if looks_empty(content) else "general" if looks_general(content) else None)  # fmt: skip
                 if not tcalls and drop and not retried:
                     # the model wrote its plan instead of an answer, or nearly nothing: drop it and
                     # try once more, with the lookup made by the code (A9)
                     retried = True
-                    if drop == "empty":
-                        tr["empty_retry"] = True
+                    if drop in ("empty", "general"):
+                        tr[f"{drop}_retry"] = True
                     if not deep:  # a draft was never on screen
                         yield from _say("retract", {"reason": drop})
                     guard.reset()
@@ -1470,8 +1498,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                                   "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": drop})  # fmt: skip
                     tr["tokens_in"] += tin
                     tr["tokens_out"] += tout
-                    if tool_rounds:
-                        msgs.append({"role": "user", "content": FORCE_ANSWER.format(lang=lang)})
+                    if drop == "general" and "method_notes" not in prefetch and registry.usable("method_notes"):
+                        # about the project from memory: the code reads the notes, the model answers from them
+                        msgs.append({"role": "user", "content": NO_GENERAL})
+                        pending_calls = [{"name": "method_notes", "arguments": {}}]
+                        prefetch.append("method_notes")
+                    elif tool_rounds:
+                        nudge = FORCE_ANSWER.format(lang=lang) + (" " + NO_GENERAL if drop == "general" else "")
+                        msgs.append({"role": "user", "content": nudge})
                     else:
                         named = next((n for n in registry.ANALYSIS_TOOLS if n in content and registry.usable(n)), None)
                         pending_calls = [{"name": named or forced or "round_report", "arguments": {}}]
@@ -1638,6 +1672,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         answer = EMPTY_ANSWER[0 if lang == "Vietnamese" else 1]
         tr["empty_answer"] = "fixed"
         yield from _say("token", {"text": answer})
+    elif not fixed_used and looks_general(answer):
+        # still "from general knowledge" after the retry: those sentences go, the rest stands
+        if screen[0] or tail[0]:
+            yield from _say("retract", {"reason": "general"})
+        kept = drop_general(answer)
+        answer = EMPTY_ANSWER[0 if lang == "Vietnamese" else 1] if looks_empty(kept) else kept
+        tr["general_dropped"] = True
+        yield from _say("token", {"text": answer})
     if critique.model_names(answer, _data()) or critique.model_names(screen[0] + tail[0], _data()):
         yield from _leaked()  # the last word of the stream, or a name the deep checks left
         return
@@ -1645,7 +1687,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         screen[0] += tail[0]
         yield "token", {"text": tail[0]}
         tail[0] = ""
-    if answer != "".join(answer_parts).strip() and not tr.get("empty_answer"):
+    if answer != "".join(answer_parts).strip() and not tr.get("empty_answer") and not tr.get("general_dropped"):
         tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
     tr["answer"] = answer
     numbers = ground(answer, evidence)
