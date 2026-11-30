@@ -11,7 +11,7 @@ from flywheel.console.paths import ConsolePaths
 
 def test_build_all_on_empty_fw_root(fw: ConsolePaths) -> None:
     counts = index.build_all(fw)
-    assert set(counts) == {"catalog", "robot", "ego", "story", "sim", "tasks"}
+    assert set(counts) == {"catalog", "robot", "ego", "story", "sim", "tasks", "methods"}
     assert (fw.index / "catalog.json").is_file()
     assert (fw.index / "tasks.json").is_file()
     assert (fw.index / "story.json").is_file()

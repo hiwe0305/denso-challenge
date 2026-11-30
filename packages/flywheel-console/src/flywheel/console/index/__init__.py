@@ -1,5 +1,5 @@
-"""Console index: catalog, robot and egocentric datasets, the story file, the sim library and the
-task and round manifests (tasks.json)."""
+"""Console index: catalog, robot and egocentric datasets, the story file, the sim library, the
+task and round manifests (tasks.json) and the checked method notes (methods.json)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from flywheel.console import paths as _paths
-from flywheel.console.index import catalog, egocentric, robot, sim, story, tasks
+from flywheel.console.index import catalog, egocentric, methods, robot, sim, story, tasks
 from flywheel.console.paths import ConsolePaths
 
-PARTS = ("catalog", "robot", "ego", "story", "sim", "tasks")
+PARTS = ("catalog", "robot", "ego", "story", "sim", "tasks", "methods")
 
 
 def build_all(
@@ -43,6 +43,7 @@ def build_all(
         "story": story.build,
         "sim": sim.build,
         "tasks": tasks.build,
+        "methods": methods.build,
     }
     counts: dict[str, dict[str, int]] = {}
     try:

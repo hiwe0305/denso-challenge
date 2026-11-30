@@ -9,7 +9,7 @@ app = typer.Typer(no_args_is_help=True, help="Local flywheel console.")
 
 @app.command()
 def index(
-    only: str = typer.Option("", help="Comma list: catalog,robot,ego,story,sim,tasks."),
+    only: str = typer.Option("", help="Comma list: catalog,robot,ego,story,sim,tasks,methods."),
 ) -> None:
     """Build the console index."""
     from flywheel.console.index import build_all
