@@ -14,7 +14,7 @@ from chat_index import make_idx  # noqa: F401
 from flywheel.console.chat import llm, registry
 from flywheel.console.paths import ConsolePaths
 from flywheel.console.server import runner
-from test_empty_answer import _records
+from test_empty_answer import _records, _shown
 from test_llm import FakeTunnel
 from test_method_notes import notes_idx  # noqa: F401
 
@@ -103,3 +103,30 @@ def test_s1_and_s2_as_kinds_are_no_dataset_object(probe: ConsolePaths, monkeypat
     assert "FACT | id=synthetic-s1-s2" in seen[0]
     assert "OBJECT OF THIS QUESTION" not in seen[0]
     assert evs[-1][0] == "done"
+
+
+def test_general_knowledge_is_retried_with_the_notes_then_dropped(probe: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    # a question the router does not send to the notes: the model answers from memory
+    bad = "Theo hiểu biết chung, robot này có 23–43 DoF. Action có 36 chiều."
+    evs, seen = _turn(monkeypatch, "Robot của dự án mạnh cỡ nào?", [bad, bad], {"route": "#/home"})
+    assert len(seen) == 2
+    assert "METHOD_NOTES |" in seen[1]  # the retry made the notes lookup
+    assert _shown(evs) == "Action có 36 chiều." and evs[-1][0] == "done"
+    rec = _records(probe)[-1]
+    assert rec["general_retry"] is True and rec["general_dropped"] is True
+    assert [n["dropped"] for n in rec["nodes"] if n.get("dropped")] == ["general"]
+    assert "held_rewrite" not in rec
+
+
+def test_general_knowledge_only_gives_the_fixed_line(probe: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    bad = "Theo kiến thức chung, G1 có 23 bậc tự do."
+    evs, _seen = _turn(monkeypatch, "Robot của dự án mạnh cỡ nào?", [bad, bad], {"route": "#/home"})
+    assert _shown(evs) == llm.EMPTY_ANSWER[0]
+
+
+def test_drop_general_keeps_the_other_sentences() -> None:
+    text = "**G1**\n- Theo hiểu biết chung, G1 có 23 DoF.\n- Action 36 chiều. From general knowledge, it walks."
+    assert llm.drop_general(text) == "**G1**\n- Action 36 chiều."
+    assert not llm.looks_general("Dữ liệu của console không có số bậc tự do.")
+    # the prompt rule names the robot and forbids the phrase
+    assert "never answer about them from general knowledge" in llm.SYSTEM and "G1: joints" in llm.SYSTEM
