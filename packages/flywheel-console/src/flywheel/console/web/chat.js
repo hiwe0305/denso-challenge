@@ -173,6 +173,7 @@ export function selectSession(sessionId) {
 }
 
 export function deleteSession(sessionId) {
+  if (sessionId === chatStore.activeSessionId && chatStore.abortCtrl) chatStore.abortCtrl.abort();
   chatStore.sessions = chatStore.sessions.filter((s) => s.id !== sessionId);
   if (chatStore.sessions.length === 0) {
     chatStore.sessions.push(createBlankSession());
@@ -183,6 +184,16 @@ export function deleteSession(sessionId) {
   const active = getActiveSession();
   const arts = active.artifacts || [];
   chatStore.activeArtifactId = arts.length > 0 ? arts[arts.length - 1].id : null;
+  emitChatStore("session");
+  renderSidePanelTurns();
+}
+
+export function deleteAllSessions() {
+  if (chatStore.abortCtrl) chatStore.abortCtrl.abort();
+  const blank = createBlankSession();
+  chatStore.sessions = [blank];
+  chatStore.activeSessionId = blank.id;
+  chatStore.activeArtifactId = null;
   emitChatStore("session");
   renderSidePanelTurns();
 }
