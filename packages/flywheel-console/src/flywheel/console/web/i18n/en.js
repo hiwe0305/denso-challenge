@@ -667,6 +667,8 @@ export default {
   "studio.sessionsTitle": "Sessions",
   "studio.untitledSession": "New analysis session",
   "studio.deleteSession": "Delete session",
+  "studio.deleteAllSessions": "Delete all sessions",
+  "studio.deleteAllSessionsConfirm": "Delete all work sessions in this browser? This cannot be undone.",
   "studio.apiCardTitle": "Model API Connection",
   "studio.apiConfigureBtn": "Configure API",
   "studio.apiReady": "API ready",

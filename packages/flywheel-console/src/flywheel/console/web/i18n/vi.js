@@ -667,6 +667,8 @@ export default {
   "studio.sessionsTitle": "Phiên làm việc",
   "studio.untitledSession": "Phiên phân tích mới",
   "studio.deleteSession": "Xóa phiên này",
+  "studio.deleteAllSessions": "Xóa tất cả phiên",
+  "studio.deleteAllSessionsConfirm": "Xóa tất cả phiên làm việc trên trình duyệt này? Không hoàn tác được.",
   "studio.apiCardTitle": "Kết nối API Model",
   "studio.apiConfigureBtn": "Thiết lập API",
   "studio.apiReady": "API sẵn sàng",

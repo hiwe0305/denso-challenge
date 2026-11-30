@@ -374,3 +374,17 @@ def test_no_dom_insert_can_write_null_or_undefined() -> None:
             if re.search(r":\s*(null|undefined)\b|^\s*(null|undefined)\s*(,|$)", args):
                 bad.append(f"{f.name}:{text.count(chr(10), 0, m.start()) + 1}")
     assert bad == [], bad
+
+
+def test_session_delete_always_available_and_delete_all_wired() -> None:
+    pages = (WEB / "pages_chat.js").read_text(encoding="utf-8")
+    chat = (WEB / "chat.js").read_text(encoding="utf-8")
+    del_idx = pages.index('className: "session-del-btn"')
+    assert "sessions.length > 1" not in pages[max(0, del_idx - 300) : del_idx]
+    assert "export function deleteAllSessions" in chat
+    assert "deleteAllSessions()" in pages
+    assert "window.confirm(t(\"studio.deleteAllSessionsConfirm\"))" in pages
+    for lang in ("vi", "en"):
+        i18n = (WEB / "i18n" / f"{lang}.js").read_text(encoding="utf-8")
+        assert '"studio.deleteAllSessions":' in i18n
+        assert '"studio.deleteAllSessionsConfirm":' in i18n

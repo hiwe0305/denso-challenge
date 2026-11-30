@@ -4,6 +4,7 @@ import {
   copyText,
   createNewSession,
   deleteSession,
+  deleteAllSessions,
   emitChatStore,
   ensureRouteToolsLoaded,
   fetchApiConfig,
@@ -205,21 +206,19 @@ export function renderChatStudioPage() {
                     : t("studio.sessionMeta", { turns: formatNumber(turnCount) }),
               }),
             ]),
-            chatStore.sessions.length > 1
-              ? el(
-                  "button",
-                  {
-                    type: "button",
-                    className: "session-del-btn",
-                    title: t("studio.deleteSession"),
-                    onClick: (ev) => {
-                      ev.stopPropagation();
-                      deleteSession(s.id);
-                    },
-                  },
-                  ["×"]
-                )
-              : null,
+            el(
+              "button",
+              {
+                type: "button",
+                className: "session-del-btn",
+                title: t("studio.deleteSession"),
+                onClick: (ev) => {
+                  ev.stopPropagation();
+                  deleteSession(s.id);
+                },
+              },
+              ["×"]
+            ),
           ]
         );
       })
@@ -1235,6 +1234,20 @@ export function renderChatStudioPage() {
           onClick: () => { createNewSession(); closeDrawer(); },
         },
         [t("studio.newSession")]
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          className: cls("btn", "danger", "session-delete-all-btn"),
+          style: "width:100%;justify-content:center",
+          onClick: () => {
+            if (!window.confirm(t("studio.deleteAllSessionsConfirm"))) return;
+            deleteAllSessions();
+            closeDrawer();
+          },
+        },
+        [t("studio.deleteAllSessions")]
       ),
       el("div", { className: "eyebrow", style: "margin-top:6px", text: t("studio.sessionsTitle") }),
       railSessionsBox,
