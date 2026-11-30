@@ -35,6 +35,36 @@ def test_ego_never_reads_outside_fw_root(fw: ConsolePaths, work: Path, tmp_path:
     assert not (tmp_path / "out/ds/src_test/posters/ep_raw.jpg").exists()
 
 
+def _point(work: Path, ep: str, mp4: Path) -> None:
+    (work / "egocentric" / ep / "bundle.json").write_text(json.dumps({"mp4": str(mp4)}))
+
+
+def test_ego_poster_from_bundle_written_under_another_root(
+    fw: ConsolePaths, work: Path, tmp_path: Path
+) -> None:
+    """Bundles keep the writer's absolute path; under another mount of fwdata (the container's
+    /fwdata) the same file must still be found, and a raw video still refused."""
+    host = tmp_path / "host" / "home" / "u" / "fwdata"  # never created: the writer's machine
+    _point(work, "ep_deid", host / "vid" / "a.deid.mp4")
+    _point(work, "ep_raw", host / "vid" / "b.mp4")
+    egocentric.build(fw, tmp_path / "out", [])
+    d = tmp_path / "out/ds/src_test"
+    assert (d / "posters/ep_deid.jpg").read_bytes()[:2] == b"\xff\xd8"
+    assert not (d / "posters/ep_raw.jpg").exists()
+    eps = {e["id"]: e for e in json.loads((d / "episodes.json").read_text())}
+    assert eps["ep_deid"]["poster"] == "/data/ds/src_test/posters/ep_deid.jpg"
+    assert eps["ep_raw"]["poster"] is None
+
+
+def test_ego_foreign_path_never_lands_in_vault(
+    fw: ConsolePaths, work: Path, tmp_path: Path
+) -> None:
+    write_mp4(fw.fw_root / "vault" / "h.deid.mp4")
+    _point(work, "ep_deid", tmp_path / "host" / "fwdata" / "vault" / "h.deid.mp4")
+    egocentric.build(fw, tmp_path / "out", [])
+    assert not (tmp_path / "out/ds/src_test/posters/ep_deid.jpg").exists()
+
+
 def test_ego_viewer_row(fw: ConsolePaths, tmp_path: Path) -> None:
     viewer = fw.fw_root / "human1m" / "v" / "viewer"
     (viewer / "data").mkdir(parents=True)

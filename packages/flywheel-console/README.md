@@ -63,6 +63,7 @@ Ghi chú:
 - Video eval (`fwdata/tray/eval`, khoảng 4 GB) phát thẳng từ mount bằng Range request, không chép vào image.
 - `scripts/console/console-demo.sh check` không thấy server trong container (nó tìm pid bằng `ss -p`, còn cổng thuộc docker-proxy của root). Phần kiểm tra HTTP của script vẫn đúng với container.
 - Symlink tuyệt đối trong `fwdata` trỏ ra ngoài thư mục mount sẽ gãy trong container.
+- Bản ghi pipeline giữ đường dẫn tuyệt đối của máy đã ghi (`mp4` trong `bundle.json` egocentric là `/home/<user>/<repo>/fwdata/...`). Index tìm lại cùng file dưới `/fwdata` bằng `paths.rebase` rồi vẫn qua `guard` và `deid_only`, nên poster của video đã che danh tính có cả khi dựng trong container (test `test_ego_poster_from_bundle_written_under_another_root`).
 - Chat qua rtx3060 (`CHAT=nemotron`, tunnel SSH) không có trong image; container dùng gateway hosted trong `.env`. Dữ liệu demo là `public`; dữ liệu `restricted` hoặc `internal` không bao giờ gửi tới API hosted.
 - Nếu mỗi lần gọi hosted từ container mất khoảng 60 giây, nguyên nhân là IPv6 của máy bị chặn. Bridge mặc định của Docker không có IPv6 nên thường không gặp; lần thử 29/11/2026 một câu chat mất khoảng 3 giây.
 

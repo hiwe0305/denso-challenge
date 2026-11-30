@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from flywheel.console.paths import ConsolePaths, PathDenied, deid_only, guard
+from flywheel.console.paths import ConsolePaths, PathDenied, deid_only, guard, rebase
 
 
 def test_from_env_fw_root_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -65,3 +65,25 @@ def test_from_env_resolves_relative_fw_root(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FW_ROOT", "rel")
     assert ConsolePaths.from_env(repo=tmp_path).fw_root == (tmp_path / "rel").resolve()
+
+
+def test_rebase_keeps_relative_and_inside_paths(tmp_path: Path) -> None:
+    assert rebase("a/b.mp4", tmp_path) == tmp_path / "a/b.mp4"
+    assert rebase(tmp_path / "a/b.mp4", tmp_path) == tmp_path / "a/b.mp4"
+
+
+def test_rebase_maps_another_mount_onto_root(tmp_path: Path) -> None:
+    root = tmp_path / "fwdata"
+    (root / "raw" / "t").mkdir(parents=True)
+    (root / "raw" / "t" / "1.deid.mp4").write_bytes(b"x")
+    host = Path("/home/u/repo/fwdata/raw/t/1.deid.mp4")
+    assert rebase(host, root) == root / "raw" / "t" / "1.deid.mp4"
+
+
+def test_rebase_without_a_match_returns_the_path_for_guard_to_refuse(tmp_path: Path) -> None:
+    root = tmp_path / "fwdata"
+    root.mkdir()
+    far = tmp_path / "elsewhere" / "z.deid.mp4"
+    assert rebase(far, root) == far
+    with pytest.raises(PathDenied):
+        guard(rebase(far, root), [root])
