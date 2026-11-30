@@ -124,8 +124,8 @@ methods:
   - id: eval-procedure
     title: {vi: "Quy trình eval và luật thành công (task khay)", en: "Eval procedure and success rule (tray task)"}
     keywords:
-      vi: [eval, đánh giá, quy trình eval, chạy eval, luật thành công, thành công khi, check_success, dung sai, hết giờ, l-timeout, 90 giây, eval_driver, act_log, rollout, lượt, seed eval, 180 rollout]
-      en: [eval, evaluation, eval procedure, how is eval run, success rule, success criterion, tolerance, timeout, rollout, eval seed]
+      vi: [eval, đánh giá, quy trình eval, chạy eval, luật thành công, thành công khi, thành công được tính, tính thành công, tiêu chí thành công, check_success, dung sai, hết giờ, l-timeout, 90 giây, eval_driver, act_log, rollout, lượt, seed eval, 180 rollout]
+      en: [eval, evaluation, eval procedure, how is eval run, success rule, success criterion, how is success counted, tolerance, timeout, rollout, eval seed]
     lines:
       - text: "Ψ₀ chạy dưới cùng decoupled WBC với dữ liệu train, qua `eval-decoupled-wbc` của SIMPLE (agent `psi0_decoupled_wbc`); không có script đi khi eval."
         source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md

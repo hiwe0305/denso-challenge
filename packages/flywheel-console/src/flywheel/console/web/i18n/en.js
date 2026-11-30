@@ -1174,6 +1174,7 @@ export default {
   "chat.tool.open_page": "Open page",
   "chat.tool.propose_job": "Job proposal",
   "chat.tool.compare_runs_60": "60 rollouts compared",
+  "chat.tool.method_notes": "Method notes",
   "chat.tool.colab_sessions": "Colab sessions",
   "chat.tool.rollouts": "Rollouts",
   "chat.tool.rollout_get": "One rollout",

@@ -142,7 +142,8 @@ def test_every_tool_is_read_only(idx: ConsolePaths, monkeypatch: pytest.MonkeyPa
 
 def test_slash_describe_and_schemas(idx: ConsolePaths) -> None:
     d = registry.describe("#/runs")
-    assert d[-1]["name"] == "open_page" and len(d) <= 6
+    assert d[-1]["name"] == "open_page" and len(d) <= 7
+    assert d[-2]["name"] == "method_notes"  # offered on every page
     assert registry.schemas("runs")[0]["type"] == "function"
 
 

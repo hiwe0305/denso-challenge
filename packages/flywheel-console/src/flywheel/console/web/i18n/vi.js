@@ -1174,6 +1174,7 @@ export default {
   "chat.tool.open_page": "Mở trang",
   "chat.tool.propose_job": "Đề xuất job",
   "chat.tool.compare_runs_60": "So sánh 60 lượt",
+  "chat.tool.method_notes": "Cách làm",
   "chat.tool.colab_sessions": "Phiên Colab",
   "chat.tool.rollouts": "Các lượt thi",
   "chat.tool.rollout_get": "Chi tiết một lượt thi",
