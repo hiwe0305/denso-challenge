@@ -59,7 +59,7 @@ methods:
   - id: system-checks
     title: {vi: "Bước 4: kiểm hệ thống trước dữ liệu", en: "Step 4: system checks before data"}
     keywords:
-      vi: [kiểm hệ thống, bước 4, lỗi hệ thống, lỗi controller, độ trễ, đồng bộ cảm biến, calibration, thiếu tín hiệu, τ_track, sai số bám lệnh, h1, h2, h3]
+      vi: [kiểm hệ thống, kiểm lỗi hệ thống, bước 4, bước 4 làm gì, lỗi hệ thống, lỗi controller, độ trễ, đồng bộ cảm biến, calibration, thiếu tín hiệu, τ_track, sai số bám lệnh, h1, h2, h3]
       en: [system check, system checks, step 4, controller error, latency, sensor sync, calibration, missing signal, tracking error]
     lines:
       - text: "Kiểm hệ thống nhắm stack decoupled WBC của task chính (`g1_sonic`, `SonicLocoManipEnv`), không phải AMO, và chỉ dùng log, theo thứ tự dưới đây."
@@ -331,8 +331,8 @@ methods:
   - id: run-m-recipe
     title: {vi: "Recipe train của run M", en: "Run M's training recipe"}
     keywords:
-      vi: [run m, recipe, công thức train, learning rate, lr, batch, số bước, optimizer, warmup, cosine, weight decay, ckpt_100000, colab l4, dữ liệu train run m, train run m]
-      en: [run m, recipe, training recipe, learning rate, lr, batch size, steps, optimizer, warmup, cosine, weight decay, training data]
+      vi: [run m, recipe, công thức train, learning rate, lr, batch, số bước, optimizer, adamw, warmup, cosine, weight decay, ckpt_100000, colab l4, dữ liệu train run m, train run m, r1]
+      en: [run m, recipe, training recipe, learning rate, lr, batch size, steps, optimizer, adamw, warmup, cosine, weight decay, training data]
     lines:
       - text: "Run M là lần train Ψ₀ đầu tiên trên cảnh đồ gá `jig2` (DA-48)."
         source: docs/he/tray-jig.md
@@ -360,10 +360,20 @@ methods:
         quote:
           - "HE-1: prior egocentric"
           - "[`psi0-stage3.yaml`](../../configs/models/psi0-stage3.yaml) (40.000 bước, batch 16 trên một GPU, lr 1e-4 cosine, VLM đóng băng, RTC)"
-      - text: "Script fine-tune task SIMPLE của tác giả (`finetune-simple-psi0.sh`): learning rate 1e-4, cosine, warmup 1.000 bước; weight decay 1e-6, betas 0,95 / 0,999, `max_grad_norm` 1,0; bf16, DDP qua `torchrun`; ảnh 180 × 320 có tăng cường; action chunk 30, exec horizon 30."
+      - text: "Stage 3 của Ψ₀ chạy dưới `torchrun` với `train.data_parallel: ddp` và optimizer `torch.optim.AdamW` (theo mã Ψ₀ ở `cda3fdf`)."
+        source: docs/he/tray.md
+        quote:
+          - "stage 3 chạy dưới `torchrun` với `train.data_parallel: ddp` và `torch.optim.AdamW`"
+          - "Căn cứ là mã Ψ₀ ở `cda3fdf`"
+      - text: "Recipe stage 3 của đội là R1, giữ nguyên tham số DA-19 và chỉ khác script của tác giả ở số GPU (Hiếu chốt 4/11/2026)."
         source: docs/g0/psi0-finetune-cost.md
         quote:
-          - "| Tham số | `finetune-simple-psi0.sh` @ `5236e63` |"
+          - "(Hiếu, 4/11/2026) **Recipe: R1 (giữ nguyên tham số DA-19).** R1 chỉ khác tác giả ở số GPU."
+          - "Recipe stage 3 của DA-19"
+      - text: "Script fine-tune task SIMPLE của tác giả (`finetune-simple-psi0.sh`; bản `finetune-sonic-simple-psi0.sh` trên `main` giống ở các tham số learning rate, optimizer và precision): learning rate 1e-4, cosine, warmup 1.000 bước; weight decay 1e-6, betas 0,95 / 0,999, `max_grad_norm` 1,0; bf16, DDP qua `torchrun`; ảnh 180 × 320 có tăng cường; action chunk 30, exec horizon 30."
+        source: docs/g0/psi0-finetune-cost.md
+        quote:
+          - "| Tham số | `finetune-simple-psi0.sh` @ `5236e63` | `finetune-sonic-simple-psi0.sh` @ `cda3fdf` |"
           - "| Learning rate | 1e-4, cosine, warmup 1.000 bước | như trái |"
           - "| Optimizer | weight decay 1e-6, betas 0,95 / 0,999, `max_grad_norm` 1,0 | như trái |"
           - "| Precision, song song | bf16, DDP qua `torchrun` | như trái |"
@@ -501,9 +511,15 @@ methods:
   - id: data-qa
     title: {vi: "Các phép kiểm QA dữ liệu", en: "Data QA checks"}
     keywords:
-      vi: [qa dữ liệu, kiểm dữ liệu, phép kiểm qa, qa, kiểm chất lượng, timestamp, đồng bộ ảnh, giới hạn khớp, bước nhảy action, lineage, phát lại action, replay, mẫu bị loại]
-      en: [data qa, qa checks, quality checks, timestamp, image sync, joint limits, action jump, lineage, action replay, replay, rejected samples]
+      vi: [qa dữ liệu, kiểm dữ liệu, phép kiểm qa, qa, qa bắt buộc, qa kiểm những gì, kiểm những gì, ngưỡng, ngưỡng qa, kiểm chất lượng, timestamp, đồng bộ ảnh, giới hạn khớp, bước nhảy action, lineage, phát lại action, replay, chia tập, mẫu bị loại]
+      en: [data qa, qa checks, mandatory qa, quality checks, thresholds, qa thresholds, timestamp, image sync, joint limits, action jump, lineage, action replay, replay, split, rejected samples]
     lines:
+      - text: "QA bắt buộc (spec mục 4.4): ngưỡng hiệu chỉnh từ phân phối của demo teleop thành công ở G1, không đoán trước; mỗi phép kiểm có ngưỡng và hành động khi trượt."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "### 4.4 QA bắt buộc"
+          - "Ngưỡng hiệu chỉnh từ phân phối của demo teleop thành công ở G1, không đoán trước:"
+          - "| Phép kiểm | Ngưỡng | Hành động khi trượt |"
       - text: "Timestamp tăng đơn điệu, bước đều: lệch tối đa 1 chu kỳ điều khiển, không thì loại."
         source: docs/spec-v10-failure-to-data.md
         quote: "| Timestamp tăng đơn điệu, bước đều | Lệch tối đa 1 chu kỳ điều khiển | Loại |"
@@ -522,9 +538,12 @@ methods:
       - text: "Lineage: có nguồn, giấy phép, cha (nếu là biến thể), hạt giống điều kiện, phiên bản bộ sinh; thiếu thì cách ly cho đến khi đủ."
         source: docs/spec-v10-failure-to-data.md
         quote: "| Lineage | Có nguồn, giấy phép, cha (nếu là biến thể), hạt giống điều kiện, phiên bản bộ sinh | Cách ly cho đến khi đủ |"
-      - text: "Phát lại action: trượt động học thì loại; trượt động lực học thì đánh dấu cho kỹ sư xem; ngưỡng động lực học lấy phân vị 99 trên episode thành công."
-        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
-        quote: "Ngưỡng động lực học lấy phân vị 99 trên episode thành công. Trượt động học thì loại; trượt động lực học thì đánh dấu cho kỹ sư xem."
+      - text: "Phát lại action: phát lại động học trên MuJoCo khớp state đã ghi, phát lại động lực học trong phân vị 99 của episode thành công; động học trượt thì loại, động lực học vượt ngưỡng thì đánh dấu."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| (v10.4) Phát lại action | Phát lại động học trên MuJoCo khớp state đã ghi; phát lại động lực học trong phân vị 99 của episode thành công | Động học trượt thì loại; động lực học vượt ngưỡng thì đánh dấu |"
+      - text: "Chia tập: hạt giống điều kiện phải thuộc dải train; không thì vô hiệu hóa release."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Chia tập | Hạt giống điều kiện thuộc dải train | Vô hiệu hóa release |"
       - text: "Mẫu bị loại vẫn được giữ cùng lý do loại và chi phí đã bỏ ra; không xóa âm thầm."
         source: docs/spec-v10-failure-to-data.md
         quote: "Mẫu bị loại vẫn được giữ cùng lý do loại và chi phí đã bỏ ra; không xóa âm thầm"
@@ -578,8 +597,8 @@ methods:
   - id: g1-teleop
     title: {vi: "Robot G1, action 36 chiều và teleop", en: "Robot G1, the 36-D action and teleop"}
     keywords:
-      vi: [g1, robot g1, unitree, robot, teleop, bàn phím, thiết bị bàn phím, pico, action 36, 36 chiều, state 32, action layout, decoupled wbc, wbc]
-      en: [g1, robot g1, unitree, robot, teleop, keyboard, keyboard device, pico, 36-d action, action layout, state, decoupled wbc, wbc]
+      vi: [g1, robot g1, unitree, unitree g1, robot, bậc tự do, dof, khớp, số khớp, 43 khớp, điều khiển, bộ điều khiển, controller, teleop, bàn phím, thiết bị bàn phím, pico, action 36, 36 chiều, state 32, action layout, decoupled wbc, wbc, whole body]
+      en: [g1, robot g1, unitree, unitree g1, robot, degrees of freedom, dof, joints, joint count, control, controller, teleop, keyboard, keyboard device, pico, 36-d action, action layout, state, decoupled wbc, wbc, whole body control]
     lines:
       - text: "Robot là Unitree G1 trong SIMPLE, đúng robot và model của paper."
         source: CLAUDE.md
@@ -587,6 +606,12 @@ methods:
       - text: "Layout action 36 chiều của G1: 0–13 bàn tay, 14–27 cánh tay, 28–30 hông, 31 chiều cao thân (m), 32–33 vận tốc tương đối, 34 cờ rẽ, 35 hướng đích (rad)."
         source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
         quote: "Layout 36 chiều của G1 trong SIMPLE (`ACTION_SLICES_36D` của Ψ₀ ở commit `cda3fdf`): 0–13 bàn tay, 14–27 cánh tay, 28–30 hông, 31 chiều cao thân (m), 32–33 vận tốc tương đối, 34 cờ rẽ, 35 hướng đích (rad)."
+      - text: "Model G1 trong decoupled WBC có 43 khớp, không có floating base (gốc là khung hông)."
+        source: docs/g0/tray/upper-body.md
+        quote: "Khung hông (gốc của model G1 trong decoupled_wbc, không có floating base, 43 khớp)"
+      - text: "Bản ghi teleop PICO của SIMPLE (`Gr00tDataExporter`, 50 fps) ghi `action` 43 khớp và `action.eef` 14 (hai cổ tay, vị trí và quaternion wxyz)."
+        source: docs/g0/tray/pico-teleop.md
+        quote: "`Gr00tDataExporter` (LeRobot, 50 fps): ảnh đầu, `observation.state`, `action` 43 khớp, `action.eef` 14 (hai cổ tay, vị trí và quaternion wxyz)"
       - text: "Action có đúng 36 chiều, không có chiều đệm; chỉ `states` 32 chiều được đệm lên 36."
         source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
         quote: "action của G1 trong SIMPLE có đúng 36 chiều, **không có chiều đệm** (`pad-action-dim 36` của Ψ₀ stage 3 không thêm gì); chỉ `states` 32 chiều được đệm lên 36"
@@ -679,6 +704,33 @@ methods:
       - text: "Kế hoạch & báo cáo: `#/design`, `#/cost`, `#/report` cho thiết kế, chi phí, báo cáo."
         source: docs/console/ui-spec.md
         quote: "| Kế hoạch & báo cáo | `#/design`, `#/cost`, `#/report` | Thiết kế, chi phí, báo cáo |"
+
+  - id: colab-cu
+    title: {vi: "Chi phí GPU trên Colab tính theo CU", en: "Colab GPU cost in compute units"}
+    keywords:
+      vi: [cu, compute unit, chi phí gpu, chi phí colab, tính theo cu, quy đổi cu, giá cu, cu mỗi giờ, cu/giờ, usd/cu, sổ chi phí, cu_watch, cap cu]
+      en: [cu, compute unit, compute units, gpu cost, colab cost, cu rate, cu per hour, usd per cu, ledger, cu_watch, cu cap]
+    lines:
+      - text: "Job trên Colab phải tiếp tục được từ checkpoint và ghi compute unit (CU) vào sổ chi phí."
+        source: docs/product/03-architecture.md
+        quote: "Job trên Colab phải tiếp tục được từ checkpoint và ghi compute unit vào sổ chi phí."
+      - text: "Giá máy đo bằng độ tăng của `colab usage` khi mở phiên: A100 6,73 CU/giờ, L4 1,94 CU/giờ."
+        source: docs/g0/psi0-finetune-cost.md
+        quote: "| Giá máy | A100 6,73 CU/giờ, L4 1,94 CU/giờ (độ tăng của `colab usage` khi mở phiên) |"
+      - text: "Quy đổi ra tiền: 0,0999 USD/CU (theo ledger DA-26 và `cu_watch.py`)."
+        source: docs/he/two-table-diagnosis.md
+        quote: "| CU Colab | 0,0999 USD/CU; L4 khoảng 1,94 CU/giờ | Ledger DA-26, `cu_watch.py` |"
+      - text: "Gói mua thêm: 100 CU giá khoảng 9,99 USD (giả định theo DA-19)."
+        source: docs/g0/psi0-finetune-cost.md
+        quote: "gói 100 CU giá khoảng 9,99 USD, giả định theo DA-19"
+      - text: "`cu_watch.py` chỉ dừng phiên ở cap, ở sàn hoặc khi nhận tín hiệu, không dừng khi train xong; vì vậy mỗi phiên phải dừng ngay khi việc của nó xong hoặc hỏng, và cap chỉ là lưới cuối."
+        source: docs/he/tray.md
+        quote:
+          - "`cu_watch.py` chỉ dừng phiên ở cap, ở sàn, hoặc khi nhận tín hiệu; nó **không** dừng khi train xong."
+          - "Vì vậy mỗi phiên phải dừng ngay khi việc của nó xong hoặc hỏng, và cap chỉ là lưới cuối."
+      - text: "Ước tính và thực đo là hai dòng riêng của sổ chi phí (`measure_kind`), không ghi đè nhau; dòng thực đo trỏ về dòng ước tính."
+        source: CLAUDE.md
+        quote: "Ước tính và thực đo là hai dòng riêng (`measure_kind`), không ghi đè nhau; dòng thực đo trỏ về dòng ước tính."
 
   - id: team-roles
     title: {vi: "Phân công trong đội", en: "Team roles"}
