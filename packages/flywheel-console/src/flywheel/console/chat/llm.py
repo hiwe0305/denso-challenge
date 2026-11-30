@@ -29,6 +29,7 @@ from flywheel.console.server import runner
 from . import (
     charts,
     critique,
+    dsml,
     focus,
     held_guard,
     providers,
@@ -1084,11 +1085,40 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             raise TimeoutError("turn cap reached")  # no new generation starts after the cap
         stream_until = deadline + STREAM_GRACE_S  # one that started in time is not cut at the cap
         if max_predict == NUM_PREDICT:
-            return generate(m_list, sch, stream_until)
+            return _dsml(generate(m_list, sch, stream_until))
         try:
-            return generate(m_list, sch, stream_until, max_predict)
+            return _dsml(generate(m_list, sch, stream_until, max_predict))
         except TypeError:  # test doubles with 3-arg signature (msgs, schemas, deadline)
-            return generate(m_list, sch, stream_until)
+            return _dsml(generate(m_list, sch, stream_until))
+
+    dsml_dropped = [False]  # the last generation wrote DSML markup that could not be read
+
+    def _dsml(it: Iterator[tuple[str, Any]]) -> Iterator[tuple[str, Any]]:
+        """A generation with the tool calls it wrote as DSML text turned into calls: the markup
+        is never streamed, its calls join the parsed ones, unreadable markup is dropped."""
+        f = dsml.Filter()
+        dsml_dropped[0] = False
+        for kind, val in it:
+            if kind == "tok":
+                if t := f.feed(str(val or "")):
+                    yield kind, t
+            elif kind == "end":
+                content, calls, tin, tout = val
+                if f.on or dsml.START.search(str(content or "")):
+                    pre, more, after, ok = dsml.split(str(content or ""))
+                    if ok:
+                        tr["dsml_calls"] = int(tr.get("dsml_calls") or 0) + len(more)
+                    else:
+                        tr["dsml_dropped"] = int(tr.get("dsml_dropped") or 0) + 1
+                        dsml_dropped[0] = True
+                    if after:
+                        yield "tok", after  # text after the markup: never part of it
+                    content, calls = pre + after, list(calls or []) + more
+                elif t := f.flush():
+                    yield "tok", t
+                yield kind, (content, calls, tin, tout)
+            else:
+                yield kind, val
 
     data_names: list[Any] = [-1, set()]  # the name tokens of the tool rows so far: data, not identity
 
@@ -1402,7 +1432,9 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                 content, tcalls, tin, tout = out
                 if offered is None:
                     tcalls = []  # no tool is offered now: a call written as text is not run
-                if not tcalls and looks_internal(content) and not retried:
+                # DSML markup that could not be read and nothing else: the lookup made by the code
+                unread = dsml_dropped[0] and not tcalls and not content.strip()
+                if not tcalls and (looks_internal(content) or unread) and not retried:
                     # the model wrote its plan instead of an answer: drop it and try once more,
                     # with the lookup made by the code (A9)
                     retried = True
@@ -1410,7 +1442,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                         yield from _say("retract", {"reason": "internal"})
                     guard.reset()
                     nodes.append({"type": "generation", "round": rnd, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
-                                  "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": "internal"})  # fmt: skip
+                                  "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": "dsml" if unread else "internal"})  # fmt: skip
                     tr["tokens_in"] += tin
                     tr["tokens_out"] += tout
                     if tool_rounds:
