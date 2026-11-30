@@ -962,6 +962,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     if seed_ok:
         prev_fo = chain[-1] if chain else None
         fo = focus_safe(focus.resolve(tools_round.normalize_question(question), context.get("route"), previous=prev_fo))
+        if forced == "method_notes" and registry.asks_method(rq) == "define":
+            fo = focus.Focus()  # what a term means ("S1 và S2 khác nhau thế nào"): no dataset or run is its object
     routed = skills.route(rq, fo.kind, mode) if fo.kind != "none" else []
     if fo.kind != "none":
         # after today's lookups, each once: the object's own, then the skills' (offered ones only)

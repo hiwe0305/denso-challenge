@@ -517,9 +517,23 @@ def object_tool(question: Any) -> str | None:
     return None
 
 
+# a question about the project's robot (its joints, its action, how it is controlled): the notes,
+# never general knowledge (probe of 30/11/2026: "G1 có bao nhiêu bậc tự do" answered from memory)
+_HW = (r"(?<!cổng )(?<!gate )\bG1\b|unitree|bậc tự do|\bDoF\b|degrees? of freedom|số khớp|các khớp|bao nhiêu khớp|"
+       r"khớp (tay|chân|hông|gối)|\bjoints?\b|action 36|36 chiều|\b36-?D\b|(?<!bảng )điều khiển|\bcontrollers?\b|"
+       r"\bWBC\b|whole[- ]body")  # fmt: skip
+HW_RX = re.compile(_HW, re.I)
+# how the Colab cost is counted ("chi phí GPU được tính theo CU thế nào"): a method, not an amount
+CU_HOW_RX = re.compile(r"(tính|quy|đổi|đo|đếm) (theo |ra |bằng |sang )?(CU|compute units?)\b|\b(CU|compute units?) .{0,30}(tính|quy đổi|đổi|đếm) "
+                       r"(thế nào|ra sao|như thế nào|bằng cách nào)|how (is|are) .{0,30}\b(CU|compute units?)\b", re.I)  # fmt: skip
+# "S1", "S2" written as the names of the synthetic kinds, not as a dataset ("S1 và S2 khác nhau thế nào")
+_KIND_WORD_RX = re.compile(r"(?<![\w-])[Ss][12](?![\w-])")
+_DATA_WORD_RX = re.compile(r"\bdatasets?\b|tập dữ liệu|bộ dữ liệu|\brelease\b|\bepisodes?\b|\btập\b", re.I)
 # a question about how something is done or what a term means, not about a result (method notes)
 METHOD_RX = re.compile(r"(?<!\w)là gì|nghĩa là gì|có nghĩa là|định nghĩa|thế nào là|hoạt động (thế nào|ra sao|như thế nào)|"
                        r"cách (tính|chấm|đo|đọc|che|sinh|thu|làm|chọn|gom|kiểm)|quy trình|kiến trúc|công thức|\brecipe\b|"
+                       r"(?<!\w)làm (những )?gì|kiểm (tra )?(những )?gì|điều khiển (thế nào|ra sao|như thế nào|bằng gì)|"
+                       r"\bwhat does .{0,40}\bdo\b|\bhow (is|are) .{0,40}\bcontrolled\b|"
                        r"gồm (những )?(gì|bước nào)|khác (nhau|gì)|(được )?(tính|chấm|đo|đọc|chọn|sinh) (thế nào|ra sao|như thế nào|bằng cách nào)|"
                        r"\bwhat (is|are|does)\b|\bhow (is|are) .{0,40}\b(computed|calculated|scored|measured|counted|chosen|defined|built|generated|read)\b|"
                        r"\bhow does .{0,40}\bwork\b|\bhow do (you|we) (compute|score|measure|read)\b|\bdefin(e|ition)\b|"
@@ -530,7 +544,9 @@ METHOD_TOPIC_RX = re.compile(r"mức ngẫu nhiên|ngẫu nhiên hóa|randomi[sz
                              r"\bagent qa\b|\bholdout\b|kiến trúc|\barchitecture\b|\brecipe\b|learning rate|\blerobot\b|"
                              r"loại dữ liệu|data types?|teleop|bàn phím|\bkeyboard\b|\bpico\b|\bmujoco\b|\bisaac\b|"
                              r"\bsimulator\b|\bplanner\b|\bHE-1\b|đồ gá|\bjig2?\b|failure\s*(→|->|to)\s*data|"
-                             r"phân công|ai làm gì|who does what|luật đọc|quy tắc đọc|reading rules?|thành công khi|(luật|tiêu chí) thành công|success (rule|criteri)", re.I)  # fmt: skip
+                             r"phân công|ai làm gì|who does what|luật đọc|quy tắc đọc|reading rules?|thành công khi|(luật|tiêu chí) thành công|success (rule|criteri)|"
+                             r"\bQA\b.{0,30}\bkiểm|phép kiểm|\bngưỡng\b|\bthresholds?\b|\bQA checks?\b|kiểm (lỗi )?hệ thống|system checks?|"
+                             r"\b(bước|step) (1[0-2]|[1-9])\b(?![\d.,]|\s\d)|compute units?|" + _HW, re.I)  # fmt: skip
 # a run named with a question about how it was trained (its recipe), not its result
 RECIPE_RX = re.compile(r"\brecipe\b|learning rate|\blr\b|công thức train|optimi[sz]er|warmup|batch size|"
                        r"(train|huấn luyện) (thế nào|ra sao|bằng gì|với gì)|how was .{0,20} trained", re.I)  # fmt: skip
@@ -540,22 +556,42 @@ def asks_method(question: Any) -> str | None:
     """How a question about a method reads: "define" (what it is, how it works, how two differ,
     about a topic the notes have), "topic" (a term of the method named on its own), or None (a
     result, a lookup, a held run, or a question no note is about: "what is the weather").
-    A question that names a run or a round asks about a method only when it asks for the recipe."""
+    A question that names a run asks about a method only when it asks for the recipe; one that
+    names a round, also when it asks what a term of the method is ("cảnh đồ gá jig2 là gì")."""
     q = str(question or "")
-    if asks_held(q) or asks_hidden(q) or _dataset_in(strip_round_refs(q)) or _JOB_ID_RX.search(q):
+    if asks_held(q) or asks_hidden(q) or _JOB_ID_RX.search(q) or NEXT_RX.search(q):
         return None
-    recipe = RECIPE_RX.search(q)  # "learning rate của run M là bao nhiêu": a value of the recipe
+    bare = strip_round_refs(q)
+    if _dataset_in(bare) and not (_kinds_only(bare) and METHOD_RX.search(q)):
+        return None  # a dataset named, unless only "S1"/"S2" as the kinds in a "what / how differ" question
+    # a value of the recipe ("learning rate của run M là bao nhiêu"), of the robot ("bao nhiêu bậc
+    # tự do") or how the cost is counted: not an amount or a listing
+    recipe = RECIPE_RX.search(q) or HW_RX.search(q) or CU_HOW_RX.search(q)
     if PAGE_Q_RX.search(q) or _ACT_RX.search(q) or (not recipe and (_COST_RX.search(q) or _LIST_RX.search(q))):
         return None  # the page on screen, a request to act, an amount or a listing: not a method
-    if runs_named(q) or rounds_named(q) or pair_runs_named(q):
+    if runs_named(q) or pair_runs_named(q):
         return "topic" if recipe else None
+    if rounds_named(q):
+        # a round named by its scene ("cảnh đồ gá jig2 là gì") in a question about a method: the
+        # notes first, the round's lookups after; a result of the round stays the round's
+        what = METHOD_RX.search(q) and METHOD_TOPIC_RX.search(q) and not _RESULT_RX.search(q)
+        return "topic" if recipe or what else None
+    if CU_HOW_RX.search(q):
+        return "topic"  # how the Colab cost is counted: the notes, the ledger may follow
     if METHOD_RX.search(q) and (METHOD_TOPIC_RX.search(q) or has_note(q)):
         # "how are the results?": the notes go first, the round's lookups stay
-        return "topic" if _RESULT_RX.search(q) and not METHOD_TOPIC_RX.search(q) else "define"
+        # ... and step 4 ("bước 4 kiểm lỗi hệ thống làm gì"): the notes, then the round's checks
+        return "topic" if (_RESULT_RX.search(q) and not METHOD_TOPIC_RX.search(q)) or _DIAG_RX.search(q) else "define"
     share = not recipe and _SHARE_RX.search(q)  # a share or a count, not a value of the recipe
     if METHOD_TOPIC_RX.search(q) and not _RESULT_RX.search(q) and not share:
         return "topic"
     return None
+
+
+def _kinds_only(q: str) -> bool:
+    """True when every dataset the question names is "S1" or "S2" written as a kind of synthetic
+    data, with no word that makes it a dataset ("tập", "dataset", "episode")."""
+    return not _DATA_WORD_RX.search(q) and not _dataset_in(_KIND_WORD_RX.sub(" ", q))
 
 
 _LIST_RX = re.compile(r"\btotal\b|\btổng\b|những tập|các tập|tập nào|\bdatasets?\b|danh sách|liệt kê|\blist\b|có những|bao nhiêu|how many", re.I)
