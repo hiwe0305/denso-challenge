@@ -53,7 +53,7 @@ _SEP = re.compile(r"^:?-{2,}:?$")
 
 # ------------------------------------------------------------------ banned wording (§6.1)
 # "đạt 47/60", "đạt được 47/60", "đạt ở 161/180", "| đạt tại 161/180 lượt" (a table cell too: this
-# check only reports it, the stream's W1 rewrite in wording.py still leaves cells alone); never
+# check only reports it; the stream's W1 rewrite in wording.py drops the verb before a count); never
 # "chưa đạt 3/5" nor "đạt mốc 70 %"
 COUNT_VERB_RX = re.compile(
     r"(?<!chưa)(?<!not)(?:^|[\s,])(?:đạt(?:\s+được)?|met)\s+(?:(?:ở|tại|at)\s+)?\**\s*\d+\s*/\s*\d", re.I
