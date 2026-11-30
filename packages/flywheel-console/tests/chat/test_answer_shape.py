@@ -333,9 +333,25 @@ def test_the_round_report_table_names_its_columns_in_the_user_language(idx: Cons
         ("chỉ run M được trình bày, đạt 136/180 (75,6 %)", "chỉ run M được trình bày, 136/180 (75,6 %)"),
         ("M đạt được 136/180 lượt", "M: 136/180 lượt"),
         ("M met 47/60 rollouts", "M: 47/60 rollouts"),
-        # a verdict on a mark, a negated count and a table cell stay as written
+        # bold marks around the verb (live A3, 30/11/2026), no word before it, no space after it
+        ("bước đặt khay **đạt 161/180 lượt (89,4 %)**, trên mốc 50 %", "bước đặt khay: **161/180 lượt (89,4 %)**, trên mốc 50 %"),
+        ("M **đạt được 136/180**", "M: **136/180**"),
+        ("**M đạt** 5/10", "**M**: 5/10"),
+        ("**M** đạt 5/10", "**M**: 5/10"),
+        ("khay **đạt** **161/180**", "khay: **161/180**"),
+        ("Run M (vòng r1) đạt 5/10", "Run M (vòng r1): 5/10"),
+        ("Đạt 136/180 lượt", "136/180 lượt"),
+        ("(đạt 5/10)", "(5/10)"),
+        ("- đạt 5/10\n| Bước | đạt 161/180 |", "- 5/10\n| Bước | 161/180 |"),
+        ("Kết quả: đạt 5/10", "Kết quả: 5/10"),
+        ("M đạt136/180", "M: 136/180"),
+        ("M đạt\n136/180", "M:\n136/180"),
+        # a verdict on a mark, a negated count and a cell without a count stay as written
         ("mức 1 đạt mốc 70 %, chưa đạt mốc 80 %", "mức 1 đạt mốc 70 %, chưa đạt mốc 80 %"),
         ("chưa đạt 136/180", "chưa đạt 136/180"),
+        ("M không đạt 5/10, M chưa **đạt 3/5 mốc**", "M không đạt 5/10, M chưa **đạt 3/5 mốc**"),
+        ("đạt 70 %, unmet 3/5", "đạt 70 %, unmet 3/5"),
+        ("| Mức 1 | đạt | 77/90 |", "| Mức 1 | đạt | 77/90 |"),
         ("| Bước đặt | 161/180 (89,4 %), đạt mốc 50 % |", "| Bước đặt | 161/180 (89,4 %), đạt mốc 50 % |"),
         ("đặt đúng 10/60 và đạt 80 % mốc", "đặt đúng 10/60 và đạt 80 % mốc"),
     ],
@@ -349,6 +365,39 @@ def test_the_stream_writes_a_count_as_a_count(said: str, shown: str) -> None:
         s = wording.Stream()
         out = "".join(s.feed(said[i : i + size]) for i in range(0, len(said), size)) + s.flush()
         assert out == shown, size
+
+
+A3_LIVE = "Run M (vòng tray-jig-r1): bước đặt khay **đạt 161/180 lượt (89,4 %, CI 85,0–93,9)**, trên mốc 50 %."
+A3_SHOWN = "Run M (vòng tray-jig-r1): bước đặt khay: **161/180 lượt (89,4 %, CI 85,0–93,9)**, trên mốc 50 %."
+
+
+def _cuts(text: str, *marks: str) -> list[str]:
+    """The heads of ``text`` cut at each offset inside each of ``marks``."""
+    out = []
+    for mark in marks:
+        at = text.index(mark)
+        out += [text[: at + k] for k in range(len(mark) + 1)]
+    return out
+
+
+@pytest.mark.parametrize("ids", [frozenset(), frozenset({"1000103"})])
+def test_the_live_a3_line_is_sent_with_its_count_as_a_count(ids: frozenset[str]) -> None:
+    # 30/11/2026: the bold opened on the verb hid it from the rewrite, in any chunking
+    from flywheel.console.chat import wording
+
+    suite = re.compile(r"(?<!chưa )(?<!không )đạt\s*(?:được\s*)?\**\s*\d+\s*/\s*\d+")  # suite_checks GLOBAL_FAIL
+    assert wording.fix(A3_LIVE, ids) == A3_SHOWN and not suite.search(A3_SHOWN)
+    assert A3_SHOWN.count("**") == 2
+    chunkings = [[A3_LIVE], list(A3_LIVE)]  # whole, char by char
+    for head in _cuts(A3_LIVE, " **đạt", "161/180"):  # split inside "**", the verb and the number
+        chunkings.append([head, A3_LIVE[len(head) :]])
+    for size in range(2, 12):
+        chunkings.append([A3_LIVE[i : i + size] for i in range(0, len(A3_LIVE), size)])
+    for chunks in chunkings:
+        for drop_next in (False, True):
+            s = wording.Stream(ids, drop_next=drop_next)
+            out = "".join(s.feed(c) for c in chunks) + s.flush()
+            assert out == A3_SHOWN, (chunks[:3], drop_next)
 
 
 def test_a_turn_shows_and_keeps_the_count_wording(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:

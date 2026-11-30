@@ -3,8 +3,12 @@ lower bound reaching a mark, never a count.
 
 The prompt says so, yet a live replay on 28/11/2026 still wrote "M đạt 136/180 lượt thành
 công" in two answers of three, so the stream rewrites "<x> đạt <k>/<n>" to "<x>: <k>/<n>"
-(", <k>/<n>" after a comma). "đạt mốc 80 %" is left as it is, and so are "chưa đạt <k>/<n>"
-and a table cell that starts with "đạt", which a rewrite would only make harder to read.
+(", <k>/<n>" after a comma). "đạt mốc 80 %" and "đạt 70 %" are left as they are, and so are
+"chưa đạt <k>/<n>" and "không đạt <k>/<n>". A live answer on 30/11/2026 still shipped "bước đặt
+khay **đạt 161/180 lượt (89,4 %)**": the rewrite then wanted a space right before the verb, so
+the bold marks opened on it hid it; now it is sent as "bước đặt khay: **161/180 lượt (89,4 %)**".
+Where no word stands before the verb (a line, a "(" or a table cell that starts with it) only the
+verb goes: "| đạt 161/180 |" is sent as "| 161/180 |".
 
 Ids are written as the rows give them, digits only (Website, 29/11/2026): a model that writes
 "seed 1.000.103" has it sent as "seed 1000103", but only when 1000103 is an id (seed, episode
@@ -22,18 +26,23 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-# " đạt 136/180", ", đạt được 47/60", " met **10/60": the word and its spaces, before a count
+# " đạt 136/180", ", đạt được 47/60", " met **10/60", " **đạt 161/180" (bold opened on the verb),
+# "**M** đạt 5/10", "(đạt 5/10)": the word, the spaces and bold marks before it, before a count.
+# A match starts at the last mark of the text before it (never after a space or inside "**"), so
+# the look-behinds see the word before the gap.
 _FIX = re.compile(
-    r"(?<!chưa)(?<!not)(?<!\|)(,?)[ \t]+(?:đạt(?:[ \t]+được)?|met)[ \t]+"
-    r"(?=\**[ \t]*\d+[ \t]*/[ \t]*\d)",
+    r"(?<![ \t])(?<!chưa)(?<!không)(?<!not)(,?)([ \t]*)(?<!\*)(\**)(?<!\w)"
+    r"(?:đạt(?:\s+được)?|met)(?![^\W\d])(\**)(\s*)(?=\**\s*\d+\s*/\s*\d)",
     re.I,
 )
-# what the stream keeps back: trailing spaces (a "đạt" may follow), the last, unfinished word,
-# and a "đạt" still waiting for its count
+# what the stream keeps back: trailing spaces and bold marks (a "đạt" may follow), the last,
+# unfinished word, and a "đạt" still waiting for its count
 _TAIL = re.compile(
-    r",?[ \t]*(?:(?:đạt(?:[ \t]+được)?|met)\b[ \t]*\**[ \t]*(?:\d+[ \t]*/?[ \t]*)?)?[^\s]*$", re.I
+    r",?[ \t]*\**(?:(?:đạt(?:\s+được)?|met)(?![^\W\d])\**\s*\**\s*(?:\d+\s*/?\s*)?)?[^\s]*$", re.I
 )
-_CTX = 4  # released characters kept for the look-behinds ("chưa", "not", "|")
+_CTX = 8  # released characters kept for the look-behinds ("không", "chưa", "not") and the mark
+# a mark after which the count goes on after a colon ("M: 136/180", "khay: **161/180")
+_SUBJECT = re.compile(r"[\w)\]*\"'”%]")
 
 
 # the keys whose values are ids, and a number grouped by dots or commas ("1.000.103", "1,000,103")
@@ -63,7 +72,21 @@ def _ungroup(text: str, ids: frozenset[str]) -> str:
 
 
 def _sub(m: re.Match[str]) -> str:
-    return ", " if m.group(1) else ": "
+    comma, gap, lead, trail, after = m.groups()
+    before = m.string[m.start() - 1] if m.start() else ""
+    if comma:
+        sep = ", "
+    elif _SUBJECT.fullmatch(before):
+        sep = ": "  # "M đạt 136/180" -> "M: 136/180"
+    else:
+        sep = gap  # "(đạt 5/10)", "- đạt 5/10", a line or a table cell that starts with it
+    if "\n" in after:
+        sep = sep.rstrip(" \t") + after  # the count goes on on the next line
+    if lead and trail == lead:
+        return sep  # "**đạt** 161/180": the bold was the verb's only
+    if trail and not lead and after:
+        return trail + sep  # "**M đạt** 5/10" -> "**M**: 5/10": the bold closes on the verb
+    return sep + lead + trail  # "khay **đạt 161/180" -> "khay: **161/180", "đạt**5/10" -> "**5/10"
 
 
 def fix(text: str, ids: frozenset[str] = frozenset()) -> str:
