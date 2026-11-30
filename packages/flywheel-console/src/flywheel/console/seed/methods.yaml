@@ -1,0 +1,704 @@
+# Method notes for the analysis chat (tool `method_notes`, "Cách làm").
+#
+# Each note is a short list of Vietnamese facts about how the work is done. Every line names a
+# repo-relative doc (`source`, under docs/ or CLAUDE.md, which the console image ships) and one or
+# more verbatim `quote`s from it. `fw console index` checks each quote against its doc (whitespace
+# normalised), that every number in the line is in its quotes, and that no line names a hidden or
+# held run; a bad entry fails the build with this file and the entry id (index/methods.py).
+#
+# Write a line only from its quotes: no number, name or claim that the quote does not carry.
+# `needs_po_review: true` marks a note the Product Owner has not read yet.
+
+methods:
+  - id: failure-to-data
+    title: {vi: "Vòng Failure → Data (12 bước)", en: "The Failure → Data loop (12 steps)"}
+    keywords:
+      vi: [failure → data, failure to data, vòng failure, 12 bước, các bước, thuật toán, quy trình vòng, gom cụm, chẩn đoán cụm, đề xuất dữ liệu, kiểm khả thi, kiểm vùng phủ, nhánh c]
+      en: [failure to data, failure-to-data loop, loop steps, algorithm, clustering, cluster diagnosis, feasibility check, coverage check, arm c]
+    lines:
+      - text: "Mỗi vòng Failure → Data gồm 12 bước."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Mỗi vòng gồm 12 bước:"
+      - text: "Bước 1–2: chạy policy trên 90 điều kiện của tập tìm lỗi (dev), mỗi điều kiện một lượt, rồi gán nhãn."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "Bước 1–2: chạy và gán nhãn"
+          - "Chạy policy trên 90 điều kiện của tập tìm lỗi (dev), mỗi điều kiện một lượt."
+      - text: "Bước 3: gom lỗi theo khóa (bước hỏng, kiểu lỗi, mức); các phép kiểm 5–7 tốn rollout nên chỉ chạy trên tối đa R = 5 đại diện mỗi cụm."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "Bước 3: gom cụm sơ bộ"
+          - "Gom lỗi theo khóa (bước hỏng k, kiểu lỗi, mức). Các phép kiểm 5–7 tốn rollout nên chỉ chạy trên tối đa R = 5 đại diện mỗi cụm"
+      - text: "Bước 4: kiểm hệ thống trên trace của đại diện (controller, runtime, đồng bộ, calibration, thiếu tín hiệu); cụm lỗi hệ thống hoặc không khả thi thành phiếu sửa, không tiêu ngân sách dữ liệu."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "| 4 | Kiểm hệ thống | Trace của đại diện | Lỗi controller, runtime, đồng bộ, calibration hoặc thiếu tín hiệu |"
+          - "Cụm lỗi hệ thống hoặc không khả thi thành phiếu sửa, không tiêu ngân sách dữ liệu"
+      - text: "Bước 5 kiểm khả thi (planner chuẩn có làm được không); bước 8 kiểm vùng phủ (trong miền train hay không, khoảng cách tới tập train)."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "| 5 | Kiểm khả thi | Điều kiện đầu | Planner chuẩn có làm được không |"
+          - "| 8 | Kiểm vùng phủ | Vector điều kiện | Trong miền train hay không; khoảng cách tới tập train |"
+      - text: "Bước 9 chẩn đoán cụm theo đa số. Chỉ TRANG_THAI_DAU_XAU, THIEU_VUNG_PHU và KY_NANG_YEU dẫn tới dữ liệu; NHAN_THUC, NGOAI_MIEN chỉ ra báo cáo."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "| 9 | Chẩn đoán cụm | Kết quả 4–8 của các đại diện | Chẩn đoán theo đa số |"
+          - "DATA_DIAGNOSES = {TRANG_THAI_DAU_XAU, THIEU_VUNG_PHU, KY_NANG_YEU}; NHAN_THUC, NGOAI_MIEN chỉ ra báo cáo"
+      - text: "Bước 10–11: đề xuất can thiệp, số lượng và chi phí ước tính, rồi chọn theo lợi ích kỳ vọng trên chi phí, trong ngân sách."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "| 10 | Đề xuất và định lượng | Chẩn đoán | Can thiệp, số lượng, chi phí ước tính |"
+          - "11. Chọn theo lợi ích kỳ vọng trên chi phí, trong ngân sách"
+      - text: "Bước 12: thu, QA, train, cổng kiểm; ra release mới, policy ứng viên và tỉ lệ sửa được đo có đối chứng."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| 12 | Thu, QA, train, cổng kiểm | Can thiệp được chọn | Release mới, policy ứng viên, tỉ lệ sửa được đo có đối chứng |"
+      - text: "Model cuối của nhánh C được train lại từ checkpoint gốc với cùng số bước S như A và B, để phép so sánh chỉ khác nhau ở dữ liệu."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Model cuối của nhánh C được train lại từ checkpoint gốc với cùng số bước S như A và B, để phép so sánh chỉ khác nhau ở dữ liệu."
+
+  - id: system-checks
+    title: {vi: "Bước 4: kiểm hệ thống trước dữ liệu", en: "Step 4: system checks before data"}
+    keywords:
+      vi: [kiểm hệ thống, bước 4, lỗi hệ thống, lỗi controller, độ trễ, đồng bộ cảm biến, calibration, thiếu tín hiệu, τ_track, sai số bám lệnh, h1, h2, h3]
+      en: [system check, system checks, step 4, controller error, latency, sensor sync, calibration, missing signal, tracking error]
+    lines:
+      - text: "Kiểm hệ thống nhắm stack decoupled WBC của task chính (`g1_sonic`, `SonicLocoManipEnv`), không phải AMO, và chỉ dùng log, theo thứ tự dưới đây."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "Đối tượng kiểm là **stack decoupled WBC** của task chính (`g1_sonic`, `SonicLocoManipEnv`), không phải AMO."
+          - "Chỉ dùng log, chạy theo thứ tự:"
+      - text: "(1) Thiếu tín hiệu (camera mất khung, trace thiếu trường): chẩn đoán CHƯA RÕ, đề xuất thu thêm bằng chứng, không can thiệp dữ liệu."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "1. **Thiếu tín hiệu** (camera mất khung, trace thiếu trường): chẩn đoán CHƯA RÕ, đề xuất thu thêm bằng chứng, không can thiệp dữ liệu."
+      - text: "(2) Sai số bám lệnh (lệnh gửi − trạng thái đo), tính riêng thân trên và thân dưới, vượt τ_track (phân vị 99 trên episode teleop thành công): LỖI CONTROLLER."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "2. **Sai số bám lệnh**: chuẩn của (lệnh gửi − trạng thái đo), tính riêng cho thân trên và thân dưới, vượt τ_track của phần đó, với τ_track là phân vị 99 trên episode teleop thành công. Chẩn đoán LỖI CONTROLLER"
+      - text: "(3) Độ trễ: phân vị 99 độ trễ chu kỳ suy luận vượt τ_lat."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "3. **Độ trễ**: phân vị 99 độ trễ chu kỳ suy luận vượt τ_lat"
+      - text: "(4) Đồng bộ cảm biến: lệch thời gian lớn nhất giữa khung ảnh và state (theo timestamp trong trace) vượt τ_sync."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "4. **Đồng bộ cảm biến**: lệch thời gian lớn nhất giữa khung ảnh và state (theo timestamp trong trace) vượt τ_sync"
+      - text: "(5) Camera chuẩn: tham số camera khác bản tham chiếu đã hash ở G0: LỖI CALIBRATION."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "5. **Camera chuẩn**: tham số camera (nội tham số, tư thế camera) khác bản tham chiếu đã hash ở G0. Chẩn đoán LỖI CALIBRATION."
+      - text: "Lỗi hệ thống được sửa trước; sau khi sửa phải chạy lại baseline của policy hiện tại, vì phép đo cũ không còn giá trị."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Lỗi hệ thống được sửa trước. Sau khi sửa phải chạy lại baseline của policy hiện tại, vì phép đo cũ không còn giá trị."
+      - text: "Trên task khay, bước 4 kiểm hệ thống và bộ chấm trước mọi dữ liệu (0 CU), với ba giả thuyết: H1 chuỗi bước ở `approach_a`, H2 hết giờ ở `approach_a`, H3 nghiêng lúc hạ và buông."
+        source: docs/he/tray.md
+        quote:
+          - "Bước 4: kiểm hệ thống và bộ chấm, trước mọi dữ liệu (0 CU)"
+          - "H1: chuỗi bước ở `approach_a`"
+          - "H2: hết giờ ở `approach_a`"
+          - "H3: nghiêng lúc hạ và buông"
+
+  - id: he-1
+    title: {vi: "Thí nghiệm HE-1 (prior egocentric)", en: "Experiment HE-1 (egocentric prior)"}
+    keywords:
+      vi: [he-1, he 1, giả thuyết he, prior egocentric, v-ego, v-noego, số demo robot, n50, đường cong demo]
+      en: [he-1, hypothesis he, egocentric prior, v-ego, v-noego, robot demos, demo curve]
+    lines:
+      - text: "Giả thuyết HE: prior egocentric của Ψ₀ giảm số demo robot cần."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "**Giả thuyết mới HE**: prior egocentric của Ψ₀ giảm số demo robot cần."
+      - text: "HE-1 kiểm giả thuyết này trên task hai bàn (DA-26)."
+        source: docs/he/he-1.md
+        quote: "HE-1: prior egocentric và số demo robot trên task hai bàn (DA-26)"
+      - text: "So V-EGO (VLM pretrain EgoDex cộng HE) với V-NOEGO (VLM chỉ HE) trên Ψ₀, cùng danh sách demo lồng nhau N ∈ {10, 20, 40, 80}."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "V-EGO (VLM pretrain EgoDex cộng HE) so với V-NOEGO (VLM chỉ HE) trên Ψ₀, cùng danh sách demo lồng nhau N ∈ {10, 20, 40, 80}"
+      - text: "Luật đọc: cận dưới CI 95% của (V-EGO − V-NOEGO) > 0 ở ít nhất hai mức N, và N₅₀ của V-EGO nhỏ hơn của V-NOEGO; kết quả âm được báo như kết quả hợp lệ."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Cận dưới CI 95% của (V-EGO − V-NOEGO) > 0 ở ít nhất hai mức N, và N₅₀ của V-EGO nhỏ hơn của V-NOEGO. Kết quả âm được báo như kết quả hợp lệ"
+      - text: "Bản sơ bộ chỉ có N = 20, một mức DR (mức 0), 10 điều kiện mỗi biến thể, nên quy tắc 1 không đọc được (cần ≥ 2 mức N)."
+        source: docs/he/he-1.md
+        quote: "Chỉ có N = 20, một mức DR (mức 0), 10 điều kiện mỗi biến thể. Quy tắc 1 vì vậy không đọc được (cần ≥ 2 mức N)."
+      - text: "Recipe chung `psi0-stage3.yaml`: 40.000 bước, batch 16 trên một GPU, lr 1e-4 cosine, VLM đóng băng, RTC."
+        source: docs/he/he-1.md
+        quote: "(40.000 bước, batch 16 trên một GPU, lr 1e-4 cosine, VLM đóng băng, RTC)"
+      - text: "Batch toàn cục 16 trên một GPU, so với 64 của checkpoint tác giả; số tuyệt đối của điểm HE vì vậy có thể thấp hơn mốc so."
+        source: docs/he/he-1.md
+        quote: "Batch toàn cục 16 trên một GPU, so với 64 của checkpoint tác giả (S1-04 mục 1.4); số tuyệt đối của điểm HE vì vậy có thể thấp hơn mốc so."
+
+  - id: eval-procedure
+    title: {vi: "Quy trình eval và luật thành công (task khay)", en: "Eval procedure and success rule (tray task)"}
+    keywords:
+      vi: [eval, đánh giá, quy trình eval, chạy eval, luật thành công, thành công khi, check_success, dung sai, hết giờ, l-timeout, 90 giây, eval_driver, act_log, rollout, lượt, seed eval, 180 rollout]
+      en: [eval, evaluation, eval procedure, how is eval run, success rule, success criterion, tolerance, timeout, rollout, eval seed]
+    lines:
+      - text: "Ψ₀ chạy dưới cùng decoupled WBC với dữ liệu train, qua `eval-decoupled-wbc` của SIMPLE (agent `psi0_decoupled_wbc`); không có script đi khi eval."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote:
+          - "Ψ₀ chạy dưới **cùng decoupled WBC** với dữ liệu train, qua `eval-decoupled-wbc` của SIMPLE (agent `psi0_decoupled_wbc`)"
+          - "không có script đi khi eval"
+      - text: "Mỗi episode có 90 giây sim; hết giờ tính là thất bại (L-TIMEOUT)."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "90 giây sim; hết giờ tính là thất bại (L-TIMEOUT)."
+      - text: "Mỗi lô eval gồm một client `eval_driver` và một proxy `act_log` ghi `requests.jsonl` (mọi request); server chạy bằng `scripts/g0/serve_psi0.sh serve`."
+        source: docs/he/tray.md
+        quote:
+          - "Mỗi lô gồm một client `eval_driver` và một proxy `act_log`."
+          - "`requests.jsonl` (mọi request)"
+          - "`scripts/g0/serve_psi0.sh serve`"
+      - text: "Thành công khi và chỉ khi cùng lúc: khay trên bàn B, trong dung sai vị trí và góc của vùng đích, đứng yên; robot đã nhả; robot vẫn đứng; đủ 6 linh kiện trong khay. `check_success()` và bước 7 của scorer dùng cùng định nghĩa."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "Thành công khi và chỉ khi cùng lúc: khay trên bàn B, trong dung sai vị trí và góc của vùng đích, đứng yên; robot đã nhả; robot vẫn đứng; đủ 6 linh kiện trong khay. `check_success()` của task và scorer bước 7 dùng cùng định nghĩa."
+      - text: "Dung sai của bộ chấm: cách đích ≤ 5 cm, lệch góc ≤ 10°."
+        source: docs/g0/tray/jig.md
+        quote: "dung sai = cách đích ≤ 5 cm, lệch góc ≤ 10°"
+      - text: "Scorer gộp 12 bước của spec thành 7 bước có vị từ đo được."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "Spec gốc có 12 bước. Scorer gộp thành 7 bước có vị từ đo được"
+      - text: "Tên các bước theo thứ tự: `approach_a`, `grasp`, `lift`, `carry`, `reach_b`, `place`, `release_stand`."
+        source: docs/he/tray.md
+        quote: "| `approach_a` | `grasp` | `lift` | `carry` | `reach_b` | `place` | `release_stand` |"
+      - text: "Eval của run M theo story DA-47 trên cảnh `jig2`, bộ chấm bản 2: mức 1 và mức 2, mỗi mức 30 điều kiện, mỗi điều kiện 3 lượt, tức 180 rollout."
+        source: docs/he/tray-jig.md
+        quote:
+          - "Một run: M, `ckpt_100000`, một seed train."
+          - "Eval theo story DA-47 trên cảnh `jig2` với bộ chấm bản 2: mức 1 và mức 2, mỗi mức 30 điều kiện, mỗi điều kiện 3 lượt, tức 180 rollout."
+      - text: "Lượt r gửi server hạt nhiễu policy `seed + r × 10 000 000`; cảnh vẫn dựng từ seed của điều kiện."
+        source: docs/g0/tray/scorer-v2.md
+        quote: "Lượt r gửi server hạt nhiễu policy `seed + r × 10 000 000`; cảnh vẫn dựng từ seed của điều kiện."
+      - text: "Rollout dưới EGL không lặp lại được từng bit."
+        source: docs/he/tray-jig.md
+        quote: "rollout dưới EGL không lặp lại được từng bit."
+
+  - id: scorer-versions
+    title: {vi: "Bộ chấm bản 1 và bản 2", en: "Scorer version 1 and version 2"}
+    keywords:
+      vi: [bộ chấm, bộ chấm bản 2, bộ chấm bản 1, bản 2, bản 1, scorer, scorer v2, scorer v1, vị từ, approach_a, l-tray-tilt, scorer_version, chấm lại]
+      en: [scorer, scorer v2, scorer v1, scorer version, version 2, predicates, approach_a, l-tray-tilt, rescoring]
+    lines:
+      - text: "Bộ chấm là vị từ của task SIMPLE (`flywheel_simple/tray/predicates.py`): nó quyết `check_success`, nhãn lỗi và `scorer_steps` của outcome."
+        source: docs/g0/tray/scorer-v2.md
+        quote: "Bộ chấm ở đây là vị từ của task SIMPLE, `flywheel_simple/tray/predicates.py` (DA-32): nó quyết `check_success`, nhãn lỗi và `scorer_steps` của outcome."
+      - text: "`approach_a`: bản 1 cần hai điểm lòng bàn tay cách tâm tay cầm ≤ `r_reach` 0,10 m trong cùng một chu kỳ; bản 2 đo tới thanh tay cầm (dài 0,12 m) ≤ 0,10 m, hoặc cả hai tay đang chạm tay cầm."
+        source: docs/g0/tray/scorer-v2.md
+        quote:
+          - "| Thay đổi | Bản 1 | Bản 2 |"
+          - "| `approach_a`, vế tay | Hai điểm lòng bàn tay cách **tâm** tay cầm ≤ `r_reach` 0,10 m trong cùng một chu kỳ | Cách **thanh** tay cầm (đoạn dài `handle_length` 0,12 m) ≤ 0,10 m, **hoặc** cả hai tay đang chạm tay cầm |"
+      - text: "`L-TRAY-TILT`: bản 1 bật khi khay rời cả hai bàn sau khi nhấc và nghiêng > 15°; bản 2 cần thêm cả hai tay đang chạm tay cầm."
+        source: docs/g0/tray/scorer-v2.md
+        quote:
+          - "| Thay đổi | Bản 1 | Bản 2 |"
+          - "| `L-TRAY-TILT` | Khay rời cả hai bàn sau khi nhấc và nghiêng > 15° | Như bản 1, **và** cả hai tay đang chạm tay cầm |"
+      - text: "Outcome của bản 2 thêm `scorer_version`, `failure_t`, trạng thái lúc lỗi, thời điểm chốt từng bước, khoảng cách lòng bàn tay–tay cầm nhỏ nhất và kết luận của bản 1 trên cùng rollout."
+        source: docs/g0/tray/scorer-v2.md
+        quote:
+          - "| Thay đổi | Bản 1 | Bản 2 |"
+          - "Thêm `scorer_version`, `failure_t`, trạng thái lúc lỗi, thời điểm chốt từng bước, khoảng cách lòng bàn tay–tay cầm nhỏ nhất, và kết luận của bản 1 trên cùng rollout"
+      - text: "Khi gộp kết quả, `eval_results` và `place_error` ghi phiên bản và từ chối trộn hai bản."
+        source: docs/g0/tray/scorer-v2.md
+        quote: "`eval_results`, `place_error` ghi phiên bản, từ chối trộn"
+      - text: "Bản 1 vẫn chạy được (`StepTracker(cfg, sample, version=1)`); mặc định là bản 2 (`SCORER_VERSION`)."
+        source: docs/g0/tray/scorer-v2.md
+        quote: "Bản 1 vẫn chạy được: `StepTracker(cfg, sample, version=1)`. Mặc định là bản 2 (`SCORER_VERSION`)."
+
+  - id: ci-reading
+    title: {vi: "Khoảng tin cậy và luật đọc kết quả", en: "Confidence intervals and reading rules"}
+    keywords:
+      vi: [khoảng tin cậy, ci, ci 95, bootstrap, wilson, luật đọc, quy tắc đọc, cận dưới, mốc 80, mốc 70, mốc 50, đơn vị thống kê, n_eff, cỡ mẫu hiệu dụng, cách tính tỉ lệ]
+      en: [confidence interval, ci, bootstrap, wilson, reading rule, reading rules, lower bound, threshold, statistical unit, effective sample size, how is the rate computed]
+    lines:
+      - text: "Đơn vị thống kê là điều kiện, không phải rollout: tỉ lệ một điều kiện là số lượt thành công chia số lượt; tỉ lệ một nhóm là trung bình các điều kiện."
+        source: docs/he/tray-jig.md
+        quote: "**Đơn vị thống kê là điều kiện, không phải rollout.** Tỉ lệ của một điều kiện là số lượt thành công chia số lượt. Tỉ lệ của một nhóm là trung bình các điều kiện."
+      - text: "Khoảng tin cậy 95 % lấy bằng bootstrap theo điều kiện, 10 000 lần lấy lại, seed 20261125; khoảng Wilson trên số rollout chỉ ghi kèm để mô tả."
+        source: docs/he/tray-jig.md
+        quote: "Khoảng tin cậy 95 % lấy bằng bootstrap theo điều kiện, 10 000 lần lấy lại, seed 20261125. Khoảng Wilson trên số rollout chỉ ghi kèm để mô tả."
+      - text: "Cả task (mức 1 và 2 gộp): chỉ nói qua mốc 80 % khi cận dưới của khoảng tin cậy từ 0,80 trở lên."
+        source: docs/he/tray-jig.md
+        quote: "**Cả task, mốc 80 %.** Chỉ viết \"đạt mốc 80 %\" khi cận dưới của khoảng tin cậy trên mức 1 và 2 gộp lại từ 0,80 trở lên."
+      - text: "Từng mức: mức 1 và mức 2 đọc riêng với mốc 70 %, theo cận dưới của mức đó từ 0,70 trở lên."
+        source: docs/he/tray-jig.md
+        quote: "**Từng mức, mốc 70 %.** Mức 1 và mức 2 đọc riêng: chỉ viết \"đạt mốc 70 %\" cho một mức khi cận dưới của mức đó từ 0,70 trở lên."
+      - text: "Bước đặt: tỉ lệ qua `place` tính trên mọi rollout của mức 1 và 2; chỉ nói trên 50 % khi cận dưới lớn hơn 0,50."
+        source: docs/he/tray-jig.md
+        quote:
+          - "**Bước đặt, mốc 50 %.** Tỉ lệ qua bước `place` tính trên mọi rollout của mức 1 và 2 (rollout không tới bước đặt tính là không qua)."
+          - "Chỉ viết \"bước đặt trên 50 %\" khi cận dưới lớn hơn 0,50."
+      - text: "So với các run của DA-34 chỉ là mô tả (khác cảnh, tập eval, bộ chấm, số bước)."
+        source: docs/he/tray-jig.md
+        quote: "**So với các run của DA-34 chỉ là mô tả.** Khác cảnh, khác tập eval, khác bộ chấm, khác số bước."
+      - text: "Không quy kết quả cho dữ liệu bước đặt khi không có run K."
+        source: docs/he/tray-jig.md
+        quote: "**Không quy kết quả cho dữ liệu bước đặt khi không có run K.**"
+      - text: "Cột `wilson` dùng cỡ mẫu hiệu dụng n_eff = số rollout / hệ số thiết kế; CI bootstrap lấy mẫu lại điều kiện."
+        source: docs/g0/tray/scorer-v2.md
+        quote:
+          - "`wilson` là khoảng Wilson với cỡ mẫu hiệu dụng"
+          - "n_eff = số rollout / hệ số thiết kế"
+          - "CI bootstrap lấy mẫu lại **điều kiện**"
+      - text: "Để tham khảo: với 50 lượt độc lập ở mức 80%, khoảng tin cậy Wilson 95% là khoảng 67%–89%."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Để tham khảo: với 50 lượt độc lập ở mức 80%, khoảng tin cậy Wilson 95% là khoảng 67%–89%."
+
+  - id: levels
+    title: {vi: "Mức ngẫu nhiên hóa 0, 1, 2", en: "Randomisation levels 0, 1, 2"}
+    keywords:
+      vi: [mức, mức 0, mức 1, mức 2, mức 0 1 2, các mức, ngẫu nhiên hóa, mức ngẫu nhiên, domain randomization, dr, level, level 0, level 1, level 2, ánh sáng, light_scale]
+      en: [level, levels, level 0, level 1, level 2, randomisation, randomization, domain randomization, lighting]
+    lines:
+      - text: "Task khay, mức 0: chỉ hạt giống vật lý; khay và vùng đích ở vị trí mặc định."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "| 0 | Chỉ hạt giống vật lý; khay và vùng đích ở vị trí mặc định |"
+      - text: "Mức 1: vị trí và góc khay trên bàn A, vị trí vùng đích trên bàn B, trong khoảng nhỏ."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "| 1 | Vị trí và góc khay trên bàn A, vị trí vùng đích trên bàn B, trong khoảng nhỏ |"
+      - text: "Mức 2: thêm khoảng cách giữa hai bàn, vị trí đứng ban đầu, ánh sáng, khối lượng linh kiện."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "| 2 | Thêm khoảng cách giữa hai bàn, vị trí đứng ban đầu, ánh sáng, khối lượng linh kiện |"
+      - text: "Thành phần hình ảnh duy nhất là `light_scale`, chỉ đổi ở mức 2 (0,8–1,2); ở mức 1 hình ảnh vẫn như mức 0."
+        source: docs/he/tray.md
+        quote: "Trong `randomize.py`, thành phần hình ảnh duy nhất là `light_scale`, và nó chỉ đổi ở mức 2 (0,8–1,2). Ở mức 1, hình ảnh vốn đã là mức 0."
+      - text: "Mức 2 không ngẫu nhiên yaw spawn của robot."
+        source: docs/g0/tray/decisions.md
+        quote: "Mức 2 không ngẫu nhiên yaw spawn của robot"
+      - text: "Trước DA-41, đích rung ±5 cm và ±10° ở mức 1–2; trên cảnh đồ gá, đích là tư thế cố định trên bàn B, và ở mức 2 đích dời theo khoảng cách hai bàn (đứng yên so với bàn B)."
+        source: docs/g0/tray/jig.md
+        quote:
+          - "Trước DA-41, đích rung ±5 cm và ±10° ở mức 1–2"
+          - "thay `target_pose` bằng tư thế cố định trên bàn B"
+          - "Ở mức 2 đích dời theo khoảng cách hai bàn, tức là đứng yên so với bàn B."
+      - text: "Bộ đánh giá SIMPLE của task hai bàn có ba mức: Level 0 đổi vật liệu bàn và vật gây nhiễu (trong miền); Level 1 cộng ánh sáng mạnh; Level 2 cộng vị trí ban đầu của vật cần gắp."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "| Level 0 | Vật liệu bàn, loại và vị trí vật gây nhiễu | Trong miền |"
+          - "| Level 1 | Level 0 cộng thay đổi ánh sáng mạnh | Ngoài miền về hình ảnh |"
+          - "| Level 2 | Level 1 cộng thay đổi vị trí ban đầu của vật cần gắp | Ngoài miền về hình ảnh và vị trí |"
+
+  - id: jig-scene
+    title: {vi: "Cảnh đồ gá jig2 và cảnh không đồ gá", en: "The jig2 scene and the no-jig scene"}
+    keywords:
+      vi: [đồ gá, cảnh đồ gá, jig, jig2, jig1, cảnh jig2, không đồ gá, cảnh cũ, thanh dẫn, vát, khe hở, zone1, visuals_revision, vì sao đồ gá]
+      en: [jig, jig2, jig1, jig scene, no-jig scene, old scene, guide, chamfer, clearance, why a jig]
+    lines:
+      - text: "Lý do có đồ gá: ở DA-34 lỗi dồn ở bước `place`, sai lệch trung vị 7,5 cm so với dung sai 5 cm, 10°."
+        source: docs/g0/tray/jig.md
+        quote:
+          - "Số đo của DA-34"
+          - "lỗi dồn ở bước `place`, sai lệch trung vị 7,5 cm so với dung sai 5 cm, 10°."
+      - text: "Cảnh đồ gá là task SIMPLE thứ hai, env id `simple/G1WholebodyTrayTransferJigTeleop-v0`."
+        source: docs/g0/tray/jig.md
+        quote: "Task SIMPLE thứ hai `g1_wholebody_tray_transfer_jig_teleop`, env id `simple/G1WholebodyTrayTransferJigTeleop-v0`"
+      - text: "Đích cố định trên bàn B, cách mép bàn phía hành lang `tray_edge_offset` = 0,20 m, yaw 0."
+        source: docs/g0/tray/jig.md
+        quote: "cách mép bàn B phía hành lang `tray_edge_offset` = 0,20 m, yaw 0"
+      - text: "Thanh dẫn: khe hở 6 mm mỗi bên quanh footprint khay; tường đứng cao 3,5 cm; vát từ 3,5 cm lên 6,5 cm, nghiêng 50°, lead-in 4,2 cm mỗi trục."
+        source: docs/g0/tray/jig.md
+        quote:
+          - "| Khe hở | 6 mm mỗi bên quanh footprint khay |"
+          - "| Tường đứng | Cao 3,5 cm, dày 1 cm |"
+          - "| Vát | Từ 3,5 cm lên 6,5 cm, nghiêng 50° so với phương đứng; lead-in 4,2 cm mỗi trục |"
+      - text: "`visuals_revision` của cảnh đồ gá là `<revision SimReady>+zone1+jig2`; `jig1` là hình học trước nhiệm vụ 6 và không lô nào được ghi bằng nó."
+        source: docs/g0/tray/jig.md
+        quote:
+          - "`visuals_revision` của cảnh có đồ gá là `<revision SimReady>+zone1+jig2`"
+          - "`jig1` là hình học trước nhiệm vụ 6 (cánh ngắn phía robot cao bằng phía xa); không lô nào được ghi bằng nó."
+      - text: "`generate` từ chối viết tiếp vào lô `+zone1` (cảnh không đồ gá) bằng cảnh `jig` và ngược lại; `export` từ chối lô có hai revision."
+        source: docs/g0/tray/jig.md
+        quote: "`generate` từ chối viết tiếp vào lô `+zone1` bằng cảnh `jig` và ngược lại; `export` từ chối lô có hai revision"
+      - text: "Trước DA-41, đích chỉ hiện bằng hình chữ nhật cam phẳng và bị khay đang bưng che."
+        source: docs/g0/tray/jig.md
+        quote:
+          - "Trước DA-41, đích rung"
+          - "chỉ hiện bằng hình chữ nhật cam phẳng ([target-zone.md](target-zone.md)), bị khay đang bưng che"
+
+  - id: psi0
+    title: {vi: "Model Ψ₀ (kiến trúc)", en: "The Ψ₀ model (architecture)"}
+    keywords:
+      vi: [ψ0, ψ₀, psi0, psi-zero, psi zero, kiến trúc, kiến trúc model, model, system-2, system-1, system-0, vlm, action expert, flow matching, qwen3-vl, checkpoint tác giả]
+      en: [ψ0, psi0, psi-zero, architecture, model architecture, model, system-2, system-1, system-0, vlm, action expert, flow matching]
+    lines:
+      - text: "Model là Ψ₀, dùng lại checkpoint của tác giả."
+        source: CLAUDE.md
+        quote: "Model là Ψ₀ (dùng lại checkpoint của tác giả)"
+      - text: "System-2: VLM Qwen3-VL-2B-Instruct, pretrain trên khoảng 829 giờ video EgoDex cùng Humanoid Everyday (kế thừa)."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| System-2 | VLM Qwen3-VL-2B-Instruct, pretrain trên khoảng 829 giờ video EgoDex cùng Humanoid Everyday | Kế thừa |"
+      - text: "System-1: action expert dạng flow matching (MM-DiT), khoảng 500M tham số, dự đoán action chunk toàn thân; đây là phần fine-tune."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| System-1 | Action expert dạng flow matching (MM-DiT), khoảng 500M tham số, dự đoán action chunk toàn thân | Fine-tune |"
+      - text: "System-0: bộ điều khiển tầng thấp; trong SIMPLE task chính chạy decoupled WBC (robot `g1_sonic`, env `SonicLocoManipEnv`, agent `psi0_decoupled_wbc`)."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| System-0 | Bộ điều khiển tầng thấp. Trang Ψ₀ mô tả System-0 là bộ điều khiển thân dưới AMO học bằng RL. Trong SIMPLE, task chính chạy **decoupled WBC**: robot `g1_sonic`, env `SonicLocoManipEnv`, agent `psi0_decoupled_wbc`."
+      - text: "Tổng: hơn 2,5B tham số, khoảng 160 ms mỗi lần chạy, dùng real-time chunking."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Tổng | Hơn 2,5B tham số, khoảng 160 ms mỗi lần chạy, dùng real-time chunking |"
+
+  - id: run-m-recipe
+    title: {vi: "Recipe train của run M", en: "Run M's training recipe"}
+    keywords:
+      vi: [run m, recipe, công thức train, learning rate, lr, batch, số bước, optimizer, warmup, cosine, weight decay, ckpt_100000, colab l4, dữ liệu train run m, train run m]
+      en: [run m, recipe, training recipe, learning rate, lr, batch size, steps, optimizer, warmup, cosine, weight decay, training data]
+    lines:
+      - text: "Run M là lần train Ψ₀ đầu tiên trên cảnh đồ gá `jig2` (DA-48)."
+        source: docs/he/tray-jig.md
+        quote:
+          - "run M (DA-48)"
+          - "run M, lần train Ψ₀ đầu tiên trên cảnh đồ gá `jig2`"
+      - text: "Recipe: `configs/models/psi0-stage3.yaml`, batch 16, seed 0, cặp checkpoint cha `psi0-baseline-egodex-he` như các nhánh C của DA-34."
+        source: docs/he/tray-jig.md
+        quote: "| Recipe | `configs/models/psi0-stage3.yaml`, batch 16, seed 0, cặp checkpoint cha `psi0-baseline-egodex-he` như các nhánh C của DA-34 |"
+      - text: "Số bước: 100 000, khoảng 1,7 lượt qua dữ liệu; checkpoint chính `ckpt_100000`, còn `ckpt_60000` và `ckpt_80000` là bản đọc sớm."
+        source: docs/he/tray-jig.md
+        quote: "| Số bước | 100 000, khoảng 1,7 lượt qua dữ liệu. Checkpoint chính `ckpt_100000`; `ckpt_60000` và `ckpt_80000` là bản đọc sớm |"
+      - text: "Dữ liệu: một tập ghép từ bốn phần, 1 037 episode, 948 639 khung; chỉ giữ episode đặt lệch ≤ 3 cm và ≤ 5°, bỏ 143 trong 1 180."
+        source: docs/he/tray-jig.md
+        quote:
+          - "| Dữ liệu | Một tập ghép từ bốn phần, 1 037 episode, 948 639 khung (thực đo 25/11/2026) |"
+          - "chỉ giữ episode đặt lệch ≤ 3 cm và ≤ 5°; bỏ 143 trong 1 180"
+      - text: "Máy: Colab L4; tổng thực đo 56,15 CU, khoảng 21 giờ train."
+        source: docs/he/tray-jig.md
+        quote:
+          - "(Hiếu, 25/11/2026) Colab L4"
+          - "| Tổng | 56,15 CU (số dư 214,88 xuống 158,73), khoảng 21 giờ train."
+      - text: "`psi0-stage3.yaml` (recipe chung của HE-1): lr 1e-4 cosine, VLM đóng băng, RTC."
+        source: docs/he/he-1.md
+        quote:
+          - "HE-1: prior egocentric"
+          - "[`psi0-stage3.yaml`](../../configs/models/psi0-stage3.yaml) (40.000 bước, batch 16 trên một GPU, lr 1e-4 cosine, VLM đóng băng, RTC)"
+      - text: "Script fine-tune task SIMPLE của tác giả (`finetune-simple-psi0.sh`): learning rate 1e-4, cosine, warmup 1.000 bước; weight decay 1e-6, betas 0,95 / 0,999, `max_grad_norm` 1,0; bf16, DDP qua `torchrun`; ảnh 180 × 320 có tăng cường; action chunk 30, exec horizon 30."
+        source: docs/g0/psi0-finetune-cost.md
+        quote:
+          - "| Tham số | `finetune-simple-psi0.sh` @ `5236e63` |"
+          - "| Learning rate | 1e-4, cosine, warmup 1.000 bước | như trái |"
+          - "| Optimizer | weight decay 1e-6, betas 0,95 / 0,999, `max_grad_norm` 1,0 | như trái |"
+          - "| Precision, song song | bf16, DDP qua `torchrun` | như trái |"
+          - "| Ảnh | 180 × 320, có tăng cường ảnh |"
+          - "| Action chunk, exec horizon | 30, 30 | 30, 30 |"
+
+  - id: data-types
+    title: {vi: "Ba loại dữ liệu", en: "The three data types"}
+    keywords:
+      vi: [loại dữ liệu, ba loại dữ liệu, các loại dữ liệu, egocentric, teleop, synthetic, nguồn dữ liệu, stage 1, stage 3, dữ liệu gì]
+      en: [data types, three data types, kinds of data, egocentric, teleop, synthetic, data sources, stage 1, stage 3]
+    lines:
+      - text: "Hệ thống có ba loại dữ liệu cố định: egocentric của người, teleop, synthetic; chỉ nguồn thay đổi, thay nguồn không đổi pipeline hay model."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Hệ thống có ba loại dữ liệu cố định [Đã chốt 27/10/2026]. Chỉ nguồn để có dữ liệu thay đổi; thay nguồn không đổi pipeline hay model."
+      - text: "Egocentric của người (mẫu EgoDex, video đội tự quay) đi vào Stage 1 (VLM) và thí nghiệm HE."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| Egocentric của người | Mẫu EgoDex (mục 5.0) | Video đội tự quay người làm task hai bàn | Video công nhân DENSO | Stage 1 (VLM); thí nghiệm HE |"
+      - text: "Teleop (dataset của tác giả, teleop bàn phím trong SIMPLE) đi vào Stage 3."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| Teleop | Dataset của tác giả cho task hai bàn (mục 5.1); teleop bàn phím trong SIMPLE (mục 5.2) | | Teleop trên robot DENSO | Stage 3 |"
+      - text: "Synthetic (S1 motion planning, S2 biến thể từ đoạn teleop) đi vào Stage 3, trộn ở nhánh B, C."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| Synthetic | S1 motion planning (mục 5.3); S2 biến thể từ đoạn teleop (mục 5.4) | | S3, S4 bằng Cosmos qua NIM | Stage 3, trộn ở nhánh B, C |"
+      - text: "Nguồn đã dùng: mẫu EgoDex, dataset teleop của tác giả, synthetic S1 và S2 của task khay, và video egocentric đội tự quay."
+        source: CLAUDE.md
+        quote: "nguồn đã dùng là dữ liệu công bố, sim (mẫu EgoDex, dataset teleop của tác giả, synthetic S1 và S2 của task khay) và video egocentric đội tự quay"
+
+  - id: synthetic-s1-s2
+    title: {vi: "Synthetic S1, S2 và sinh bằng planner", en: "Synthetic S1, S2 and planner generation"}
+    keywords:
+      vi: [s1, s2, synthetic s1, synthetic s2, planner, sinh dữ liệu, sinh tự động, planner kịch bản, mimicgen, nhân demo, tray_s1, khác nhau s1 s2]
+      en: [s1, s2, synthetic s1, synthetic s2, planner, data generation, scripted planner, mimicgen, demo multiplication]
+    lines:
+      - text: "S1: planner kịch bản trên decoupled WBC sinh quỹ đạo hai cổ tay theo hình học tay cầm, `navigate_cmd` cho đi và đóng mở bàn tay; ghi bằng bộ ghi LeRobot của SIMPLE."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "Planner kịch bản trên decoupled WBC: quỹ đạo hai cổ tay theo hình học tay cầm, `navigate_cmd` cho đi, đóng mở bàn tay; ghi bằng bộ ghi LeRobot của SIMPLE"
+      - text: "Planner thay luồng PICO: mỗi bước đọc trạng thái cảnh, sinh lệnh đi, hướng, hai tư thế cổ tay và độ nắm cho `StandWalkController`."
+        source: docs/g0/tray/planner.md
+        quote: "Planner thay luồng PICO: mỗi bước đọc trạng thái cảnh, sinh lệnh đi, hướng, hai tư thế cổ tay và độ nắm cho `StandWalkController`"
+      - text: "Release S1 đầu tiên `tray_s1_0d84cc87b1e5`: lô sinh 130 lượt, 102 thành công theo `check_success` (78,5 %), 102 episode trong release."
+        source: docs/g0/tray/synthetic-s1.md
+        quote:
+          - "Release `tray_s1_0d84cc87b1e5`: 102 episode"
+          - "130 lượt, 102 thành công theo `check_success` (78,5 %)"
+      - text: "Giới hạn của S1: action là quỹ đạo planner (`action_quality = planned`), mượt theo min-jerk, không có do dự, sửa sai hay nhịp tay của người như teleop PICO; S2 bù phần này."
+        source: docs/g0/tray/synthetic-s1.md
+        quote: "Action là quỹ đạo planner (`action_quality = planned`): mượt theo min-jerk (D-20), không có do dự, sửa sai hay nhịp tay của người như teleop PICO. Synthetic S2 của DA-35 bù phần này."
+      - text: "S1 chọn theo thành công: lượt hỏng không vào release, nên dữ liệu không có cảnh tuột tay hay hồi phục."
+        source: docs/g0/tray/synthetic-s1.md
+        quote: "Chọn theo thành công: 28 lượt hỏng không vào release, nên dữ liệu không có cảnh tuột tay hay hồi phục."
+      - text: "S2 nhân demo cha (teleop ảo qua ống PICO) thành biến thể trên điều kiện mới, kiểu MimicGen: cắt demo theo 7 bước của `StepTracker`, biến đổi đoạn gần khay và đoạn đặt theo khay và vùng đích mới, sinh lại lệnh đi, rồi phát lại qua ống teleop PICO của SIMPLE."
+        source: docs/g0/tray/s2.md
+        quote:
+          - "S2 nhân demo cha (teleop ảo qua ống PICO"
+          - "thành biến thể trên điều kiện mới, kiểu MimicGen: cắt demo theo 7 bước của `StepTracker`, biến đổi đoạn gần khay theo khay mới và đoạn đặt theo vùng đích mới, sinh lại lệnh đi, rồi phát lại qua đúng ống teleop PICO của SIMPLE"
+
+  - id: pipeline-6
+    title: {vi: "Pipeline dữ liệu 6 tầng", en: "The 6-tier data pipeline"}
+    keywords:
+      vi: [pipeline, pipeline 6 tầng, 6 tầng, sáu tầng, tầng, ingest, normalize, annotate, release, export, xử lý dữ liệu]
+      en: [pipeline, 6-tier pipeline, six tiers, tiers, ingest, normalize, annotate, release, export, data processing]
+    lines:
+      - text: "Mọi nguồn đi qua cùng sáu tầng; mỗi nguồn hiện thực khác nhau ở tầng 1–4."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "Mọi nguồn đi qua cùng sáu tầng; mỗi nguồn hiện thực khác nhau ở tầng 1–4."
+      - text: "1 Ingest: tải thô, sha256, Source kèm giấy phép và data_class."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "1 Ingest tải thô, sha256, Source kèm giấy phép và data_class"
+      - text: "2 Normalize: giải mã, đồng bộ thời gian, đổi đơn vị và khung, ánh xạ vào action_layout."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "2 Normalize giải mã, đồng bộ thời gian, đổi đơn vị và khung, ánh xạ vào action_layout"
+      - text: "3 Annotate: cắt đoạn theo bước task, nhãn ngôn ngữ."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "3 Annotate cắt đoạn theo bước task, nhãn ngôn ngữ"
+      - text: "4 QA: 7 phép kiểm của spec mục 4.4, phép kiểm riêng của nguồn, phát lại action."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "4 QA 7 phép kiểm của spec mục 4.4, phép kiểm riêng của nguồn, phát lại action"
+      - text: "5 Release: manifest đóng băng, guard chia tập, giấy phép gộp."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "5 Release manifest đóng băng, guard chia tập, giấy phép gộp"
+      - text: "6 Export: LeRobot v2.1 cho Ψ₀ (bắt buộc), v3 (tùy chọn), stats, contract test."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "6 Export LeRobot v2.1 cho Ψ₀ (bắt buộc), v3 (tùy chọn), stats, contract test"
+
+  - id: lerobot-formats
+    title: {vi: "Định dạng LeRobot v2.1 và v3", en: "LeRobot formats v2.1 and v3"}
+    keywords:
+      vi: [lerobot, lerobot v2.1, lerobot v3, định dạng, định dạng dữ liệu, xuất dữ liệu, export, stats_psi0, contract test, codebase_version]
+      en: [lerobot, lerobot v2.1, lerobot v3, format, data format, export, stats_psi0, contract test]
+    lines:
+      - text: "LeRobot v2.1 là bắt buộc: đúng fork `songlin/lerobot@09929d8`; `stats_psi0.json` tính trên đúng release; contract test đọc lại bằng loader Ψ₀ ở commit đã ghim."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| LeRobot v2.1 (bắt buộc) | Đúng fork `songlin/lerobot@09929d8`; `stats_psi0.json` tính trên đúng release; contract test đọc lại bằng loader Ψ₀ ở commit đã ghim |"
+      - text: "LeRobot v3 là tùy chọn: chuyển từ bản v2.1 bằng script chính thức của LeRobot, đọc lại bằng `lerobot` bản mới."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| LeRobot v3 (tùy chọn) | Chuyển từ bản v2.1 bằng script chính thức của LeRobot; đọc lại bằng `lerobot` bản mới |"
+      - text: "Dataset teleop của tác giả dùng định dạng LeRobot của fork Ψ₀ (`CODEBASE_VERSION = \"v2.1\"`)."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "định dạng LeRobot của fork Ψ₀ (`CODEBASE_VERSION = \"v2.1\"`)"
+      - text: "Release S1 của task khay: `action` 36 chiều, không đệm; `states` 32 chiều, Ψ₀ đệm lên 36 lúc train (`pad_state_dim`)."
+        source: docs/g0/tray/synthetic-s1.md
+        quote: "`action` 36 chiều, không đệm; `states` 32 chiều, Ψ₀ đệm lên 36 lúc train (`pad_state_dim`)."
+      - text: "Contract test của release kiểm `codebase_version` v2.1, `fps` 50, `robot_type` g1, video giải mã được 360 × 640, và `stats_psi0.json` không NaN."
+        source: docs/g0/tray/synthetic-s1.md
+        quote:
+          - "`codebase_version` v2.1, `fps` 50, `robot_type` g1"
+          - "Video giải mã được, 360 × 640, số frame bằng số dòng"
+          - "`stats_psi0.json` tính trên đúng release, không NaN"
+
+  - id: deid
+    title: {vi: "Che danh tính video egocentric", en: "De-identification of egocentric video"}
+    keywords:
+      vi: [che danh tính, che mặt, làm mờ, deid, de-identification, yunet, ẩn danh, quyền riêng tư, egodex miễn, fw egocentric deid]
+      en: [de-identification, deid, face blur, blurring, anonymisation, anonymization, yunet, privacy, egodex waiver]
+    lines:
+      - text: "Video đội tự quay dừng ở cổng che danh tính; bước này che mặt trên laptop bằng YuNet của OpenCV, ghi bản sao `<i>.deid.mp4` cạnh video gốc, và mọi bước sau chỉ đọc bản sao."
+        source: docs/g0/egocentric.md
+        quote: "Bước này che mặt trên laptop bằng YuNet của OpenCV, ghi bản sao `<i>.deid.mp4` cạnh video gốc, và mọi bước sau chỉ đọc bản sao."
+      - text: "Model: YuNet `face_detection_yunet_2023mar` (OpenCV Zoo, giấy phép MIT), ONNX 227 KB."
+        source: docs/g0/egocentric.md
+        quote: "| Tên | YuNet `face_detection_yunet_2023mar` (OpenCV Zoo, giấy phép MIT), ONNX 227 KB |"
+      - text: "Tham số: `score_threshold` 0,6 (mặc định của YuNet là 0,9), `nms_threshold` 0,3, `detect_side_px` 960, `pad` 0,25, `hold_frames` 5, `mosaic_cells` 8; trừ `nms_threshold`, các số là giả định."
+        source: docs/g0/egocentric.md
+        quote: "`score_threshold` 0,6 (mặc định của YuNet là 0,9; hạ để sót ít mặt hơn), `nms_threshold` 0,3, `detect_side_px` 960, `pad` 0,25, `hold_frames` 5, `mosaic_cells` 8. Trừ `nms_threshold`, các số đều là giả định"
+      - text: "OpenCV không ghi tiếng, nên giọng nói cũng mất; bước làm mờ chạy cục bộ, nên khung gốc chưa che không rời máy."
+        source: docs/g0/egocentric.md
+        quote:
+          - "OpenCV không ghi tiếng, nên giọng nói cũng mất."
+          - "Bước làm mờ chạy cục bộ, nên khung gốc chưa che không rời máy."
+      - text: "Chỉ mẫu EgoDex công bố (cặp `egodex`/`public`) được miễn, và chỉ khi mọi mp4 khớp sha256 trong pin `egodex_pin.json`."
+        source: CLAUDE.md
+        quote: "chỉ cặp `egodex`/`public` và chỉ khi mọi mp4 khớp sha256 trong pin `egodex_pin.json`"
+
+  - id: data-qa
+    title: {vi: "Các phép kiểm QA dữ liệu", en: "Data QA checks"}
+    keywords:
+      vi: [qa dữ liệu, kiểm dữ liệu, phép kiểm qa, qa, kiểm chất lượng, timestamp, đồng bộ ảnh, giới hạn khớp, bước nhảy action, lineage, phát lại action, replay, mẫu bị loại]
+      en: [data qa, qa checks, quality checks, timestamp, image sync, joint limits, action jump, lineage, action replay, replay, rejected samples]
+    lines:
+      - text: "Timestamp tăng đơn điệu, bước đều: lệch tối đa 1 chu kỳ điều khiển, không thì loại."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Timestamp tăng đơn điệu, bước đều | Lệch tối đa 1 chu kỳ điều khiển | Loại |"
+      - text: "Đồng bộ ảnh và state: lệch ≤ 1 khung hình; sửa đồng bộ, không được thì loại."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Đồng bộ ảnh và state | Lệch ≤ 1 khung hình | Sửa đồng bộ, không được thì loại |"
+      - text: "Giới hạn khớp theo URDF của G1, không NaN hoặc Inf; không thì loại."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Giới hạn khớp và giá trị hữu hạn | Theo URDF của G1; không NaN hoặc Inf | Loại |"
+      - text: "Bước nhảy action ≤ phân vị 99,9 của demo teleop; vượt thì đánh dấu cho kỹ sư xem."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Bước nhảy action | ≤ phân vị 99,9 của demo teleop | Đánh dấu, kỹ sư xem |"
+      - text: "Kết quả task: scorer từng bước báo thành công toàn task; không thì không được làm mẫu dương, giữ làm bằng chứng lỗi."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Kết quả task | Scorer từng bước (mục 5) báo thành công toàn task | Không được làm mẫu dương; giữ làm bằng chứng lỗi |"
+      - text: "Lineage: có nguồn, giấy phép, cha (nếu là biến thể), hạt giống điều kiện, phiên bản bộ sinh; thiếu thì cách ly cho đến khi đủ."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Lineage | Có nguồn, giấy phép, cha (nếu là biến thể), hạt giống điều kiện, phiên bản bộ sinh | Cách ly cho đến khi đủ |"
+      - text: "Phát lại action: trượt động học thì loại; trượt động lực học thì đánh dấu cho kỹ sư xem; ngưỡng động lực học lấy phân vị 99 trên episode thành công."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "Ngưỡng động lực học lấy phân vị 99 trên episode thành công. Trượt động học thì loại; trượt động lực học thì đánh dấu cho kỹ sư xem."
+      - text: "Mẫu bị loại vẫn được giữ cùng lý do loại và chi phí đã bỏ ra; không xóa âm thầm."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Mẫu bị loại vẫn được giữ cùng lý do loại và chi phí đã bỏ ra; không xóa âm thầm"
+
+  - id: agent-qa
+    title: {vi: "Agent QA/QC và lỗi cấy", en: "Agent QA/QC and injected defects"}
+    keywords:
+      vi: [agent qa, agent qa/qc, qa/qc, lỗi cấy, cấy lỗi, bản sao cấy lỗi, defectmanifest, injected defect, precision, recall, báo nhầm, agent]
+      en: [agent qa, agent qa/qc, qa/qc, injected defect, injected defects, defect injection, defectmanifest, precision, recall, false alarm, agent]
+    lines:
+      - text: "Agent không được đọc `vault/`, tự chạy job, tự chọn dữ liệu hay đưa số không có trong đầu vào."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| Không được | Đọc `vault/`; tự chạy job; tự chọn dữ liệu; đưa số không có trong đầu vào |"
+      - text: "Mọi con số do code tính; agent diễn giải, xếp hạng, viết đề xuất và trích số."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| Số liệu | Mọi con số do code tính; agent diễn giải, xếp hạng, viết đề xuất và trích số |"
+      - text: "11 loại lỗi dữ liệu dồn vào 7 mã; `DefectManifest` ghi tên loại."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "11 loại lỗi dữ liệu dồn vào 7 mã, nên không gộp được về mã khi chấm. `DefectManifest` ghi tên loại"
+      - text: "Tỉ lệ cấy: mỗi loại 3 episode (33 trên 99 episode của task hai bàn)."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "Tỉ lệ cấy: mỗi loại 3 episode (33 trên 99 episode của task hai bàn)"
+      - text: "Đáp án chỉ nằm trong `DefectManifest`, không ghi vào episode; bản sao có lỗi cấy không bao giờ vào release train."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote:
+          - "đáp án **chỉ** nằm trong `DefectManifest`, không ghi vào episode"
+          - "rào release chặn theo dấu này, nên episode sạch của bản sao cũng không vào release train"
+      - text: "Chấm bằng precision và recall theo từng loại lỗi, không gộp, cộng tỉ lệ báo nhầm trên bản sạch (không cấy)."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "**Precision và recall theo từng loại lỗi**, không gộp; **tỉ lệ báo nhầm** trên bản sạch (không cấy)"
+
+  - id: simulator
+    title: {vi: "Stack mô phỏng (SIMPLE, MuJoCo, Isaac Sim)", en: "The simulator stack (SIMPLE, MuJoCo, Isaac Sim)"}
+    keywords:
+      vi: [simulator, mô phỏng, sim, simple, mujoco, isaac, isaac sim, sim_mode, mujoco_isaac, render, egl]
+      en: [simulator, simulation, sim, simple, mujoco, isaac, isaac sim, sim mode, render, egl]
+    lines:
+      - text: "SIMPLE chạy trên Isaac Sim 4.5 và MuJoCo 3.3, có robot Unitree G1, hơn 50 cảnh."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "chạy trên Isaac Sim 4.5 và MuJoCo 3.3, có robot Unitree G1, hơn 50 cảnh"
+      - text: "Thu và sinh dữ liệu chạy MuJoCo thuần của SIMPLE; Isaac Sim chỉ render."
+        source: CLAUDE.md
+        quote: "Thu và sinh dữ liệu chạy MuJoCo thuần của SIMPLE, Isaac Sim chỉ render."
+      - text: "Task khay chỉ dùng MuJoCo: vật lý, ảnh camera của policy, thu dữ liệu, train và eval đều qua MuJoCo của SIMPLE (`sim_mode=mujoco`, render offscreen EGL)."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "**Chỉ MuJoCo**: vật lý, ảnh camera của policy, thu dữ liệu, train và eval đều dùng MuJoCo của SIMPLE (`sim_mode=mujoco`, render offscreen EGL)"
+      - text: "Chế độ `--sim-mode=mujoco_isaac` dùng để so với số công bố và quay video demo; mất 6–10 phút mỗi episode theo README Ψ₀."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "| `--sim-mode=mujoco_isaac` | Eval so với số công bố (G0), video demo đẹp, dữ liệu train nếu chọn render Isaac | 6–10 phút mỗi episode theo README Ψ₀ |"
+
+  - id: g1-teleop
+    title: {vi: "Robot G1, action 36 chiều và teleop", en: "Robot G1, the 36-D action and teleop"}
+    keywords:
+      vi: [g1, robot g1, unitree, robot, teleop, bàn phím, thiết bị bàn phím, pico, action 36, 36 chiều, state 32, action layout, decoupled wbc, wbc]
+      en: [g1, robot g1, unitree, robot, teleop, keyboard, keyboard device, pico, 36-d action, action layout, state, decoupled wbc, wbc]
+    lines:
+      - text: "Robot là Unitree G1 trong SIMPLE, đúng robot và model của paper."
+        source: CLAUDE.md
+        quote: "robot là Unitree G1 trong SIMPLE, đúng robot và model của paper"
+      - text: "Layout action 36 chiều của G1: 0–13 bàn tay, 14–27 cánh tay, 28–30 hông, 31 chiều cao thân (m), 32–33 vận tốc tương đối, 34 cờ rẽ, 35 hướng đích (rad)."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "Layout 36 chiều của G1 trong SIMPLE (`ACTION_SLICES_36D` của Ψ₀ ở commit `cda3fdf`): 0–13 bàn tay, 14–27 cánh tay, 28–30 hông, 31 chiều cao thân (m), 32–33 vận tốc tương đối, 34 cờ rẽ, 35 hướng đích (rad)."
+      - text: "Action có đúng 36 chiều, không có chiều đệm; chỉ `states` 32 chiều được đệm lên 36."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "action của G1 trong SIMPLE có đúng 36 chiều, **không có chiều đệm** (`pad-action-dim 36` của Ψ₀ stage 3 không thêm gì); chỉ `states` 32 chiều được đệm lên 36"
+      - text: "Teleop trong SIMPLE cần kính PICO 4; PICO không có trong kế hoạch."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote:
+          - "| Teleop trong SIMPLE | Cần kính PICO 4 (hoặc 4 Ultra)"
+          - "PICO không có trong kế hoạch."
+      - text: "SIMPLE không có bàn phím, nên đội viết một thiết bị bàn phím cắm vào đường teleop decoupled WBC, thay cho luồng PICO; dữ liệu bàn phím chạy cùng bộ điều khiển với dữ liệu teleop của tác giả."
+        source: docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md
+        quote: "SIMPLE không có bàn phím, nên đội viết một **thiết bị bàn phím** cắm vào đường teleop decoupled WBC của SIMPLE, thay cho luồng PICO. Nhờ vậy dữ liệu bàn phím chạy **cùng bộ điều khiển** với dữ liệu teleop của tác giả."
+      - text: "psi-data của tác giả là teleop PICO của người, decoupled WBC, 50 Hz, định dạng Ψ₀ (state 32, action 36)."
+        source: docs/g0/tray/virtual-teleop.md
+        quote: "Teleop PICO của người, decoupled WBC, 50 Hz, định dạng Ψ₀ (state 32, action 36)"
+      - text: "Chân chạy `GR00T-WholeBodyControl-Balance.onnx` khi đứng (‖(vx, vy, vyaw)‖ < 0,1) và `GR00T-WholeBodyControl-Walk.onnx` khi đi; tay theo mục tiêu `TeleopRetargetingIK`."
+        source: docs/g0/tray/synthetic-s1.md
+        quote: "chân chạy `GR00T-WholeBodyControl-Balance.onnx` khi ‖(vx, vy, vyaw)‖ < 0,1 và `GR00T-WholeBodyControl-Walk.onnx` khi đi; tay theo mục tiêu `TeleopRetargetingIK`"
+
+  - id: holdout-gate
+    title: {vi: "Holdout và cổng kiểm", en: "Holdout and the gate"}
+    keywords:
+      vi: [holdout, tập holdout, cổng kiểm, gate, vault, niêm phong, fw holdout run, tập kiểm cuối, đóng băng]
+      en: [holdout, holdout set, gate, vault, sealed, fw holdout run, final test set, frozen]
+    lines:
+      - text: "Holdout: 50 điều kiện mỗi mức × 3 mức = 150 điều kiện, chạy đúng một lần cho mỗi cặp nhánh và seed, sau khi nhánh đó đóng băng."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "| Holdout | 50 điều kiện mỗi mức × 3 mức = 150 điều kiện | Chạy đúng một lần cho mỗi cặp nhánh và seed, sau khi nhánh đó đóng băng (mục 7.3) |"
+      - text: "Một episode holdout bị lộ vào train thì vô hiệu hóa run đó."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "Một episode holdout bị lộ vào train thì vô hiệu hóa run đó."
+      - text: "Holdout là tài sản niêm phong: nằm trong vault riêng, chỉ `gate` đọc, mỗi checkpoint đúng một lần."
+        source: docs/product/03-architecture.md
+        quote: "| Holdout là tài sản niêm phong | Holdout nằm trong vault riêng, chỉ `gate` đọc, mỗi checkpoint đúng một lần (mục 8.3) |"
+      - text: "Holdout nằm trong `vault/`, chỉ module `gate` được đọc; không chạy holdout ngoài lệnh `fw holdout run` của `gate`."
+        source: CLAUDE.md
+        quote:
+          - "Holdout nằm trong `vault/`, chỉ module `gate` được đọc."
+          - "Không chạy holdout ngoài lệnh `fw holdout run` của `gate`."
+      - text: "Chỉ số chính là tỉ lệ thành công toàn task theo cờ thành công của SIMPLE (`check_success`); scorer chỉ dùng cho chỉ số theo bước."
+        source: docs/spec-v10-failure-to-data.md
+        quote: "tỉ lệ thành công toàn task theo **cờ thành công của SIMPLE** (`check_success`, so được với số công bố); scorer chỉ dùng cho chỉ số theo bước"
+
+  - id: tasks
+    title: {vi: "Task hai bàn và task bê khay", en: "The two-table task and the tray task"}
+    keywords:
+      vi: [task, hai task, task hai bàn, task khay, task bê khay, bê khay, khay, hai bàn, pickbetweentables, task nào, hành lang, linh kiện]
+      en: [task, tasks, two-table task, tray task, tray transfer, two tables, which task, corridor, parts]
+    lines:
+      - text: "Có hai task: task hai bàn của paper (gắp vật ở bàn này, đi sang bàn kia, đặt lên; dùng để tái tạo Ψ₀ và thí nghiệm HE-1) và task bê khay (từ DA-32; vòng Failure → Data đầy đủ chạy trên task này ở DA-34)."
+        source: CLAUDE.md
+        quote: "Có hai task: task hai bàn của paper (gắp vật ở bàn này, đi sang bàn kia, đặt lên; dùng để tái tạo Ψ₀ và thí nghiệm HE-1) và **task bê khay** (từ DA-32; vòng Failure → Data đầy đủ chạy trên task này ở DA-34)."
+      - text: "Task hai bàn là `G1WholebodyLocomotionPickBetweenTablesTeleop-v0`; Ψ₀ công bố 7/5/6 trên 10 lượt mỗi mức."
+        source: docs/spec-v10-failure-to-data.md
+        quote:
+          - "`G1WholebodyLocomotionPickBetweenTablesTeleop-v0`"
+          - "Ψ₀ công bố 7/5/6 trên 10 lượt mỗi mức"
+      - text: "Task khay: G1 bê khay 6 linh kiện bằng hai tay từ bàn A sang vùng đích trên bàn B."
+        source: docs/g0/tray/README.md
+        quote: "G1 bê khay 6 linh kiện bằng hai tay từ bàn A sang vùng đích trên bàn B"
+      - text: "Hành lang giữa hai bàn của task khay rộng 1,8 m trống."
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "| Hành lang | 1,8 m trống giữa hai bàn | |"
+
+  - id: console-pages
+    title: {vi: "Các trang của console", en: "The console pages"}
+    keywords:
+      vi: [console, trang, các trang, menu, trang nào, điều hướng, flywheel console, giao diện]
+      en: [console, pages, page, menu, navigation, which page, flywheel console, interface]
+    lines:
+      - text: "Bắt đầu: `#/tasks` chọn task, `#/home` tổng quan sáu stage."
+        source: docs/console/ui-spec.md
+        quote:
+          - "| Bắt đầu | `#/tasks` | Chọn task |"
+          - "| Bắt đầu | `#/home` | Tổng quan sáu stage |"
+      - text: "Dữ liệu: `#/data` danh mục, `#/egoflow` pipeline video người, `#/qa` chất lượng."
+        source: docs/console/ui-spec.md
+        quote:
+          - "| Dữ liệu | `#/data` | Danh mục |"
+          - "| Dữ liệu | `#/egoflow` | Pipeline video người |"
+          - "| Dữ liệu | `#/qa` | Chất lượng |"
+      - text: "Vận hành: `#/jobs` job, gồm máy, pipeline và nhập dữ liệu."
+        source: docs/console/ui-spec.md
+        quote: "| Vận hành | `#/jobs` | Job; gồm máy, pipeline và nhập dữ liệu |"
+      - text: "Thí nghiệm: `#/runs`, `#/eval`, `#/sim` cho train, đánh giá, thư viện mô phỏng."
+        source: docs/console/ui-spec.md
+        quote: "| Thí nghiệm | `#/runs`, `#/eval`, `#/sim`, `#/sim/:i` | Train, đánh giá, thư viện mô phỏng |"
+      - text: "Failure → Data: `#/base`, `#/diagnose`, `#/loop`, `#/follow` cho baseline, chẩn đoán, vòng, ca đối chiếu."
+        source: docs/console/ui-spec.md
+        quote: "| Failure → Data | `#/base`, `#/diagnose`, `#/loop`, `#/follow` | Baseline, chẩn đoán, vòng, ca đối chiếu |"
+      - text: "Kế hoạch & báo cáo: `#/design`, `#/cost`, `#/report` cho thiết kế, chi phí, báo cáo."
+        source: docs/console/ui-spec.md
+        quote: "| Kế hoạch & báo cáo | `#/design`, `#/cost`, `#/report` | Thiết kế, chi phí, báo cáo |"
+
+  - id: team-roles
+    title: {vi: "Phân công trong đội", en: "Team roles"}
+    needs_po_review: true
+    keywords:
+      vi: [phân công, ai làm, ai làm gì, vai trò, đội, thành viên, người phụ trách, scrum master, product owner, chia việc]
+      en: [team, roles, who does what, who is responsible, members, owner, scrum master, product owner]
+    lines:
+      - text: "Phân công theo 07 mục 2.0: Long (nhân, làn Vòng), Châu (làn Đánh giá); Hiếu làm phần còn lại, dữ liệu robot và vai Scrum Master, egocentric và Agent QA/QC, làm cùng Claude, và duyệt cuối."
+        source: CLAUDE.md
+        quote: "Phân công theo 07 mục 2.0: Long (nhân, làn Vòng), Châu (làn Đánh giá); Hiếu làm phần còn lại, dữ liệu robot và vai Scrum Master (thay Thông từ 3/11/2026, 07 bản 1.6), egocentric và Agent QA/QC (thay Hưng từ 6/11/2026, 07 bản 1.9), làm cùng Claude, và duyệt cuối."
+      - text: "Long: nhân và Vòng quyết định (hợp đồng, kho, bộ giả, CLI, test e2e, công cụ repo và CI; RunPlan, runner, decide, acquisition, gate, holdout, sổ chi phí, báo cáo)."
+        source: docs/product/07-team-workflow.md
+        quote: "**Nhân và Vòng quyết định**: hợp đồng, kho, bộ giả, CLI, test e2e, công cụ repo và CI; RunPlan, runner, decide, acquisition, gate, holdout, sổ chi phí, báo cáo"
+      - text: "Châu: Đánh giá (tập điều kiện và chia tập, TaskDefinition và scorer của task hai bàn, chuỗi chẩn đoán, quy lỗi về stage, evidence card)."
+        source: docs/product/07-team-workflow.md
+        quote: "**Đánh giá**: tập điều kiện và chia tập, TaskDefinition và scorer của task hai bàn, chuỗi chẩn đoán, phát hiện lỗi train và offline, quy lỗi về stage, evidence card"
+      - text: "Hiếu: phần còn lại (SIMPLE, Ψ₀, mọi job GPU, thí nghiệm HE, thiết bị bàn phím, sinh tự động S1 và S2, probe; tài liệu; duyệt và merge)."
+        source: docs/product/07-team-workflow.md
+        quote: "**Phần còn lại**: SIMPLE, Ψ₀, ACT, DP, mọi job GPU, thí nghiệm HE, thiết bị bàn phím, sinh tự động S1 và S2, probe; tài liệu, website; duyệt và merge"
+      - text: "Hiếu là người duyệt và merge duy nhất."
+        source: CLAUDE.md
+        quote: "Hiếu là người duyệt và merge duy nhất"
