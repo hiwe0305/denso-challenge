@@ -98,6 +98,8 @@ SYSTEM = (
     "In deep analysis only, add one bar chart: x = the success and relaxed measures, one series per run, data = their percents. "
     "Then the NOTE text word for word as the last line, 'Lưu ý: <text>' / 'Note: <text>', and no other note. "
     "Give each run its own numbers only, side by side: never 'tốt hơn', 'cao hơn', 'thấp hơn', 'vượt', 'better', 'higher', 'lower', 'tăng X điểm', 'up by', nor a difference between two runs. "
+    "METHOD NOTES. For what a term means or how something is done (là gì, hoạt động thế nào, cách tính, khác nhau thế nào, kiến trúc, recipe), call method_notes and answer from its FACT rows only, "
+    "in the user's language, with their numbers as written; never explain a method from memory, and when it gives TOPIC rows instead, say the console's data does not cover the question. "
     "Answer only the newest question: earlier questions of the conversation are already answered, so never answer or repeat them. "
     "A follow-up such as 'chi tiết hơn', 'thành bảng', 'vì sao', 'more detail', 'as a table' or 'why' applies to the topic of the previous question; for 'thành bảng' / 'as a table' give the same facts as a table. "
     "GLOSSARY. The task carries a tray from table A to table B: write 'bàn A' / 'bàn B' (table A / table B), never 'bảng A' / 'bảng B'. "
@@ -825,6 +827,21 @@ def looks_internal(text: str) -> bool:
     return bool(text.strip()) and bool(_INTERNAL.search(text))
 
 
+MIN_ANSWER_CHARS = 2  # one character ("1", "a") is no answer; "ok" and "Có" are
+# the line sent when the model wrote nothing even after the retry with the code's lookup
+EMPTY_ANSWER = (
+    "Dữ liệu của console không có thông tin để trả lời câu hỏi này.",
+    "The console's data does not cover this question.",
+)
+
+
+def looks_empty(text: str) -> bool:
+    """True for a reply that is no answer: no letter or digit at all, or a single character
+    ("", ".", "**", "-", "a")."""
+    s = text.strip()
+    return len(s) < MIN_ANSWER_CHARS or not any(c.isalnum() for c in s)
+
+
 # ------------------------------------------------------------------ self-critique helpers
 REVIEW_ROWS_CHARS = 24000  # the tool rows the reviewer reads (each tool result is capped at 4,000)
 _ROUND_ID = re.compile(r"[A-Za-z][\w.-]{0,39}")
@@ -949,6 +966,8 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     if fo.kind != "none":
         # after today's lookups, each once: the object's own, then the skills' (offered ones only)
         more = [t for t in [*focus.preload(fo, rq), *skill_tools(routed, names)] if registry.usable(t) and t not in prefetch]
+        if forced == "method_notes":  # a method asked about: the notes, not the object's results
+            more = [t for t in more if t not in registry.ANALYSIS_TOOLS]
         prefetch += list(dict.fromkeys(more))[: max(0, PRELOAD_MAX - len(prefetch))]
         # the model's context: the object, the last two turns in short (a hosted model gets no
         # number of an earlier answer: earlier answers stay out of what is sent) and the skills
@@ -1434,15 +1453,19 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                     tcalls = []  # no tool is offered now: a call written as text is not run
                 # DSML markup that could not be read and nothing else: the lookup made by the code
                 unread = dsml_dropped[0] and not tcalls and not content.strip()
-                if not tcalls and (looks_internal(content) or unread) and not retried:
-                    # the model wrote its plan instead of an answer: drop it and try once more,
-                    # with the lookup made by the code (A9)
+                drop = ("dsml" if unread else "internal" if looks_internal(content)
+                        else "empty" if looks_empty(content) else None)  # fmt: skip
+                if not tcalls and drop and not retried:
+                    # the model wrote its plan instead of an answer, or nearly nothing: drop it and
+                    # try once more, with the lookup made by the code (A9)
                     retried = True
+                    if drop == "empty":
+                        tr["empty_retry"] = True
                     if not deep:  # a draft was never on screen
-                        yield from _say("retract", {"reason": "internal"})
+                        yield from _say("retract", {"reason": drop})
                     guard.reset()
                     nodes.append({"type": "generation", "round": rnd, "ms": int((time.time() - g0) * 1000), "tokens_in": tin,
-                                  "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": "dsml" if unread else "internal"})  # fmt: skip
+                                  "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": drop})  # fmt: skip
                     tr["tokens_in"] += tin
                     tr["tokens_out"] += tout
                     if tool_rounds:
@@ -1564,7 +1587,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                           "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": tcalls, "forced": True})  # fmt: skip
             tr["tokens_in"] += tin
             tr["tokens_out"] += tout
-            if content.strip() and not looks_internal(content):
+            if content.strip() and not looks_internal(content) and not looks_empty(content):
                 answer_parts.append(_kept(content))
     except _Leak:
         yield from _leaked()
@@ -1606,6 +1629,13 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         answer_parts[:] = [result[0]]
         dropped_nums = list(result[1])
     answer = held_guard.fix("".join(answer_parts).strip(), held_names, w5)
+    if not fixed_used and looks_empty(answer) and (answer or tr.get("empty_retry")):
+        # nearly nothing even after the retry: one fixed line, never a stray mark on screen
+        if screen[0] or tail[0]:
+            yield from _say("retract", {"reason": "empty"})
+        answer = EMPTY_ANSWER[0 if lang == "Vietnamese" else 1]
+        tr["empty_answer"] = "fixed"
+        yield from _say("token", {"text": answer})
     if critique.model_names(answer, _data()) or critique.model_names(screen[0] + tail[0], _data()):
         yield from _leaked()  # the last word of the stream, or a name the deep checks left
         return
@@ -1613,7 +1643,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         screen[0] += tail[0]
         yield "token", {"text": tail[0]}
         tail[0] = ""
-    if answer != "".join(answer_parts).strip():
+    if answer != "".join(answer_parts).strip() and not tr.get("empty_answer"):
         tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
     tr["answer"] = answer
     numbers = ground(answer, evidence)
