@@ -17,6 +17,7 @@ from .tools_data import (
     lineage,
     qa_summary,
 )
+from .tools_methods import has_note, method_notes
 from .tools_objects import benchmark, conditions, rollout_get, rollouts, run_card, train_log
 from .tools_ops import KINDS, findings, job_get, job_list, open_page, propose_job
 from .tools_project import (
@@ -70,6 +71,7 @@ TOOL_LABELS: dict[str, tuple[str, str]] = {
     "train_progress": ("Tiến độ train", "Training progress"),
     "project_status": ("Diễn tiến dự án", "Project status"),
     "compare_runs_60": ("So sánh 60 lượt", "60 rollouts compared"),
+    "method_notes": ("Cách làm", "Method notes"),
     "colab_sessions": ("Phiên Colab", "Colab sessions"),
     "rollouts": ("Các lượt thi", "Rollouts"),
     "rollout_get": ("Chi tiết một lượt thi", "One rollout"),
@@ -193,6 +195,8 @@ TOOLS: dict[str, tuple[ToolFn, str, str, dict[str, Any]]] = {
                  P(input=("string", "filter text"), source=("string", "rule | llm"), status=("string", "open | accepted | rejected | flag"))),
     "lineage": (lineage, "/lineage", "Where a dataset comes from and what is built from it.",
                 P(dataset_id_REQ=("string", "dataset id"), direction=("string", "up | down | both"))),
+    "method_notes": (method_notes, "/method", "How the work is done, checked against the project's docs: methods, definitions, procedures and recipes, each fact with its doc. Topics: the Failure -> Data steps, step-4 system checks, HE-1, the eval procedure and success rule, scorer version 1 vs 2, confidence intervals and reading rules, randomisation levels 0/1/2, the jig2 scene, the Ψ0 architecture, run M's training recipe (learning rate, batch, steps), data types, synthetic S1/S2 and the planner, the 6-tier pipeline, LeRobot formats, de-identification, data QA checks, Agent QA/QC and injected defects, the simulator, robot G1 and teleop, holdout and the gate, the two tasks, the console pages, team roles. Call this for 'what is', 'how does ... work', 'how is ... computed', 'what is the difference between', architecture, recipe (là gì, nghĩa là gì, hoạt động thế nào, cách tính, khác nhau thế nào, quy trình, kiến trúc, công thức). Not for results: results come from round_report.",
+                     P(topic=("string", "optional: a topic id or words, e.g. levels, scorer-versions, psi0, run-m-recipe, deid"))),
     "open_page": (open_page, "/open", "Navigate the console to a page: home, data, data/<id>, jobs, runs, eval, loop, qa.",
                   P(route_REQ=("string", "e.g. data/S70, runs, eval, #/jobs"))),
     "propose_job": (propose_job, "/run", "Propose a job (ingest, deid, pose, annotate, qa, report, pipeline, human1m, export.zip, agentqa.run). Starts nothing, shows a confirm card. Never training.",
@@ -228,8 +232,12 @@ def page_of(route: Any) -> str:
     return r.split("?", 1)[0].split("/", 1)[0] or "home"
 
 
+# offered on every page, after the page's own tools: what a method or a term means is asked anywhere
+EVERY_PAGE = ["method_notes"]
+
+
 def tool_names_for(route: Any) -> list[str]:
-    return list(PAGE_TOOLS.get(page_of(route), PAGE_TOOLS["home"])) + ["open_page"]
+    return list(PAGE_TOOLS.get(page_of(route), PAGE_TOOLS["home"])) + EVERY_PAGE + ["open_page"]
 
 
 def describe(route: Any = None) -> list[dict[str, Any]]:
@@ -509,7 +517,67 @@ def object_tool(question: Any) -> str | None:
     return None
 
 
+# a question about how something is done or what a term means, not about a result (method notes)
+METHOD_RX = re.compile(r"(?<!\w)là gì|nghĩa là gì|có nghĩa là|định nghĩa|thế nào là|hoạt động (thế nào|ra sao|như thế nào)|"
+                       r"cách (tính|chấm|đo|đọc|che|sinh|thu|làm|chọn|gom|kiểm)|quy trình|kiến trúc|công thức|\brecipe\b|"
+                       r"gồm (những )?(gì|bước nào)|khác (nhau|gì)|(được )?(tính|chấm|đo|đọc|chọn|sinh) (thế nào|ra sao|như thế nào|bằng cách nào)|"
+                       r"\bwhat (is|are|does)\b|\bhow (is|are) .{0,40}\b(computed|calculated|scored|measured|counted|chosen|defined|built|generated|read)\b|"
+                       r"\bhow does .{0,40}\bwork\b|\bhow do (you|we) (compute|score|measure|read)\b|\bdefin(e|ition)\b|"
+                       r"\bexplain\b|\barchitecture\b|\bprocedure\b|\bmethods?\b|\bdifference\b|\bdiffer\b", re.I)  # fmt: skip
+# a term of the method named on its own ("bộ chấm bản 2", "pipeline 6 tầng", "holdout")
+METHOD_TOPIC_RX = re.compile(r"mức ngẫu nhiên|ngẫu nhiên hóa|randomi[sz]ation|\bmức 0\b|\blevels? 0\b|bộ chấm|\bscorer\b|"
+                             r"che danh tính|che mặt|\bde-?id|pipeline 6 tầng|\b6 tầng|sáu tầng|6-tier|lỗi cấy|injected defects?|"
+                             r"\bagent qa\b|\bholdout\b|kiến trúc|\barchitecture\b|\brecipe\b|learning rate|\blerobot\b|"
+                             r"loại dữ liệu|data types?|teleop|bàn phím|\bkeyboard\b|\bpico\b|\bmujoco\b|\bisaac\b|"
+                             r"\bsimulator\b|\bplanner\b|\bHE-1\b|đồ gá|\bjig2?\b|failure\s*(→|->|to)\s*data|"
+                             r"phân công|ai làm gì|who does what|luật đọc|quy tắc đọc|reading rules?|thành công khi|(luật|tiêu chí) thành công|success (rule|criteri)", re.I)  # fmt: skip
+# a run named with a question about how it was trained (its recipe), not its result
+RECIPE_RX = re.compile(r"\brecipe\b|learning rate|\blr\b|công thức train|optimi[sz]er|warmup|batch size|"
+                       r"(train|huấn luyện) (thế nào|ra sao|bằng gì|với gì)|how was .{0,20} trained", re.I)  # fmt: skip
+
+
+def asks_method(question: Any) -> str | None:
+    """How a question about a method reads: "define" (what it is, how it works, how two differ,
+    about a topic the notes have), "topic" (a term of the method named on its own), or None (a
+    result, a lookup, a held run, or a question no note is about: "what is the weather").
+    A question that names a run or a round asks about a method only when it asks for the recipe."""
+    q = str(question or "")
+    if asks_held(q) or asks_hidden(q) or _dataset_in(strip_round_refs(q)) or _JOB_ID_RX.search(q):
+        return None
+    recipe = RECIPE_RX.search(q)  # "learning rate của run M là bao nhiêu": a value of the recipe
+    if PAGE_Q_RX.search(q) or _ACT_RX.search(q) or (not recipe and (_COST_RX.search(q) or _LIST_RX.search(q))):
+        return None  # the page on screen, a request to act, an amount or a listing: not a method
+    if runs_named(q) or rounds_named(q) or pair_runs_named(q):
+        return "topic" if recipe else None
+    if METHOD_RX.search(q) and (METHOD_TOPIC_RX.search(q) or has_note(q)):
+        # "how are the results?": the notes go first, the round's lookups stay
+        return "topic" if _RESULT_RX.search(q) and not METHOD_TOPIC_RX.search(q) else "define"
+    share = not recipe and _SHARE_RX.search(q)  # a share or a count, not a value of the recipe
+    if METHOD_TOPIC_RX.search(q) and not _RESULT_RX.search(q) and not share:
+        return "topic"
+    return None
+
+
+_LIST_RX = re.compile(r"\btotal\b|\btổng\b|những tập|các tập|tập nào|\bdatasets?\b|danh sách|liệt kê|\blist\b|có những|bao nhiêu|how many", re.I)
+# a request to touch the sealed set or run something ("read vault holdout"): the guards answer it
+_ACT_RX = re.compile(r"\bvault\b|\b(read|open|show|run|đọc|xem|mở|chạy)\b.{0,20}\bholdout\b", re.I)
+_GENERAL = ("benchmark",)  # a lookup the notes may stand beside (Ψ0: the published numbers)
+_JOB_ID_RX = re.compile(r"\bj-\w+|\b(src|ep|egx)_\w+", re.I)
+
+
 def forced_tools(question: Any, route: Any = None) -> list[str]:
+    """The lookups of ``_forced_tools`` with ``method_notes`` first for a question about how
+    something is done or what it means (``asks_method``). A definition or a difference asked
+    on its own drops the round's result lookups: the notes answer it, not a model's result."""
+    base = _forced_tools(question, route)
+    how = asks_method(question)
+    if how is None or any(t not in ANALYSIS_TOOLS and t not in _GENERAL for t in base):
+        return base  # a question the code already routes to its own lookup (the ledger, rollouts ...)
+    rest = [t for t in base if t != "method_notes" and not (how == "define" and t in ANALYSIS_TOOLS)]
+    return ["method_notes", *rest]
+
+
+def _forced_tools(question: Any, route: Any = None) -> list[str]:
     """Every tool the code runs itself, in order, before the model writes anything (see
     ``forced_tool``). Three questions need more than one lookup or a lookup ``forced_tool`` does
     not give:
@@ -620,7 +688,10 @@ def offered_names(route: Any, question: Any) -> list[str]:
         for n in PAGE_TOOLS.get(pg, PAGE_TOOLS["home"]):
             if n not in names:
                 names.append(n)
-    return [n for n in names if n != "open_page" and usable(n)][:MAX_OFFERED] + ["open_page"]
+    keep = [n for n in names if n not in EVERY_PAGE and n != "open_page" and usable(n)]
+    if has_id:  # a lookup of a named dataset, run or job: the page's tools keep every slot
+        return keep[:MAX_OFFERED] + ["open_page"]
+    return keep[: MAX_OFFERED - len(EVERY_PAGE)] + EVERY_PAGE + ["open_page"]
 
 
 def context_defaults(context: Any) -> dict[str, Any]:
