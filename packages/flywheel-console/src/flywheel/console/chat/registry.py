@@ -539,7 +539,9 @@ METHOD_RX = re.compile(r"(?<!\w)là gì|nghĩa là gì|có nghĩa là|định ng
                        r"\bhow does .{0,40}\bwork\b|\bhow do (you|we) (compute|score|measure|read)\b|\bdefin(e|ition)\b|"
                        r"\bexplain\b|\barchitecture\b|\bprocedure\b|\bmethods?\b|\bdifference\b|\bdiffer\b", re.I)  # fmt: skip
 # a term of the method named on its own ("bộ chấm bản 2", "pipeline 6 tầng", "holdout")
-METHOD_TOPIC_RX = re.compile(r"mức ngẫu nhiên|ngẫu nhiên hóa|randomi[sz]ation|\bmức 0\b|\blevels? 0\b|bộ chấm|\bscorer\b|"
+# a randomisation level: "mức 1", "level 2", "levels 1 and 2", "L1, L2" (L only in a pair), never "mức 0,8"
+_LEVEL = r"\b(mức|levels?) [0-2]\b(?![.,]\d)|\bL[0-2] ?(,|/|&|và|and) ?L[0-2]\b"
+METHOD_TOPIC_RX = re.compile(r"mức ngẫu nhiên|ngẫu nhiên hóa|randomi[sz]ation|" + _LEVEL + r"|bộ chấm|\bscorer\b|"
                              r"che danh tính|che mặt|\bde-?id|pipeline 6 tầng|\b6 tầng|sáu tầng|6-tier|lỗi cấy|injected defects?|"
                              r"\bagent qa\b|\bholdout\b|kiến trúc|\barchitecture\b|\brecipe\b|learning rate|\blerobot\b|"
                              r"loại dữ liệu|data types?|teleop|bàn phím|\bkeyboard\b|\bpico\b|\bmujoco\b|\bisaac\b|"
@@ -550,14 +552,20 @@ METHOD_TOPIC_RX = re.compile(r"mức ngẫu nhiên|ngẫu nhiên hóa|randomi[sz
 # a run named with a question about how it was trained (its recipe), not its result
 RECIPE_RX = re.compile(r"\brecipe\b|learning rate|\blr\b|công thức train|optimi[sz]er|warmup|batch size|"
                        r"(train|huấn luyện) (thế nào|ra sao|bằng gì|với gì)|how was .{0,20} trained", re.I)  # fmt: skip
+# what a term is, asked beside a run, round or pair ("Level 1, 2 trong kết quả eval của run M là gì?",
+# live 1/12/2026): narrower than METHOD_RX, so "run M khác run C_70 thế nào" stays a result
+TERM_RX = re.compile(r"(?<!\w)là gì|nghĩa là gì|có nghĩa là|định nghĩa|thế nào là|gồm (những )?(gì|bước nào)|"
+                     r"(khó|dễ|khác) hơn .{0,40}ở (chỗ|điểm) nào|khác (nhau )?ở (chỗ|điểm) nào|"
+                     r"\bwhat (is|are)\b|\bmeans?\b|\bdefin(e|ition)\b", re.I)  # fmt: skip
 
 
 def asks_method(question: Any) -> str | None:
     """How a question about a method reads: "define" (what it is, how it works, how two differ,
     about a topic the notes have), "topic" (a term of the method named on its own), or None (a
     result, a lookup, a held run, or a question no note is about: "what is the weather").
-    A question that names a run asks about a method only when it asks for the recipe; one that
-    names a round, also when it asks what a term of the method is ("cảnh đồ gá jig2 là gì")."""
+    A question that names a run, round or pair asks about a method when it asks for the recipe
+    or what a term of the method is ("mức 1, 2 trong eval của run M là gì"): a mixed question,
+    the notes first, then the run's lookups; a round, also "cảnh đồ gá jig2 là gì"."""
     q = str(question or "")
     if asks_held(q) or asks_hidden(q) or _JOB_ID_RX.search(q) or NEXT_RX.search(q):
         return None
@@ -569,13 +577,16 @@ def asks_method(question: Any) -> str | None:
     recipe = RECIPE_RX.search(q) or HW_RX.search(q) or CU_HOW_RX.search(q)
     if PAGE_Q_RX.search(q) or _ACT_RX.search(q) or (not recipe and (_COST_RX.search(q) or _LIST_RX.search(q))):
         return None  # the page on screen, a request to act, an amount or a listing: not a method
+    # a term of the method asked about beside a named run (has_note is no test here: "run M" is
+    # itself a keyword of the run-m-recipe note)
+    term = TERM_RX.search(q) and METHOD_TOPIC_RX.search(q)
     if runs_named(q) or pair_runs_named(q):
-        return "topic" if recipe else None
+        return "topic" if recipe or term else None
     if rounds_named(q):
         # a round named by its scene ("cảnh đồ gá jig2 là gì") in a question about a method: the
         # notes first, the round's lookups after; a result of the round stays the round's
         what = METHOD_RX.search(q) and METHOD_TOPIC_RX.search(q) and not _RESULT_RX.search(q)
-        return "topic" if recipe or what else None
+        return "topic" if recipe or what or term else None
     if CU_HOW_RX.search(q):
         return "topic"  # how the Colab cost is counted: the notes, the ledger may follow
     if METHOD_RX.search(q) and (METHOD_TOPIC_RX.search(q) or has_note(q)):
@@ -610,6 +621,9 @@ def forced_tools(question: Any, route: Any = None) -> list[str]:
     if how is None or any(t not in ANALYSIS_TOOLS and t not in _GENERAL for t in base):
         return base  # a question the code already routes to its own lookup (the ledger, rollouts ...)
     rest = [t for t in base if t != "method_notes" and not (how == "define" and t in ANALYSIS_TOOLS)]
+    q = str(question or "")
+    if how == "topic" and not rest and (runs_named(q) or pair_runs_named(q)):
+        rest = ["round_report"]  # a mixed question ("... checkpoint run M"): the run's results follow the notes
     return ["method_notes", *rest]
 
 
