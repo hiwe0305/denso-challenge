@@ -986,7 +986,8 @@ def _place_rows(lang: str = "vi", total: bool = True) -> list[str]:
 
     dists = [3.55, 4.16, 4.39, 4.46] + [6.0] * 13 + [8.0] * 6 + [12.0] * 5
     rows = distance_bands(Say(lang), [{"dist_cm": d, "success": False} for d in dists], "M")
-    return ["ROLLOUTS | run=M | matching=28", *rows] if total else rows
+    label = "Đặt lệch" if lang == "vi" else "Misplaced"
+    return [f"ROLLOUTS | run=M | failure={label} | matching=28", *rows] if total else rows
 
 
 def test_distance_sets_read_the_band_rows() -> None:
@@ -1123,3 +1124,10 @@ def test_a_no_change_point_is_not_counted_nor_sent_to_the_revise(idx: ConsolePat
     revise_msg = next(c for k, c in calls if k == "revise")[-1]["content"]
     assert "M khác cảnh" not in revise_msg and "Không cần sửa" not in revise_msg
     assert "M khác cảnh" not in json.dumps(crit.get("view"), ensure_ascii=False)
+
+
+def test_final_distance_check_uses_only_the_named_population() -> None:
+    rows = ["\n".join(_place_rows())]
+    assert critique.scoped_distance_all("Run M: cả 28 lượt đặt lệch đều trên 5 cm.", rows)
+    assert not critique.scoped_distance_all("Run M: mọi lượt khay nghiêng đều trên 5 cm.", rows)
+    assert not critique.scoped_distance_all("Mức 2: mọi lượt đặt lệch đều trên 5 cm.", rows)

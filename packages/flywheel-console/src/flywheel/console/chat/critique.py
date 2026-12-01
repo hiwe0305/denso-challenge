@@ -423,11 +423,17 @@ def _failure_fractions(answer: str, rows: list[str], runs: list[str], lang: str)
                 if label in {"run", "scope", "failed", "n"} or not expected.isdecimal():
                     continue
                 pattern = rf"(?<!\w){re.escape(label)}\s*[:(]?\s*(\d+)\s*/\s*(\d+)(?!\d)"
-                match = re.search(pattern, sentence.replace("*", ""), re.I)
+                plain = sentence.replace("*", "")
+                match = re.search(pattern, plain, re.I)
                 if not match:
                     continue
                 count, total = match.groups()
-                if count == expected and total in {facts.get("failed"), facts.get("n")}:
+                # A directly qualified denominator must use the corresponding population.
+                suffix = plain[match.end():]
+                denominators = {facts.get("failed"), facts.get("n")}
+                if re.match(r"\s*\)?\s*(?:lượt hỏng|failed rollouts|failures)\b", suffix, re.I):
+                    denominators = {facts.get("failed")}
+                if count == expected and total in denominators:
                     continue
                 fix = (
                     f"{label}: {expected}/{facts.get('failed')} lượt hỏng hoặc "
@@ -1140,6 +1146,32 @@ def distance_sets(rows: Iterable[str]) -> list[dict[float, int]]:
         d = {hi: sum(n for h, n in bands if h is not None and h <= hi + 1e-9) for hi, _ in bands if hi is not None}
         d[float("inf")] = sum(n for _, n in bands)
         out.append(d)
+    return out
+
+
+def scoped_distance_all(answer: str, rows: Iterable[str], *, lang: str = "vi") -> list[Issue]:
+    """Only reject claims about the population the rollouts tool actually filtered."""
+    out: list[Issue] = []
+    for result in rows:
+        lines = result.splitlines()
+        head = next((line for line in lines if line.startswith("ROLLOUTS |")), "")
+        filters = dict(_cells(head))
+        run, label = filters.get("run"), filters.get("failure")
+        if not run or "," in run or not label or filters.get("seed") or filters.get("repeat"):
+            continue
+        bands = "\n".join(line for line in lines if line.startswith("DISTANCE_BAND |"))
+        for issue in distance_all(answer, [bands], lang=lang):
+            claim = str(issue["claim"])
+            line = str(issue["line"])
+            if not re.search(rf"(?<!\w){re.escape(label)}(?!\w)", claim, re.I):
+                continue
+            named = objects_in(line, known_runs(), _NONE)
+            if named["runs"] and named["runs"] != [run]:
+                continue
+            if named["levels"] != ([filters["level"]] if filters.get("level") else []):
+                continue
+            if issue not in out:
+                out.append(issue)
     return out
 
 

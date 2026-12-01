@@ -2016,7 +2016,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         yield "step", {"kind": "checks", "issues": len(num_issues) + len(others), "view": view}
     # A distance claim can be contradicted even though all its literals occur in the evidence.
     if answer and not fixed_used:
-        distance_issues = critique.distance_all(answer, evidence, lang=lg)
+        distance_issues = critique.scoped_distance_all(answer, evidence, lang=lg)
         if distance_issues:
             claims = {str(i["claim"]) for i in distance_issues}
             kept, dropped = drop_sentences(answer, lambda sentence, _: any(c in sentence for c in claims))
