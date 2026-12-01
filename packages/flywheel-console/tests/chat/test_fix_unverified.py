@@ -306,3 +306,23 @@ def test_a_derived_percent_gets_no_fix_pass(idx: ConsolePaths, monkeypatch: pyte
     answer = f"{HEAD} Tức là 31/90 lượt hỏng (34,4 %).\n{L1}"
     evs, kinds, rec = _turn(idx, monkeypatch, answer)
     assert "fix" not in kinds and "fix_unverified" not in rec and evs[-1][1]["unverified"] == []
+
+
+# ------------------------------------------------------------------ 6. list ordinals (live 1/12/2026)
+def test_a_list_marker_is_a_label() -> None:
+    text = "Các bước:\n6. **Bước đặt khay**: lệch 20/31.\n  1) tiếp cận\n12) nhả khay"
+    assert label_numbers(text) == ["6", "1", "12"]
+    assert [n["text"] for n in llm.ground(text, ROWS) if not n["grounded"]] == []
+    # a number in prose, or a list number not at the start of a line, is no marker
+    assert label_numbers("Kiến trúc 3 tầng. Xem mục 6. Bước sau.") == []
+    assert [n["text"] for n in llm.ground("- Kiến trúc 4 tầng.", ROWS) if not n["grounded"]] == ["4"]
+
+
+def test_a_count_in_prose_the_rows_lack_loses_only_its_number(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live 1/12/2026: "kiến trúc 3 tầng" was rewritten without the 3; the code keeps that
+    rewritten sentence (nothing left unverified) and drops nothing."""
+    first = f"{FIXED}\n- Pipeline có kiến trúc 4 tầng, đọc từ dữ liệu tra cứu."
+    fixed = f"{FIXED}\n- Pipeline có kiến trúc nhiều tầng, đọc từ dữ liệu tra cứu."
+    evs, kinds, rec = _turn(idx, monkeypatch, first, fixed)
+    assert kinds[-1] == "fix" and rec["fix_unverified"] == {"before": ["4"], "after": [], "dropped_sentences": 0}
+    assert _shown(evs) == rec["answer"] == fixed and evs[-1][1]["unverified"] == []

@@ -181,6 +181,8 @@ _LABEL_RX = re.compile(
 _LABEL_MORE = re.compile(r"(\d{1,3})(?![.,]?\d|\s?[%/])")
 # a level or step number up to this needs no row: the task's levels and steps are few
 LABEL_MAX = 12
+# the marker of a numbered list item at the start of a line: "6. **Bước …**", "1) …"
+_ORDINAL_RX = re.compile(r"^[ \t]*(\d{1,3})[.)](?=[ \t])", re.M)
 
 
 def _row_label(n: int, rows: list[str]) -> bool:
@@ -196,6 +198,7 @@ def label_numbers(text: str, question: str = "", rows: Iterable[str] = ()) -> li
     - a confidence level (80, 90, 95 or 99 %) next to CI, Wilson, khoảng / độ tin cậy or confidence;
     - a number right after mức, level, bước, step, vòng, round, lượt lặp or repeat (or a list of
       them joined by và / and / – / đến), when it is at most ``LABEL_MAX`` or a row names it so;
+    - the marker of a numbered list item at the start of a line ("6. **Bước …**", "1) …");
     - a number whose value the question has.
 
     Narrow on purpose: a fraction, a percent or a number with a unit after a label word is never
@@ -208,6 +211,7 @@ def label_numbers(text: str, question: str = "", rows: Iterable[str] = ()) -> li
         for tok in [m.group(1), *_LABEL_MORE.findall(m.group(2) or "")]:
             if int(tok) <= LABEL_MAX or _row_label(int(tok), rows):
                 out.append(tok)
+    out += _ORDINAL_RX.findall(text)
     asked = {(v, p) for t in numbers_any(question) for v, p, _ in readings(t)}
     if asked:
         out += [t for t in numbers_any(text) if any((v, p) in asked for v, p, _ in readings(t))]
