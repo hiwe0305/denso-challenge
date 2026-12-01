@@ -557,6 +557,11 @@ RECIPE_RX = re.compile(r"\brecipe\b|learning rate|\blr\b|công thức train|opti
 TERM_RX = re.compile(r"(?<!\w)là gì|nghĩa là gì|có nghĩa là|định nghĩa|thế nào là|gồm (những )?(gì|bước nào)|"
                      r"(khó|dễ|khác) hơn .{0,40}ở (chỗ|điểm) nào|khác (nhau )?ở (chỗ|điểm) nào|"
                      r"\bwhat (is|are)\b|\bmeans?\b|\bdefin(e|ition)\b", re.I)  # fmt: skip
+# why one way of working was chosen over another ("Vì sao chọn sinh dữ liệu synthetic thay vì thu
+# thêm teleop?", live 1/12/2026): a method choice, not why a run fails
+CHOICE_RX = re.compile(r"(vì sao|tại sao|sao lại|lý do) (lại )?(chọn|dùng|sinh|thu|lấy|làm|đi theo)\b.{0,80}"
+                       r"(thay vì|thay cho|mà không|chứ không|hơn là)|"
+                       r"\bwhy (choose|chose|use|used|pick|picked|generate|go with|collect)\b.{0,80}\b(instead of|rather than)\b", re.I)  # fmt: skip
 
 
 def asks_method(question: Any) -> str | None:
@@ -580,6 +585,8 @@ def asks_method(question: Any) -> str | None:
     # a term of the method asked about beside a named run (has_note is no test here: "run M" is
     # itself a keyword of the run-m-recipe note)
     term = TERM_RX.search(q) and METHOD_TOPIC_RX.search(q)
+    if CHOICE_RX.search(q) and (METHOD_TOPIC_RX.search(q) or has_note(strip_round_refs(q))):
+        return "topic"  # why X instead of Y: the notes first, the round's lookups after
     if runs_named(q) or pair_runs_named(q):
         return "topic" if recipe or term else None
     if rounds_named(q):

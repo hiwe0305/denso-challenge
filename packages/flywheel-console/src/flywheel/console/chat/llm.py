@@ -824,11 +824,23 @@ _INTERNAL = re.compile(
     r"\b(i'?ll|i will|let me|need to|should|so) (call|check the tool|look up)\b",
     re.I,
 )
+# ... a registered tool named as code ("gọi `method_notes`", "method_notes()") or a phrase that
+# makes a call (live 1/12/2026: "(Gọi tra cứu.) ... Cuối cùng gọi `method_notes`" was shipped)
+_TOOL_CALL = re.compile(
+    r"`(" + "|".join(map(re.escape, registry.TOOLS)) + r")`|\b(" + "|".join(map(re.escape, registry.TOOLS)) + r")\s*\(|"
+    r"\(gọi tra cứu|\bgọi `|\btôi tra |tra thêm ghi chú|\bcalling `",
+    re.I,
+)
+# the reply begins mid-thought: "...để tránh suy diễn" continues reasoning the user never saw
+_CONTINUED = re.compile(r"\s*(?:\.\.\.|…)\s*(\w)")
 
 
 def looks_internal(text: str) -> bool:
     """True for a reply that reads as the model's reasoning about tools, not an answer."""
-    return bool(text.strip()) and bool(_INTERNAL.search(text))
+    if not text.strip():
+        return False
+    m = _CONTINUED.match(text)
+    return bool(_INTERNAL.search(text) or _TOOL_CALL.search(text) or (m and m.group(1).islower()))
 
 
 MIN_ANSWER_CHARS = 2  # one character ("1", "a") is no answer; "ok" and "Có" are
@@ -1500,9 +1512,11 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
                                   "tokens_out": tout, "content": _safe(content)[:500], "tool_calls": [], "dropped": drop})  # fmt: skip
                     tr["tokens_in"] += tin
                     tr["tokens_out"] += tout
-                    if drop == "general" and "method_notes" not in prefetch and registry.usable("method_notes"):
+                    # a plan to read the notes, or a method question, written as the answer: the code reads them
+                    plan_notes = drop == "internal" and (registry.asks_method(rq) is not None or "method_notes" in content)
+                    if (drop == "general" or plan_notes) and "method_notes" not in prefetch and registry.usable("method_notes"):
                         # about the project from memory: the code reads the notes, the model answers from them
-                        msgs.append({"role": "user", "content": NO_GENERAL})
+                        msgs.append({"role": "user", "content": NO_GENERAL if drop == "general" else FORCE_ANSWER.format(lang=lang)})
                         pending_calls = [{"name": "method_notes", "arguments": {}}]
                         prefetch.append("method_notes")
                     elif tool_rounds:
