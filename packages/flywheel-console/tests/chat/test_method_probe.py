@@ -140,7 +140,8 @@ def test_run_m_definition_filters_out_other_scenes(
         ["Đích cố định tương đối với bàn B."], {"route": "#/home", "round": "tray-r1"},
     )
     assert "đích cố định tương đối với bàn B" in seen[0]
-    assert "thay đổi nhẹ vị trí và góc khay" not in seen[0]
+    assert "Mức 1 của task khay: thay đổi nhẹ vị trí và góc khay trên bàn A" in seen[0]
+    assert "thay đổi nhẹ vị trí vùng đích trên bàn B" not in seen[0]
     assert "Level 1 cộng ánh sáng mạnh" not in seen[0]
     assert _shown(events) == "Đích cố định tương đối với bàn B."
 

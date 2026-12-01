@@ -245,7 +245,11 @@ methods:
         scope: tray
         source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
         quote: "| 0 | Chỉ hạt giống vật lý; khay và vùng đích ở vị trí mặc định |"
-      - text: "Task khay ở cảnh không đồ gá, mức 1: thay đổi nhẹ vị trí và góc khay trên bàn A và vị trí vùng đích trên bàn B."
+      - text: "Mức 1 của task khay: thay đổi nhẹ vị trí và góc khay trên bàn A."
+        scope: [tray, jig2]
+        source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
+        quote: "| 1 | Vị trí và góc khay trên bàn A, vị trí vùng đích trên bàn B, trong khoảng nhỏ |"
+      - text: "Ở cảnh không đồ gá, mức 1 cũng thay đổi nhẹ vị trí vùng đích trên bàn B."
         scope: tray
         source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
         quote: "| 1 | Vị trí và góc khay trên bàn A, vị trí vùng đích trên bàn B, trong khoảng nhỏ |"
@@ -261,12 +265,6 @@ methods:
         scope: [tray, jig2]
         source: docs/g0/tray/decisions.md
         quote: "Mức 2 không ngẫu nhiên yaw spawn của robot"
-      - text: "Trên jig2, tư thế khay trên bàn A vẫn thay đổi theo điều kiện, còn đích cố định tương đối với bàn B."
-        scope: jig2
-        source: docs/g0/tray/jig.md
-        quote:
-          - "thay `target_pose` bằng tư thế cố định trên bàn B"
-          - "tư thế khay trên bàn A, chỗ đứng, khối lượng linh kiện, ánh sáng"
       - text: "Trên cảnh đồ gá, đích cố định tương đối với bàn B. Ở mức 2, đích dời theo khoảng cách hai bàn."
         scope: jig2
         source: docs/g0/tray/jig.md
