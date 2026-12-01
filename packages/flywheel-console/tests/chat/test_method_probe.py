@@ -178,3 +178,16 @@ def test_gateway_failure_returns_definition_evidence(
     assert events[-1][0] == "done"
     assert "đích cố định tương đối với bàn B" in _shown(events)
     assert _records(probe)[-1]["fallback"]["status"] == 502
+
+
+
+def test_recipe_and_training_progress_are_both_read(
+    probe: ConsolePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events, seen = _turn(
+        monkeypatch, "Run M được train bao nhiêu bước, batch, learning rate và GPU nào?",
+        ["Batch 16, learning rate 1e-4 cosine và GPU L4."], {"route": "#/home", "round": JIG},
+    )
+    tools = [d["name"] for e, d in events if e == "tool_start"]
+    assert tools[0] == "method_notes" and "train_progress" in tools
+    assert "batch 16" in seen[0] and "lr 1e-4 cosine" in seen[0]

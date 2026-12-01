@@ -65,7 +65,7 @@ _WEAK = ("cao nhất", "highest")
 RANKING = ("vị trí cao nhất", "vẫn cao nhất", "giữ mức cao nhất", "cao nhất ở mọi ngưỡng", "đứng đầu", "dẫn đầu", "xếp hạng", "thứ hạng", "tốt nhất", "cao nhất trong",
            "ranks first", "ranked first", "the best", "highest of", "ranking", "cao nhất", "highest")  # fmt: skip
 CAUSATION = ("không phải do thiếu dữ liệu", "không phải lỗi do thiếu dữ liệu", "lỗi kỹ năng",
-             "nguyên nhân là", "not a data problem", "a skill error", "is caused by")  # fmt: skip
+             "nguyên nhân là", "đây là yếu tố kỹ năng", "not a data problem", "a skill error", "is caused by")  # fmt: skip
 # an order said to hold: "thứ tự trong bảng không đổi", "thứ tự ... giữ nguyên", "the order is unchanged"
 _ORDER_RX = re.compile(
     r"(?<!\w)thứ tự(?!\w)[^.;!?\n]{0,60}?(?<!\w)(?:không đổi|giữ nguyên)(?!\w)"

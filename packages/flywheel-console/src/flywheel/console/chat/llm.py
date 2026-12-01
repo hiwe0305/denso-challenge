@@ -157,7 +157,11 @@ SOLUTION = (
     "an experiment you propose to verify the hypothesis. Prioritize measurements before collecting "
     "training data when a system or scorer fault is still plausible. For a data or policy change, "
     "name the metric to track and keep the scene, scorer and evaluation conditions fixed. "
-    "Do not claim the change will improve the metric or invent thresholds, budgets or completed work."
+    "A lack of seeds that fail every repeat does not establish a skill problem or exclude condition "
+    "effects. Video can test a visible mechanism; it cannot isolate training data from the scene or scorer. "
+    "For a placement failure, say which signals or moments to compare between matched failed and successful "
+    "rollouts, not just 'watch the video'. Do not claim the change will improve the metric or invent thresholds, "
+    "budgets or completed work."
 )
 
 DEEP_NO_NEXT = ("The question does not ask what to do: no next-steps part and no 'Việc nên làm' / 'Next step' line; "
@@ -192,6 +196,8 @@ REVIEW = (
     "(1) Is each number on the right object (run, level, seed, round) and the right measure (success, a step's pass, reaching table B, "
     "a threshold band) as the rows give it? "
     "(2) Is there a claim beyond the evidence, above all a cause stated without a control run on the same conditions? "
+    "A lack of seeds failing every repeat does not establish a skill problem or exclude condition effects. "
+    "Distinguish a visible mechanism from the cause of a policy or data effect. "
     "(3) Is there another explanation the evidence has not ruled out? "
     "(4) Is data missing to answer fully, and does the draft say so? "
     "(5) Does the draft drift off the object the question asks about? "
