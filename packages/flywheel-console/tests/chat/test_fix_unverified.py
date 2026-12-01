@@ -125,13 +125,18 @@ FIRST = f"{HEAD} Chủ yếu là đặt lệch (24/31) và khay nghiêng (8/31).
 FIXED = f"{HEAD} Chủ yếu là đặt lệch (20/31) và khay nghiêng (8/31).\n{L1}"
 
 
+def _rows(name: str, args: Any, ctx: Any = None) -> dict[str, Any]:
+    return {"ok": True, "model": "\n".join(ROWS), "ui": None}
+
+
 def _turn(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, first: str, fix: str | BaseException | None = None,
-          mode: str = "ask") -> tuple[list[tuple[str, Any]], list[str], dict[str, Any]]:  # fmt: skip
-    """One turn whose every lookup returns ``ROWS``; the model writes ``first``, then ``fix`` when
-    asked to correct its numbers. Returns the events, the kind of each model call and the record."""
+          mode: str = "ask", q: str = "", call: Any = _rows) -> tuple[list[tuple[str, Any]], list[str], dict[str, Any]]:  # fmt: skip
+    """One turn whose every lookup returns ``call``'s rows (``ROWS``); the model writes ``first``,
+    then ``fix`` when asked to correct its numbers. Returns the events, the kind of each model
+    call and the record."""
     _two_rounds(idx)
     _hosted(monkeypatch)
-    monkeypatch.setattr(registry, "call", lambda name, args, ctx=None: {"ok": True, "model": "\n".join(ROWS), "ui": None})
+    monkeypatch.setattr(registry, "call", call)
     kinds: list[str] = []
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
@@ -161,7 +166,7 @@ def _turn(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, first: str, fix: s
         yield "end", (text, [], 3, 2)
 
     monkeypatch.setattr(llm, "generate", gen)
-    evs = list(llm.events(_body(Q, "jig-r1", mode=mode)))
+    evs = list(llm.events(_body(q or Q, "jig-r1", mode=mode)))
     assert evs[-1][0] == "done", evs[-1]
     rec = [json.loads(ln) for f in sorted(idx.chat.glob("2*.jsonl")) for ln in f.read_text(encoding="utf-8").splitlines()][-1]
     return evs, kinds, rec
@@ -227,3 +232,37 @@ def test_the_fix_pass_skips_a_turn_with_a_held_result(idx: ConsolePaths, monkeyp
     evs, kinds, rec = _turn(idx, monkeypatch, f"{FIRST}\n{held}")
     assert "fix" not in kinds and "fix_unverified" not in rec
     assert rec.get("held_rewrite") and "24" in evs[-1][1]["unverified"]
+
+
+# ------------------------------------------------------------------ 4. numbers of another round (live 1/12/2026)
+QC = "Vì sao run C_70 hỏng nhiều ở bước đặt?"
+# the rows of run C_70 are tagged with its own round, not the round of the top bar (jig-r1)
+R1_ROWS = ["RUN | round=r1 | run=C_70 | failed=50 | n=60", "FAILURE | label=Đặt lệch | C_70=32 | B_70=30",
+           "FAILURE | run=C_70 | failure=Đặt lệch | rollouts=32"]  # fmt: skip
+OPEN = "Run C_70 (vòng tray-r1): hỏng **50/60 lượt**, chủ yếu **đặt lệch 32 lượt**."
+
+
+def _two_round_rows(name: str, args: Any, ctx: Any = None) -> dict[str, Any]:
+    if name in ("failure_table", "run_card"):
+        return {"ok": True, "model": "\n".join(R1_ROWS), "ui": None, "round": "r1"}
+    return {"ok": True, "model": "\n".join(ROWS), "ui": None, "round": "jig-r1"}
+
+
+def test_another_rounds_numbers_are_never_rewritten_or_dropped(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live 1/12/2026: the opening sentence of C_70 (50/60, 32) was dropped because its rows are of
+    tray-r1. Only a number no row gives (99 here) goes to the pass; 50/60 and 32 stay, listed as
+    unverified for this round and marked round_mismatch."""
+    first = f"{OPEN} Thêm 99 lượt hỏng khác.\n- Mức 2: hỏng 31/90."
+    fixed = f"{OPEN}\n- Mức 2: hỏng 31/90."
+    evs, kinds, rec = _turn(idx, monkeypatch, first, fixed, q=QC, call=_two_round_rows)
+    assert any(n["type"] == "tool" and n.get("round") == "r1" for n in rec["nodes"])  # the case: rows of another round
+    assert kinds[-1] == "fix" and rec["fix_unverified"]["before"] == ["99"]
+    assert _shown(evs) == rec["answer"] == fixed and OPEN in rec["answer"]
+    done = evs[-1][1]
+    assert {"50", "60", "32"} <= set(done["unverified"]) and set(done["round_mismatch"]) == set(done["unverified"])
+
+
+def test_only_another_rounds_numbers_get_no_fix_pass(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, kinds, rec = _turn(idx, monkeypatch, OPEN, q=QC, call=_two_round_rows)
+    assert "fix" not in kinds and "fix_unverified" not in rec and _shown(evs) == OPEN
+    assert {"50", "32"} <= set(evs[-1][1]["round_mismatch"])
