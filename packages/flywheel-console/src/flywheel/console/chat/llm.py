@@ -18,6 +18,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Collection, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -40,7 +41,7 @@ from . import (
     wording,
 )
 from .common import HOSTED, UNREADABLE, ManifestUnreadable, fail, hidden_runs, withheld_runs
-from .numbers import numbers_any, unsupported_any
+from .numbers import label_numbers, numbers_any, unsupported_any
 from .tools_ops import all_jobs
 
 ENDPOINT = "http://127.0.0.1:11435"
@@ -281,13 +282,20 @@ def rows_of(model_text: str) -> int:
 
 
 # ------------------------------------------------------------------ number grounding
-def ground(answer: str, evidence_texts: list[str]) -> list[dict[str, Any]]:
-    """[{text, grounded}] for every numeral of the answer, matched against the turn's evidence."""
+def ground(answer: str, evidence_texts: list[str], question: str = "") -> list[dict[str, Any]]:
+    """[{text, grounded}] for every numeral of the answer, matched against the turn's evidence.
+    A label the rows do not write as a value ("CI 95 %", "mức 2", a number of ``question``) is
+    grounded too, marked ``label`` (``numbers.label_numbers``); a chart value never is one."""
     ev = [t for t in evidence_texts if t]
     # a ```chart block is checked by its values, not as text (its JSON would run numbers together)
     text, blocks = charts.split(answer)
     # Vietnamese and English forms alike ("100.000", "49,23", "75,6 %", "100 000"), one token each
-    out = [{"text": tok, "grounded": not unsupported_any(tok, ev)} for tok in numbers_any(text)]
+    out: list[dict[str, Any]] = [{"text": tok, "grounded": not unsupported_any(tok, ev)} for tok in numbers_any(text)]
+    labels = Counter(label_numbers(text, question, ev)) if any(not n["grounded"] for n in out) else Counter()
+    for n in out:
+        if not n["grounded"] and labels[n["text"]] > 0:
+            labels[n["text"]] -= 1
+            n["grounded"] = n["label"] = True
     for i, block in enumerate(blocks):
         out += [{"text": tok, "grounded": not unsupported_any(tok, ev), "chart": i} for tok in block.numbers]
     return out
@@ -1706,10 +1714,11 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     if answer != "".join(answer_parts).strip() and not tr.get("empty_answer") and not tr.get("general_dropped"):
         tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
     tr["answer"] = answer
-    numbers = ground(answer, evidence)
+    asked = question if rq == question else f"{question}\n{rq}"  # a follow-up's numbers come from both
+    numbers = ground(answer, evidence, asked)
     unverified = [n["text"] for n in numbers if not n["grounded"]]
     if not tool_rounds and numbers:
-        unverified = [n["text"] for n in numbers if n["text"] not in question]
+        unverified = [n["text"] for n in numbers if n["text"] not in question and not n.get("label")]
     unverified += [t for t in dropped_nums if t not in unverified]
     if steps:
         tr["steps"] = steps

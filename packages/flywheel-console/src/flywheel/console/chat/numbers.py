@@ -156,3 +156,59 @@ def unsupported_any(text: str, evidence: Iterable[str]) -> list[str]:
         if not backed(token) and not split_ok:
             bad.append(token)
     return bad
+
+
+# ------------------------------------------------------------------ label numbers
+# A number that names a thing instead of measuring it is no unverified number when the rows do
+# not write it as a value (chat logs 20/11-1/12/2026): the level of a confidence interval ("CI
+# 95 %", "khoảng tin cậy 95 %"), the number of a level, step, round or repeat ("mức 2", "bước
+# 4"), or a number of the user's question. Counts and percents of results are never labels.
+_CI_WORDS = r"(?:CI|Wilson|khoảng\s+tin\s+cậy|độ\s+tin\s+cậy|confidence(?:\s+(?:interval|level))?)"
+_CI_LEVEL = r"((?:80|90|95|99)(?:[.,]0)?\s?%)"
+_CI_RX = re.compile(
+    rf"(?<!\w){_CI_WORDS}\s*\(?\s*(?:[:=]\s*)?{_CI_LEVEL}"
+    rf"|(?<![\w.,]){_CI_LEVEL}\s*\)?\s*{_CI_WORDS}(?!\w)",
+    re.I,
+)
+_LABEL_WORD = r"(?:mức|levels?|bước|steps?|vòng|rounds?|lượt\s+lặp|repeats?)"
+_LABEL_NO = r"(\d{1,3})(?![.,]?\d|\s?[%/])"
+# "mức 2", "levels 1 and 2", "bước 3–4"; a comma ends the list ("mức 1, 3 lượt" counts 3 rollouts)
+_LABEL_RX = re.compile(
+    rf"(?<!\w){_LABEL_WORD}\s+{_LABEL_NO}"
+    r"((?:\s*(?:và|and|or|hoặc|–|-|đến|to)\s*\d{1,3}(?![.,]?\d|\s?[%/]))*)",
+    re.I,
+)
+_LABEL_MORE = re.compile(r"(\d{1,3})(?![.,]?\d|\s?[%/])")
+# a level or step number up to this needs no row: the task's levels and steps are few
+LABEL_MAX = 12
+
+
+def _row_label(n: int, rows: list[str]) -> bool:
+    """True when a row names level, step, round or repeat ``n`` ("level=2", "mức 2", "step 4")."""
+    words = r"(?:level|mức|step|bước|round|vòng|repeat|lượt lặp)s?"
+    rx = re.compile(rf"(?<!\w){words}[\s=_:]*0*{n}(?!\d)", re.I)
+    return any(rx.search(r) for r in rows)
+
+
+def label_numbers(text: str, question: str = "", rows: Iterable[str] = ()) -> list[str]:
+    """The numbers of ``text`` that are labels, as ``numbers_any`` writes them, once per place:
+
+    - a confidence level (80, 90, 95 or 99 %) next to CI, Wilson, khoảng / độ tin cậy or confidence;
+    - a number right after mức, level, bước, step, vòng, round, lượt lặp or repeat (or a list of
+      them joined by và / and / – / đến), when it is at most ``LABEL_MAX`` or a row names it so;
+    - a number whose value the question has.
+
+    Narrow on purpose: a fraction, a percent or a number with a unit after a label word is never
+    one."""
+    rows = [str(r) for r in rows if r]
+    out: list[str] = []
+    for m in _CI_RX.finditer(text):
+        out.append(m.group(1) or m.group(2))
+    for m in _LABEL_RX.finditer(text):
+        for tok in [m.group(1), *_LABEL_MORE.findall(m.group(2) or "")]:
+            if int(tok) <= LABEL_MAX or _row_label(int(tok), rows):
+                out.append(tok)
+    asked = {(v, p) for t in numbers_any(question) for v, p, _ in readings(t)}
+    if asked:
+        out += [t for t in numbers_any(text) if any((v, p) in asked for v, p, _ in readings(t))]
+    return out
