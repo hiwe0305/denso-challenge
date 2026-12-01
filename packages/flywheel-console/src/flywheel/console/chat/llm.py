@@ -150,6 +150,16 @@ DEEP = (
 # the next-steps part only for a question that asks what to do (answer shape §5, Website 29/11/2026)
 DEEP_NEXT = ("Next steps: only the NEXT or OPTION rows the tools return (such as a control run), as proposals; "
              "write that the documents give none when there are none, and never invent one. ")  # fmt: skip
+SOLUTION = (
+    "For this explicit request for an improvement, state the observed failure and its scope, then "
+    "the leading hypothesis and what is missing or could refute it. Give the first verification "
+    "with a signal and comparison condition. Keep documented NEXT or OPTION actions distinct from "
+    "an experiment you propose to verify the hypothesis. Prioritize measurements before collecting "
+    "training data when a system or scorer fault is still plausible. For a data or policy change, "
+    "name the metric to track and keep the scene, scorer and evaluation conditions fixed. "
+    "Do not claim the change will improve the metric or invent thresholds, budgets or completed work."
+)
+
 DEEP_NO_NEXT = ("The question does not ask what to do: no next-steps part and no 'Việc nên làm' / 'Next step' line; "
                 "a missing control run is a limit, written under Limits, not a step. ")  # fmt: skip
 DEEP_PARTS = {"Vietnamese": "Kết luận / Bằng chứng / Diễn giải / Giới hạn / Hướng tiếp theo",
@@ -1005,6 +1015,30 @@ def drop_numbers(answer: str, bad: Collection[str], on_lines: dict[str, set[str]
     return "\n\n".join(p for p in [*parts, text] if p.strip()), gone + n
 
 
+def _evidence_tables(nodes: list[dict[str, Any]], turn_round: str) -> list[str]:
+    """Format a bounded set of successful, read-only tool tables for a gateway outage."""
+    def cell(value: Any) -> str:
+        return " ".join(str(value if value is not None else "").split()).replace("|", r"\|")
+
+    tables: list[str] = []
+    for node in nodes:
+        if not node.get("ok") or node.get("name") not in {"round_report", "method_notes"}:
+            continue
+        if node.get("round") and node["round"] != turn_round:
+            continue
+        ui = node.get("ui") or {}
+        columns, rows = ui.get("columns"), ui.get("rows")
+        if ui.get("type") != "table" or not columns or not rows:
+            continue
+        keys = [col["key"] for col in columns]
+        body = [[row.get(key) for key in keys] for row in rows[:8]]
+        grid = [[col["label"] for col in columns], ["---"] * len(keys), *body]
+        tables.append(f"**{cell(ui.get('title'))}**\n\n" + "\n".join(
+            "| " + " | ".join(cell(value) for value in line) + " |" for line in grid
+        ))
+    return list(dict.fromkeys(tables))
+
+
 def looks_empty(text: str) -> bool:
     """True for a reply that is no answer: no letter or digit at all, or a single character
     ("", ".", "**", "-", "a")."""
@@ -1114,6 +1148,11 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     names = registry.offered_names(context.get("route"), rq) if seed_ok else []
     forced_all = registry.forced_tools(rq, context.get("route")) if seed_ok else []
     forced = forced_all[0] if forced_all else None
+    solution = seed_ok and registry.asks_solution(rq) and not (
+        registry.asks_held(rq) or registry.asks_hidden(rq)
+    )
+    if solution:
+        msgs[0]["content"] = f"{msgs[0]['content']}\n\n{SOLUTION}"
     if deep and seed_ok:
         # deep analysis always starts from the round's facts; the model may then look further,
         # but opens no page (A4, A14)
@@ -1258,7 +1297,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     tool_rounds = 0
     retried = False
     pending_calls: list[dict[str, Any]] = [{"name": n, "arguments": {}} for n in prefetch]
-    tool_ctx = {**context, "lang": "vi" if lang == "Vietnamese" else "en", "question": rq, "deep": mode == "investigate",
+    tool_ctx = {**context, "lang": "vi" if lang == "Vietnamese" else "en", "question": rq, "deep": mode == "investigate", "solution": solution,
                 **({"focus": fo.objects()} if fo.kind != "none" else {})}  # fmt: skip
     # no line of the answer gives a result to a held run, on screen or stored (W5 on the answer)
     held_names = held_guard.names() if seed_ok else []
@@ -1789,6 +1828,25 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         return
     except Exception as e:
         tr["error"] = f"model: {e}"
+        status = getattr(e, "status_code", None) or getattr(e, "code", None)
+        if status in {402, 502, 503, 504} and w5 not in "".join(answer_parts):
+            tables = _evidence_tables(nodes, turn_round)
+            if tables:
+                note = (
+                    "Model tạm không khả dụng. Dưới đây là dữ liệu đã truy xuất."
+                    if lg == "vi" else "The model is unavailable. Here is the retrieved data."
+                )
+                answer = _safe("\n\n".join([note, *tables]))
+                if screen[0] or tail[0]:
+                    yield from _say("retract", {"reason": "gateway"})
+                tr.update(answer=answer, sources=sources, fallback={"at": "model", "status": status})
+                yield "token", {"text": answer}
+                yield finish("done", {
+                    "turn_id": turn, "round": turn_round or None, "sources": sources,
+                    "ms_total": int((time.time() - t0) * 1000),
+                    "tokens_in": tr["tokens_in"], "tokens_out": tr["tokens_out"],
+                })
+                return
         yield finish("error", {"code": "model", "message": f"Model call failed: {e}. Slash commands still work.", "fallback": "slash"})
         return
     dropped_nums: list[str] = []
@@ -1869,7 +1927,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         ``res`` gets the answer."""
         f0 = time.time()
         listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in _missing(text, nums))]
-                            + [f"- {i['number']} ({i['object']}): the rows give it to {i['other']}" for i in found])  # fmt: skip
+                            + [f"- {i['number']}: {i['problem']} {i['fix']}" for i in found])  # fmt: skip
         # the same messages as the answer (every tool row: a fix may need a row the number's
         # neighbours are not in), then the answer and the short instruction; the reply is JSON
         fx_msgs = [*msgs, {"role": "assistant", "content": text},
@@ -1956,6 +2014,20 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             tr["code_checks"] = [_safe_obj(_issue_record(i), _safe) for i in num_issues + others]
         view = trace_view.checks_view(numbers, unverified, num_issues + others, _vg(), lg)
         yield "step", {"kind": "checks", "issues": len(num_issues) + len(others), "view": view}
+    # A distance claim can be contradicted even though all its literals occur in the evidence.
+    if answer and not fixed_used:
+        distance_issues = critique.distance_all(answer, evidence, lang=lg)
+        if distance_issues:
+            claims = {str(i["claim"]) for i in distance_issues}
+            kept, dropped = drop_sentences(answer, lambda sentence, _: any(c in sentence for c in claims))
+            if dropped:
+                answer = kept if not looks_empty(kept) else EMPTY_ANSWER[0 if lg == "vi" else 1]
+                tr["answer"] = answer
+                tr["distance_claims_dropped"] = dropped
+                numbers, unverified = _grounded(answer)
+                unverified += [t for t in dropped_nums if t not in unverified]
+                yield from _say("retract", {"reason": "checks"})
+                yield "token", {"text": answer}
     # a number found only in a result of another round: not checked against this round
     elsewhere = [n["text"] for n in ground(answer, other_round) if n["grounded"]] if other_round else []
     mismatch = [t for t in unverified if t in elsewhere]

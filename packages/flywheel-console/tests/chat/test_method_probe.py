@@ -130,3 +130,50 @@ def test_drop_general_keeps_the_other_sentences() -> None:
     assert not llm.looks_general("Dữ liệu của console không có số bậc tự do.")
     # the prompt rule names the robot and forbids the phrase
     assert "never answer about them from general knowledge" in llm.SYSTEM and "G1: joints" in llm.SYSTEM
+
+
+def test_run_m_definition_filters_out_other_scenes(
+    probe: ConsolePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events, seen = _turn(
+        monkeypatch, "Level 1, 2 trong eval của run M là gì?",
+        ["Đích cố định tương đối với bàn B."], {"route": "#/home", "round": "tray-r1"},
+    )
+    assert "đích cố định tương đối với bàn B" in seen[0]
+    assert "thay đổi nhẹ vị trí và góc khay" not in seen[0]
+    assert "Level 1 cộng ánh sáng mạnh" not in seen[0]
+    assert _shown(events) == "Đích cố định tương đối với bàn B."
+
+
+def test_proposing_a_fix_prefetches_evidence_and_asks_for_a_verification(
+    probe: ConsolePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events, seen = _turn(
+        monkeypatch, "Phân tích lỗi đặt lệch của run M và đề xuất giải pháp cải tiến.",
+        ["Đối chiếu trạng thái khay trước và sau khi tay nhả."], {"route": "#/home"},
+    )
+    tool_calls = [d["name"] for e, d in events if e == "tool_start"]
+    assert tool_calls[:4] == ["round_report", "round_diagnosis", "failure_table", "rollouts"]
+    assert "what is missing or could refute it" in seen[0]
+    assert "keep the scene, scorer and evaluation conditions fixed" in seen[0]
+    assert events[-1][0] == "done"
+
+
+def test_gateway_failure_returns_definition_evidence(
+    probe: ConsolePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class GatewayError(Exception):
+        status_code = 502
+
+    def unavailable(*args: Any) -> Any:
+        raise GatewayError("Gateway unavailable")
+
+    monkeypatch.setattr(llm, "generate", unavailable)
+    monkeypatch.setattr(runner, "TUNNEL", FakeTunnel(up=True))
+    events = list(llm.events({
+        "messages": [{"role": "user", "content": "Mức 1, 2 trong eval của run M là gì?"}],
+        "context": {"route": "#/home", "round": JIG},
+    }))
+    assert events[-1][0] == "done"
+    assert "đích cố định tương đối với bàn B" in _shown(events)
+    assert _records(probe)[-1]["fallback"]["status"] == 502

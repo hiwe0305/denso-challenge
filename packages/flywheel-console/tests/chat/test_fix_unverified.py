@@ -364,3 +364,21 @@ def test_an_unreadable_fix_reply_falls_back_to_the_code(idx: ConsolePaths, monke
     evs, _, rec = _turn(idx, monkeypatch, FIRST, "Đây là câu trả lời đã sửa, không phải JSON.")
     assert rec["fix_unverified"]["reason"] == "unparsed" and rec["fix_unverified"]["dropped_sentences"] == 1
     assert _shown(evs) == rec["answer"] == f"{HEAD}\n{L1}" and evs[-1][1]["unverified"] == []
+
+
+def test_failure_count_must_match_its_label_and_level(
+    idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrong = "Mức 2: đặt lệch (24/31)."
+    right = "Mức 2: đặt lệch (20/31)."
+
+    def facts(name: str, args: Any, ctx: Any = None) -> dict[str, Any]:
+        return {
+            "ok": True, "round": "jig-r1", "ui": None,
+            "model": "FAILURES | run=M | scope=mức 2 | failed=31 | n=90 | Đặt lệch=20 | Khay nghiêng=8\n"
+                     "ROSTER | run=M | examples=24",
+        }
+
+    evs, kinds, rec = _turn(idx, monkeypatch, wrong, _fx((wrong, right)), call=facts)
+    assert kinds[-1] == "fix" and rec["fix_unverified"]["before"] == ["24"]
+    assert _shown(evs) == right

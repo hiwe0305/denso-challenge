@@ -700,7 +700,10 @@ def round_report(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
         return _no_round(task, say)
     focus = focus_of(ctx.get("question"))
     extra = focuses_of(ctx.get("question"))[1:] if focus != "held" else []
-    if ctx.get("deep") and focus != "held":
+    if ctx.get("solution") and focus != "held":
+        extra = ["fail", "verdict", focus, *extra]
+        focus = "next"
+    elif ctx.get("deep") and focus != "held":
         focus = "all"  # a deep analysis reads the whole round: marks, failures, controls, limits
         extra = [*extra, "next"]  # ... and its weak points and the next steps the docs give (C4)
     if focus == "held":
@@ -990,7 +993,7 @@ def _jig_report(task: dict[str, Any], rnd: dict[str, Any], say: Say, focus: str,
     opts = _next_steps(say, rid, src_of.setdefault("options", []))
     F["options"] = opts if opts else [_row("OPTION", missing=say("việc tiếp theo ghi trong tài liệu", "next steps written in the docs"))]
     PLAN = {
-        "verdict": ["result", "levels", "place", "interval", "limits"],
+        "verdict": ["result", "levels", "place", "fails", "interval", "limits"],
         "best": ["result", "place", "side", "reading", "origin", "comparable", "control"],
         "compare": ["side", "repeats", "result", "levels", "comparable", "control"],
         "fail": ["dominant", "fails", "steps", "near", "untested"],

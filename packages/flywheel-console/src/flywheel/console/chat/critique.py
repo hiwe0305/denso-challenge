@@ -395,6 +395,56 @@ def _in_one(texts: Iterable[str], tok: str, den: str | None) -> bool:
     return False
 
 
+def _failure_fractions(answer: str, rows: list[str], runs: list[str], lang: str) -> list[Issue]:
+    """Verify labelled counts against a single run and level, even if the number occurs elsewhere."""
+    groups: dict[tuple[str, str], dict[str, str]] = {}
+    for row in "\n".join(rows).splitlines():
+        if row.startswith("FAILURES |"):
+            fields = dict(_cells(row))
+            level = LEVEL_RX.search(fields.get("scope", ""))
+            if level and fields.get("run"):
+                groups[fields["run"], level.group(1)] = fields
+
+    issues: list[Issue] = []
+    for line in answer.splitlines():
+        for sentence in _sentences(line):
+            objects = objects_in(sentence, runs, _NONE)
+            levels = objects["levels"]
+            if len(levels) != 1:
+                continue
+            candidates = [
+                fields for (run, level), fields in groups.items()
+                if level == levels[0] and (not objects["runs"] or run in objects["runs"])
+            ]
+            if len(candidates) != 1:
+                continue
+            facts = candidates[0]
+            for label, expected in facts.items():
+                if label in {"run", "scope", "failed", "n"} or not expected.isdecimal():
+                    continue
+                pattern = rf"(?<!\w){re.escape(label)}\s*[:(]?\s*(\d+)\s*/\s*(\d+)(?!\d)"
+                match = re.search(pattern, sentence.replace("*", ""), re.I)
+                if not match:
+                    continue
+                count, total = match.groups()
+                if count == expected and total in {facts.get("failed"), facts.get("n")}:
+                    continue
+                fix = (
+                    f"{label}: {expected}/{facts.get('failed')} lượt hỏng hoặc "
+                    f"{expected}/{facts.get('n')} lượt của mức."
+                    if lang == "vi" else
+                    f"{label}: {expected}/{facts.get('failed')} failures or "
+                    f"{expected}/{facts.get('n')} rollouts for the level."
+                )
+                issues.append({
+                    "check": "number_object", "line": line,
+                    "number": count if count != expected else total,
+                    "claim": match.group(0), "problem": _say("number_fix", lang, obj=facts["scope"]),
+                    "fix": fix, "source": "code",
+                })
+    return issues
+
+
 def check_numbers(answer: str, evidence_rows: Iterable[str], runs: Iterable[str], *, lang: str = "vi",
                   hide: Any = None) -> list[Issue]:  # fmt: skip
     """One issue per number put on the wrong object: in a clause (or table cell) that names a run,
@@ -437,7 +487,7 @@ def check_numbers(answer: str, evidence_rows: Iterable[str], runs: Iterable[str]
             issues.append({"check": "number_object", "line": line, "number": tok, "object": obj, "other": other,
                            "claim": line.strip()[:200], "problem": _say("number", lang, nums=tok, obj=obj, other=other),
                            "fix": _say("number_fix", lang, obj=obj), "source": "code"})  # fmt: skip
-    return issues + _threshold_numbers(answer, rows, shown, lang, seen)
+    return issues + _threshold_numbers(answer, rows, shown, lang, seen) + _failure_fractions(answer, rows, shown, lang)
 
 
 # ------------------------------------------------------------------ a count at its threshold (ed4a)

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from chat_index import make_idx  # noqa: F401
-from flywheel.console.chat import critique, held_guard, llm, tools_round
+from flywheel.console.chat import critique, held_guard, llm, registry, tools_round
 from flywheel.console.paths import ConsolePaths
 from test_analysis import _body, _hosted, _two_rounds
 from test_compare60 import _with_ladder
@@ -1062,30 +1062,26 @@ def test_all_over_a_band_edge_passes_when_the_band_is_empty() -> None:
 
 @pytest.mark.parametrize("mode", ["ask", "investigate"])
 def test_the_turn_hands_its_tool_rows_to_the_distance_check(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    """Both the quick and the deep checks run band_sums with the turn's tool rows, so a line
-    that puts all 28 misplaced rollouts over 5 cm is a code finding of the turn."""
-    orig, seen = critique.band_sums, []
+    """Both chat modes remove an all-rollouts claim contradicted by its distance bands."""
+    original_call = registry.call
 
-    def spy(answer: str, declared: Any, *, lang: str = "vi", rows: Any = ()) -> Any:
-        rows = list(rows)
-        seen.append(rows)
-        return orig(answer, declared, lang=lang, rows=[*rows, "\n".join(_place_rows(lang))])
+    def with_bands(name: str, args: Any, ctx: Any) -> Any:
+        result = original_call(name, args, ctx)
+        if name == "round_report":
+            result["model"] += "\n" + "\n".join(_place_rows(ctx["lang"]))
+        return result
 
-    monkeypatch.setattr(critique, "band_sums", spy)
+    monkeypatch.setattr(registry, "call", with_bands)
     line = "Run M: cả 28 lượt đặt lệch đều cách đích trên 5 cm."
-    # the line's 28 is not in the turn's rows (only the spy adds them), so a quick answer gets the
-    # fix pass (1/12/2026); here it writes the line without the count, and the check still finds it
-    new = "Run M: cả các lượt đặt lệch đều cách đích trên 5 cm."
-    fix = json.dumps({"fixes": [{"old": line, "new": new}]}, ensure_ascii=False)  # the changed sentence only
-    _, _, rec = _run(idx, monkeypatch, mode=mode, draft=f"{HEAD}\n{line}", fix=fix)
-    assert seen and all(seen)  # the turn's own tool texts, never empty
+    events, _, rec = _run(
+        idx, monkeypatch, q="Vì sao run M hỏng ở mức 2?", mode=mode, draft=f"{HEAD}\n{line}",
+    )
+    assert line not in rec["answer"] and line not in _screen(events)
     if mode == "ask":
-        assert rec["fix_unverified"]["before"] == ["28"] and rec["answer"] == f"{HEAD}\n{new}"
-        assert ("band_sums", "distance_all") in {(i["check"], i.get("kind")) for i in rec["code_checks"]}
+        assert rec["distance_claims_dropped"] == 1
+        assert any(i.get("kind") == "distance_all" for i in rec["code_checks"])
     else:
-        # the deep critique gets it as a code issue, and the revise leaves the line out
         assert any(i["source"] == "code" and "4/28" in i["problem"] for i in rec["critique"]["issues"])
-        assert "cả 28 lượt" not in rec["answer"]
 
 
 def test_a_review_point_that_changes_nothing_is_no_point_and_names_the_draft_in_its_language() -> None:

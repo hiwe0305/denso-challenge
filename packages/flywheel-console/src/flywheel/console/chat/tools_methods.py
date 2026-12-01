@@ -18,7 +18,7 @@ from flywheel.console.paths import active
 
 from .common import Result, cols, fail, jload, result, table
 from .tools_project import _sources, row
-from .tools_round import Say
+from .tools_round import Say, _round_by_id, _scene_of, round_named
 
 MAX_NOTES = 3
 FILE = "methods.json"
@@ -116,6 +116,11 @@ def method_notes(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
     lines = [
         row("METHOD_NOTES", [("matched", ",".join(n["id"] for n in hits)), ("note", say(*NOTE))])
     ]
+    question = str(ctx.get("question") or "")
+    rnd = _round_by_id(round_named(question, ctx.get("round"))) or {}
+    scope = _scene_of(rnd) or rnd.get("task") or ctx.get("task")
+    if re.search(r"\b(task hai bàn|two[- ]table)\b", question, re.I):
+        scope = "two_table"
     ui_rows: list[dict[str, Any]] = []
     for n in hits:
         title = (n.get("title") or {}).get(lang) or n["id"]
@@ -130,14 +135,17 @@ def method_notes(args: dict[str, Any], ctx: dict[str, Any]) -> Result:
             )
         )
         for ln in n.get("lines") or []:
+            applies = ln.get("scope") or []
+            if scope and applies and scope not in applies:
+                continue
             lines.append(
                 row(
                     "FACT",
-                    [("id", n["id"]), ("text", ln.get("text")), ("source", ln.get("source"))],
+                    [("id", n["id"]), ("scope", ", ".join(applies) or None), ("text", ln.get("text")), ("source", ln.get("source"))],
                 )
             )
             ui_rows.append({"topic": title, "fact": ln.get("text"), "source": ln.get("source")})
     ui = table(say("Cách làm", "Method notes"), cols("topic", "fact", "source"), ui_rows)
     out = result(ui, "\n".join(lines))
-    out["sources"] = _sources(*[n.get("sources") or [] for n in hits])
+    out["sources"] = _sources([r["source"] for r in ui_rows])
     return out

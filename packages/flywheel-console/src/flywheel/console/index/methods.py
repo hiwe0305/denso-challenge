@@ -39,6 +39,7 @@ class Line:
     text: str
     source: str
     quotes: tuple[str, ...]
+    scope: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,11 @@ def load(paths: ConsolePaths) -> list[Note]:
             title = {k: str(e["title"][k]) for k in ("vi", "en")}
             kw = {k: tuple(s.lower() for s in _strs(e["keywords"][k])) for k in ("vi", "en")}
             lines = tuple(
-                Line(str(ln["text"]), str(ln["source"]), _strs(ln["quote"])) for ln in e["lines"]
+                Line(
+                    str(ln["text"]), str(ln["source"]), _strs(ln["quote"]),
+                    _strs(ln.get("scope", [])),
+                )
+                for ln in e["lines"]
             )
             if not lines:
                 raise ValueError("a note needs at least one line")
@@ -151,7 +156,13 @@ def _row(n: Note) -> dict[str, Any]:
         "title": n.title,
         "keywords": {k: list(v) for k, v in n.keywords.items()},
         "needs_po_review": n.needs_po_review,
-        "lines": [{"text": ln.text, "source": ln.source} for ln in n.lines],
+        "lines": [
+            {
+                "text": ln.text, "source": ln.source,
+                **({"scope": list(ln.scope)} if ln.scope else {}),
+            }
+            for ln in n.lines
+        ],
         "sources": list(n.sources),
     }
 

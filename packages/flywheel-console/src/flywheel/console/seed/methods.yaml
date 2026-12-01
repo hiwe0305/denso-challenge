@@ -241,28 +241,40 @@ methods:
       vi: [mức, mức 0, mức 1, mức 2, mức 0 1 2, các mức, ngẫu nhiên hóa, mức ngẫu nhiên, domain randomization, dr, level, level 0, level 1, level 2, ánh sáng, light_scale]
       en: [level, levels, level 0, level 1, level 2, randomisation, randomization, domain randomization, lighting]
     lines:
-      - text: "Task khay, mức 0: chỉ hạt giống vật lý; khay và vùng đích ở vị trí mặc định."
+      - text: "Task khay ở cảnh không đồ gá, mức 0: chỉ hạt giống vật lý; khay và vùng đích ở vị trí mặc định."
+        scope: tray
         source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
         quote: "| 0 | Chỉ hạt giống vật lý; khay và vùng đích ở vị trí mặc định |"
-      - text: "Mức 1: vị trí và góc khay trên bàn A, vị trí vùng đích trên bàn B, trong khoảng nhỏ."
+      - text: "Task khay ở cảnh không đồ gá, mức 1: thay đổi nhẹ vị trí và góc khay trên bàn A và vị trí vùng đích trên bàn B."
+        scope: tray
         source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
         quote: "| 1 | Vị trí và góc khay trên bàn A, vị trí vùng đích trên bàn B, trong khoảng nhỏ |"
       - text: "Mức 2: thêm khoảng cách giữa hai bàn, vị trí đứng ban đầu, ánh sáng, khối lượng linh kiện."
+        scope: [tray, jig2]
         source: docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md
         quote: "| 2 | Thêm khoảng cách giữa hai bàn, vị trí đứng ban đầu, ánh sáng, khối lượng linh kiện |"
       - text: "Thành phần hình ảnh duy nhất là `light_scale`, chỉ đổi ở mức 2 (0,8–1,2); ở mức 1 hình ảnh vẫn như mức 0."
+        scope: [tray, jig2]
         source: docs/he/tray.md
         quote: "Trong `randomize.py`, thành phần hình ảnh duy nhất là `light_scale`, và nó chỉ đổi ở mức 2 (0,8–1,2). Ở mức 1, hình ảnh vốn đã là mức 0."
       - text: "Mức 2 không ngẫu nhiên yaw spawn của robot."
+        scope: [tray, jig2]
         source: docs/g0/tray/decisions.md
         quote: "Mức 2 không ngẫu nhiên yaw spawn của robot"
-      - text: "Trước DA-41, đích rung ±5 cm và ±10° ở mức 1–2; trên cảnh đồ gá, đích là tư thế cố định trên bàn B, và ở mức 2 đích dời theo khoảng cách hai bàn (đứng yên so với bàn B)."
+      - text: "Trên jig2, tư thế khay trên bàn A vẫn thay đổi theo điều kiện, còn đích cố định tương đối với bàn B."
+        scope: jig2
         source: docs/g0/tray/jig.md
         quote:
-          - "Trước DA-41, đích rung ±5 cm và ±10° ở mức 1–2"
+          - "thay `target_pose` bằng tư thế cố định trên bàn B"
+          - "tư thế khay trên bàn A, chỗ đứng, khối lượng linh kiện, ánh sáng"
+      - text: "Trên cảnh đồ gá, đích cố định tương đối với bàn B. Ở mức 2, đích dời theo khoảng cách hai bàn."
+        scope: jig2
+        source: docs/g0/tray/jig.md
+        quote:
           - "thay `target_pose` bằng tư thế cố định trên bàn B"
           - "Ở mức 2 đích dời theo khoảng cách hai bàn, tức là đứng yên so với bàn B."
       - text: "Bộ đánh giá SIMPLE của task hai bàn có ba mức: Level 0 đổi vật liệu bàn và vật gây nhiễu (trong miền); Level 1 cộng ánh sáng mạnh; Level 2 cộng vị trí ban đầu của vật cần gắp."
+        scope: two_table
         source: docs/spec-v10-failure-to-data.md
         quote:
           - "| Level 0 | Vật liệu bàn, loại và vị trí vật gây nhiễu | Trong miền |"

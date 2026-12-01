@@ -393,10 +393,23 @@ _ASKS_NEXT_RX = re.compile(r"nên làm|làm gì|tiếp theo|có nên|nên (train
                            r"what next|what to do|should (we|i|the team)|control run|recommend", re.I)  # fmt: skip
 
 
+_SOLUTION_RX = re.compile(
+    r"đề xuất.{0,30}(giải pháp|cải tiến|cải thiện|khắc phục|tối ưu)|"
+    r"(nên|cần) (thu|sinh) (thêm )?(dữ liệu|demo)( gì| nào)|"
+    r"(giải pháp|cách).{0,25}(cải thiện|khắc phục)|"
+    r"recommend.{0,30}(improvement|fix|intervention)|how (?:can|should) we (?:improve|fix)",
+    re.I,
+)
+
+
+def asks_solution(question: Any) -> bool:
+    return bool(_SOLUTION_RX.search(str(question or "")))
+
+
 def asks_next(question: Any) -> bool:
     """True when the question asks for next steps (the answer may end with 'Việc nên làm:')."""
     q = str(question or "")
-    return bool(NEXT_RX.search(q) or _ASKS_NEXT_RX.search(q))
+    return bool(NEXT_RX.search(q) or _ASKS_NEXT_RX.search(q) or asks_solution(q))
 
 
 # words that mean the newest result, not the round in the top bar ("mới nhất", "hiện tại")
@@ -572,7 +585,7 @@ def asks_method(question: Any) -> str | None:
     or what a term of the method is ("mức 1, 2 trong eval của run M là gì"): a mixed question,
     the notes first, then the run's lookups; a round, also "cảnh đồ gá jig2 là gì"."""
     q = str(question or "")
-    if asks_held(q) or asks_hidden(q) or _JOB_ID_RX.search(q) or NEXT_RX.search(q):
+    if asks_held(q) or asks_hidden(q) or _JOB_ID_RX.search(q) or NEXT_RX.search(q) or asks_solution(q):
         return None
     bare = strip_round_refs(q)
     if _dataset_in(bare) and not (_kinds_only(bare) and METHOD_RX.search(q)):
@@ -656,6 +669,8 @@ def _forced_tools(question: Any, route: Any = None) -> list[str]:
         return ["colab_sessions"]
     if names_planned(q) and not runs_named(q):
         return ["project_status"]  # a run the docs plan (control run K): the next step that names it
+    if asks_solution(q) and not (asks_held(q) or asks_hidden(q) or _dataset_in(strip_round_refs(q))):
+        return ["round_report", "round_diagnosis", "failure_table", "rollouts"]
     if obj := object_tool(q):
         return [obj]  # rollouts, conditions, a training log, the benchmarks, one run end to end
     if OUTCOME_RX.search(q) and _RUN_LEVEL_RX.search(q) and not _dataset_in(strip_round_refs(q)) and not asks_hidden(q):
@@ -758,8 +773,9 @@ def context_defaults(context: Any) -> dict[str, Any]:
     for k in ("task", "round", "lang", "question"):  # the (task, round) chosen in the top bar; the question's language
         if isinstance(context.get(k), str) and context[k]:
             d[k] = context[k]
-    if context.get("deep") is True:
-        d["deep"] = True  # a deep analysis: round_report reads the whole round
+    for flag in ("deep", "solution"):
+        if context.get(flag) is True:
+            d[flag] = True
     if isinstance(context.get("focus"), dict) and context["focus"]:
         d["focus"] = dict(context["focus"])  # the turn's object (chat/focus.py): what a follow-up keeps
     m = re.search(r"data/([^/?#]+)(?:/ep/([^/?#]+))?", route)
