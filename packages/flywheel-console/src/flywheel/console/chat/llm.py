@@ -1155,7 +1155,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     forced_all = registry.forced_tools(rq, context.get("route")) if seed_ok else []
     forced = forced_all[0] if forced_all else None
     solution = seed_ok and registry.asks_solution(rq) and not (
-        registry.asks_held(rq) or registry.asks_hidden(rq)
+        tools_round.asks_held(rq) or tools_round.asks_hidden(rq)
     )
     if solution:
         msgs[0]["content"] = f"{msgs[0]['content']}\n\n{SOLUTION}"

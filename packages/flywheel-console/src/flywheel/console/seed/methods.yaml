@@ -265,7 +265,7 @@ methods:
         scope: [tray, jig2]
         source: docs/g0/tray/decisions.md
         quote: "Mức 2 không ngẫu nhiên yaw spawn của robot"
-      - text: "Trên cảnh đồ gá, đích cố định tương đối với bàn B. Ở mức 2, đích dời theo khoảng cách hai bàn."
+      - text: "Trên cảnh đồ gá, ở cả hai mức đích cố định tương đối với bàn B. Ở mức 2, đích và bàn B cùng dời trong cảnh khi khoảng cách hai bàn thay đổi."
         scope: jig2
         source: docs/g0/tray/jig.md
         quote:
