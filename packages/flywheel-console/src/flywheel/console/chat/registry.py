@@ -724,8 +724,8 @@ def offered_names(route: Any, question: Any) -> list[str]:
     if _EGO_RX.search(q) and (_COUNT_RX.search(q) or VIDEO_RX.search(q)) and not has_id:
         names = ["ego_summary"] + names
     elif analysis_question(q) or (_ANALYSE_RX.search(q) and not has_id):
-        # the round's tools only, no page to open: a model otherwise spends rounds on lookups or pages
-        return [n for n in ANALYSIS_TOOLS if usable(n)]
+        # the round's tools and the notes, no page to open: a model otherwise spends rounds on lookups or pages
+        return [n for n in ANALYSIS_TOOLS + EVERY_PAGE if usable(n)]
     elif here in ROUND_PAGES and not names:
         names = ["round_report"] + names
     pages = list(dict.fromkeys(TOPIC_PAGE[t] for t in topics_of(question)))
@@ -739,8 +739,7 @@ def offered_names(route: Any, question: Any) -> list[str]:
             if n not in names:
                 names.append(n)
     keep = [n for n in names if n not in EVERY_PAGE and n != "open_page" and usable(n)]
-    if has_id:  # a lookup of a named dataset, run or job: the page's tools keep every slot
-        return keep[:MAX_OFFERED] + ["open_page"]
+    # the notes on every turn, also beside a named run ("mức 1, 2 của run M là gì"): the last page tool gives way
     return keep[: MAX_OFFERED - len(EVERY_PAGE)] + EVERY_PAGE + ["open_page"]
 
 

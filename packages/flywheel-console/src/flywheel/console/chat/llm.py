@@ -976,6 +976,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         # deep analysis always starts from the round's facts; the model may then look further,
         # but opens no page (A4, A14)
         extra = [n for n in names if n not in registry.DEEP_TOOLS and n != "open_page"]
+        extra.sort(key=lambda n: n not in registry.EVERY_PAGE)  # the notes keep their slot (live 1/12/2026)
         names = [n for n in registry.DEEP_TOOLS if registry.usable(n)] + extra[:3]
         prefetch = list(dict.fromkeys(["round_report", *forced_all]))
     else:

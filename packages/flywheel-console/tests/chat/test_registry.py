@@ -36,12 +36,14 @@ def test_offered_names_cross_page(idx: ConsolePaths) -> None:
 
 def test_offered_names_union_needs_two_topics(idx: ConsolePaths) -> None:
     # route eval offers eval tools only; two topics (data, runs) pull in their pages' tools,
-    # so catalog_search (data page only) is offered; without the union eval_summary would be.
+    # so the data and runs tools fill the slots (the notes keep the last one, 1/12/2026);
+    # without the union the eval page's tools (rollouts) would be offered.
     names = registry.offered_names("eval", "lỗi QA của S70 và loss của C_70")
-    assert "catalog_search" in names and "eval_summary" not in names
+    assert "dataset_stats" in names and "run_metrics" in names and "rollouts" not in names
+    assert "method_notes" in names
     assert len(names) <= 8 and names[-1] == "open_page"
     single = registry.offered_names("eval", "loss của C_70")
-    assert "eval_summary" in single
+    assert "rollouts" in single and "method_notes" in single
 
 
 def test_offered_names_cap(idx: ConsolePaths) -> None:
@@ -163,7 +165,7 @@ def test_qa_summary_cut_says_it_has_no_reasons(idx: ConsolePaths) -> None:
 
 
 def test_analysis_question_offers_the_round_report_first(idx: ConsolePaths) -> None:
-    assert registry.offered_names("data", "nhận xét kết quả vòng 1") == registry.ANALYSIS_TOOLS
+    assert registry.offered_names("data", "nhận xét kết quả vòng 1") == [*registry.ANALYSIS_TOOLS, "method_notes"]
     assert registry.offered_names("home", "what is here")[0] == "round_report"
     assert "round_report" not in registry.offered_names("runs", "loss của C_70")
 
