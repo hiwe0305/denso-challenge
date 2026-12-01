@@ -80,14 +80,16 @@ def test_chart_numbers_are_checked_like_the_text() -> None:
 
 def test_an_unverified_chart_number_is_fixed_or_its_chart_dropped(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
     """A chart value the rows do not have reaches the fix pass of a quick answer (1/12/2026): the
-    pass may correct it; when it writes the value again the chart goes whole, the text stays."""
+    pass may correct it; when it leaves the value the chart goes whole, the text stays."""
     _two_rounds(idx)
     _hosted(monkeypatch)
     spec = {"type": "bar", "title": "M", "unit": "%", "x": ["mức 1", "mức 2", "cả task", "đặt"], "series": [{"name": "M", "data": [85.6, 65.6, 75.6, 99.9]}]}
     answer = "**Run M 136/180.**\n\n" + block(spec)
-    good = "**Run M 136/180.**\n\n" + block({**spec, "unit": "", "series": [{"name": "M", "data": [136, 180, 136, 180]}]})
+    old, new = '"data": [85.6, 65.6, 75.6, 99.9]', '"data": [136, 180, 136, 180]'
+    assert old in answer
+    fix = json.dumps({"fixes": [{"old": old, "new": new}]})  # the pass writes only what it changes
 
-    for fixed, final in ((answer, "**Run M 136/180.**"), (good, good)):
+    for fixed, final in (('{"fixes": []}', "**Run M 136/180.**"), (fix, answer.replace(old, new))):
 
         def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
             text = fixed if str(msgs[-1].get("content") or "").startswith(llm.FIX_NUMBERS[:40]) else answer

@@ -51,9 +51,9 @@ def _kind(msgs: Any) -> str:
 
 def _fake(monkeypatch: pytest.MonkeyPatch, **texts: Any) -> list[tuple[str, Any]]:
     """``generate`` answering each call by its kind: understand, draft, review, revise, fix (by
-    default the draft again). A text that is an exception is raised instead."""
+    default no change: {"fixes": []}). A text that is an exception is raised instead."""
     texts = {"understand": UNDERSTOOD, "draft": DRAFT, "review": NO_ISSUES, "revise": REVISED, **texts}
-    texts.setdefault("fix", texts["draft"])
+    texts.setdefault("fix", '{"fixes": []}')
     calls: list[tuple[str, Any]] = []
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
@@ -265,7 +265,7 @@ def test_a_draft_timeout_keeps_the_timeout_path(idx: ConsolePaths, monkeypatch: 
 # ------------------------------------------------------------------ 6. a quick answer
 def test_a_quick_answer_is_checked_and_only_its_numbers_fixed(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
     """A quick answer gets no understand, review or revise call. Since 1/12/2026 (Hiếu) a number
-    on the wrong object gets one correction pass; here the pass writes it again, so its line goes.
+    on the wrong object gets one correction pass; here the pass changes nothing, so its line goes.
     Banned wording is still only recorded: the ranking line stays."""
     answer = f"{HEAD}\n{RANK_2}\n{WRONG_RUN}"
     evs, calls, rec = _run(idx, monkeypatch, mode="ask", draft=answer)
@@ -1075,11 +1075,12 @@ def test_the_turn_hands_its_tool_rows_to_the_distance_check(idx: ConsolePaths, m
     line = "Run M: cả 28 lượt đặt lệch đều cách đích trên 5 cm."
     # the line's 28 is not in the turn's rows (only the spy adds them), so a quick answer gets the
     # fix pass (1/12/2026); here it writes the line without the count, and the check still finds it
-    fix = f"{HEAD}\nRun M: cả các lượt đặt lệch đều cách đích trên 5 cm."
+    new = "Run M: cả các lượt đặt lệch đều cách đích trên 5 cm."
+    fix = json.dumps({"fixes": [{"old": line, "new": new}]}, ensure_ascii=False)  # the changed sentence only
     _, _, rec = _run(idx, monkeypatch, mode=mode, draft=f"{HEAD}\n{line}", fix=fix)
     assert seen and all(seen)  # the turn's own tool texts, never empty
     if mode == "ask":
-        assert rec["fix_unverified"]["before"] == ["28"] and rec["answer"] == fix
+        assert rec["fix_unverified"]["before"] == ["28"] and rec["answer"] == f"{HEAD}\n{new}"
         assert ("band_sums", "distance_all") in {(i["check"], i.get("kind")) for i in rec["code_checks"]}
     else:
         # the deep critique gets it as a code issue, and the revise leaves the line out

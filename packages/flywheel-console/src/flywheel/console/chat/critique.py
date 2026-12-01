@@ -1233,8 +1233,22 @@ def parse_issues(text: Any, lang: str | None = None) -> list[Issue] | None:
     return out
 
 
+def parse_fixes(text: Any) -> list[tuple[str, str]] | None:
+    """[(old, new)] from the fix pass's ``{"fixes": [{"old": sentence, "new": sentence or ""}]}``
+    (llm.FIX_NUMBERS); None when it gave no such object. An item with no ``old`` is left out."""
+    d = _first_json(text)
+    if not isinstance(d, dict) or not isinstance(d.get("fixes"), list):
+        return None
+    out: list[tuple[str, str]] = []
+    for it in d["fixes"]:
+        if isinstance(it, dict) and isinstance(it.get("old"), str) and it["old"].strip():
+            new = it.get("new")
+            out.append((it["old"], new if isinstance(new, str) else ""))
+    return out
+
+
 # ------------------------------------------------------------------ dropping lines
-_HEADING_RX = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*:?\s*$)")  # a heading alone on its line
+_HEADING_RX =re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*\s*:?\s*$)")  # a heading alone on its line
 _LABEL_RX = re.compile(r"^\s*(?:[-*]\s+)?\*\*[^*\n]+\*\*\s*:?")  # "**Kết luận:** text": heading and text
 _BANNED_KINDS = ("ranking", "causation", "video", "order")
 
