@@ -641,7 +641,7 @@ def forced_tools(question: Any, route: Any = None) -> list[str]:
     q = str(question or "")
     if how is None:
         return base
-    recipe_tools = {"train_progress", "train_log", "run_card"} if RECIPE_RX.search(q) else set()
+    recipe_tools = {"train_progress"} if RECIPE_RX.search(q) else set()
     if any(t not in ANALYSIS_TOOLS and t not in _GENERAL and t not in recipe_tools for t in base):
         return base  # the question already routes to its own lookup (ledger, rollouts ...)
     rest = [t for t in base if t != "method_notes" and not (how == "define" and t in ANALYSIS_TOOLS)]
