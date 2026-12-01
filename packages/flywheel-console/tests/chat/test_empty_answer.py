@@ -40,7 +40,8 @@ def test_looks_empty() -> None:
 def test_a_near_empty_answer_is_dropped_and_asked_again(
     idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, empty: str
 ) -> None:
-    replies = [empty, "Có 2 job đang chạy."]
+    # the fixture has one job: "2 job" would be an unverified count, rewritten by the fix pass
+    replies = [empty, "Có một job: j-aaa111."]
 
     def fake_generate(msgs: Any, schemas: Any, deadline: float) -> Any:
         text = replies.pop(0)
@@ -52,7 +53,7 @@ def test_a_near_empty_answer_is_dropped_and_asked_again(
     monkeypatch.setattr(runner, "TUNNEL", FakeTunnel(up=True))
     evs = list(llm.events(Q))
     assert not replies  # asked once more, with the code's lookup
-    assert _shown(evs) == "Có 2 job đang chạy." and evs[-1][0] == "done"
+    assert _shown(evs) == "Có một job: j-aaa111." and evs[-1][0] == "done"
     rec = _records(idx)[-1]
     assert rec["empty_retry"] is True and "empty_answer" not in rec
     assert [n["dropped"] for n in rec["nodes"] if n.get("dropped")] == ["empty"]

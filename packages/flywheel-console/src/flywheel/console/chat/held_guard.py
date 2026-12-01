@@ -82,6 +82,12 @@ def _rx(names: Sequence[str]) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![\w])(?:{alt})(?![\w])", re.I)
 
 
+def named(text: str, held: Sequence[str]) -> bool:
+    """True when ``text`` names a held run or a train set only it uses (``names``)."""
+    rx = _rx(held)
+    return bool(rx and rx.search(text))
+
+
 def has_result(text: str) -> bool:
     """A test result in ``text`` once its training progress is set aside."""
     return bool(RESULT_RX.search(PROGRESS_RX.sub(" ", text)))

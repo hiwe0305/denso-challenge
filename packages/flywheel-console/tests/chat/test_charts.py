@@ -78,19 +78,27 @@ def test_chart_numbers_are_checked_like_the_text() -> None:
     assert [n["text"] for n in llm.ground(compact, evidence) if not n["grounded"]] == ["9"]
 
 
-def test_an_unverified_chart_number_reaches_done(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unverified_chart_number_is_fixed_or_its_chart_dropped(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A chart value the rows do not have reaches the fix pass of a quick answer (1/12/2026): the
+    pass may correct it; when it writes the value again the chart goes whole, the text stays."""
     _two_rounds(idx)
     _hosted(monkeypatch)
     spec = {"type": "bar", "title": "M", "unit": "%", "x": ["mức 1", "mức 2", "cả task", "đặt"], "series": [{"name": "M", "data": [85.6, 65.6, 75.6, 99.9]}]}
     answer = "**Run M 136/180.**\n\n" + block(spec)
+    good = "**Run M 136/180.**\n\n" + block({**spec, "unit": "", "series": [{"name": "M", "data": [136, 180, 136, 180]}]})
 
-    def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
-        yield "tok", answer
-        yield "end", (answer, [], 1, 1)
+    for fixed, final in ((answer, "**Run M 136/180.**"), (good, good)):
 
-    monkeypatch.setattr(llm, "generate", gen)
-    done = next(d for e, d in llm.events(_body("Run nào tốt nhất, vì sao?", "jig-r1")) if e == "done")
-    assert "99.9" in done["unverified"]
+        def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
+            text = fixed if str(msgs[-1].get("content") or "").startswith(llm.FIX_NUMBERS[:40]) else answer
+            yield "tok", text
+            yield "end", (text, [], 1, 1)
+
+        monkeypatch.setattr(llm, "generate", gen)
+        done = next(d for e, d in llm.events(_body("Run nào tốt nhất, vì sao?", "jig-r1")) if e == "done")
+        rec = llm.get_trace(done["turn_id"])
+        assert rec is not None and "99.9" in rec["fix_unverified"]["before"]
+        assert done["unverified"] == [] and rec["answer"] == final
 
 
 def test_the_prompt_allows_charts_only_with_the_numbers_beside_them() -> None:

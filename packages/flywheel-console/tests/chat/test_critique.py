@@ -44,13 +44,16 @@ def _kind(msgs: Any) -> str:
         return "review"
     if str(msgs[-1].get("content") or "").startswith(llm.REVISE[:30]):
         return "revise"
+    if str(msgs[-1].get("content") or "").startswith(llm.FIX_NUMBERS[:40]):
+        return "fix"  # the correction pass of a quick answer (1/12/2026)
     return "draft"
 
 
 def _fake(monkeypatch: pytest.MonkeyPatch, **texts: Any) -> list[tuple[str, Any]]:
-    """``generate`` answering each call by its kind: understand, draft, review, revise. A text
-    that is an exception is raised instead."""
+    """``generate`` answering each call by its kind: understand, draft, review, revise, fix (by
+    default the draft again). A text that is an exception is raised instead."""
     texts = {"understand": UNDERSTOOD, "draft": DRAFT, "review": NO_ISSUES, "revise": REVISED, **texts}
+    texts.setdefault("fix", texts["draft"])
     calls: list[tuple[str, Any]] = []
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
@@ -260,18 +263,24 @@ def test_a_draft_timeout_keeps_the_timeout_path(idx: ConsolePaths, monkeypatch: 
 
 
 # ------------------------------------------------------------------ 6. a quick answer
-def test_a_quick_answer_is_unchanged_and_only_checked(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_quick_answer_is_checked_and_only_its_numbers_fixed(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A quick answer gets no understand, review or revise call. Since 1/12/2026 (Hiếu) a number
+    on the wrong object gets one correction pass; here the pass writes it again, so its line goes.
+    Banned wording is still only recorded: the ranking line stays."""
     answer = f"{HEAD}\n{RANK_2}\n{WRONG_RUN}"
     evs, calls, rec = _run(idx, monkeypatch, mode="ask", draft=answer)
-    assert [c[0] for c in calls] == ["draft"]  # no understand, review or revise call
-    assert _screen(evs) == answer == rec["answer"]
+    assert [c[0] for c in calls] == ["draft", "fix"]  # no understand, review or revise call
+    assert _screen(evs) == f"{HEAD}\n{RANK_2}" == rec["answer"]
+    assert ("retract", {"reason": "fix_numbers"}) in evs
     kinds = [e if e != "step" else d["kind"] for e, d in evs]
-    assert kinds.index("understand") < kinds.index("token") < kinds.index("checks")
-    # the quick turn's code-only "Hiểu câu hỏi" step (its focus) comes first, then the checks
-    assert _steps(evs) == [{"kind": "understand", "code_only": True}, {"kind": "checks", "issues": len(rec["code_checks"])}]
-    assert "50" in evs[-1][1]["unverified"] and "50" in rec["unverified"]
+    assert kinds.index("understand") < kinds.index("token") < kinds.index("fix") < kinds.index("checks")
+    # the quick turn's code-only "Hiểu câu hỏi" step (its focus) comes first, then the fix pass and the checks
+    assert _steps(evs) == [{"kind": "understand", "code_only": True}, {"kind": "fix"}, {"kind": "checks", "issues": len(rec["code_checks"])}]
+    assert "50" in rec["fix_unverified"]["before"] and "50" in rec["fix_unverified"]["after"]
+    assert rec["fix_unverified"]["dropped_sentences"] == 1
+    assert evs[-1][1]["unverified"] == [] == rec["unverified"]
     kinds = {(i["check"], i.get("kind")) for i in rec["code_checks"]}
-    assert ("banned", "ranking") in kinds and ("number_object", None) in kinds
+    assert ("banned", "ranking") in kinds and ("number_object", None) not in kinds
     assert "understand" not in rec and "critique" not in rec and "revise" not in rec
 
 
@@ -1063,9 +1072,14 @@ def test_the_turn_hands_its_tool_rows_to_the_distance_check(idx: ConsolePaths, m
         return orig(answer, declared, lang=lang, rows=[*rows, "\n".join(_place_rows(lang))])
 
     monkeypatch.setattr(critique, "band_sums", spy)
-    _, _, rec = _run(idx, monkeypatch, mode=mode, draft=f"{HEAD}\nRun M: cả 28 lượt đặt lệch đều cách đích trên 5 cm.")
+    line = "Run M: cả 28 lượt đặt lệch đều cách đích trên 5 cm."
+    # the line's 28 is not in the turn's rows (only the spy adds them), so a quick answer gets the
+    # fix pass (1/12/2026); here it writes the line without the count, and the check still finds it
+    fix = f"{HEAD}\nRun M: cả các lượt đặt lệch đều cách đích trên 5 cm."
+    _, _, rec = _run(idx, monkeypatch, mode=mode, draft=f"{HEAD}\n{line}", fix=fix)
     assert seen and all(seen)  # the turn's own tool texts, never empty
     if mode == "ask":
+        assert rec["fix_unverified"]["before"] == ["28"] and rec["answer"] == fix
         assert ("band_sums", "distance_all") in {(i["check"], i.get("kind")) for i in rec["code_checks"]}
     else:
         # the deep critique gets it as a code issue, and the revise leaves the line out

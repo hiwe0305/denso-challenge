@@ -6,8 +6,16 @@ the rows give 20/31."""
 
 from __future__ import annotations
 
-from flywheel.console.chat import llm
+import json
+from typing import Any
+
+import pytest
+from chat_index import make_idx  # noqa: F401
+from flywheel.console.chat import llm, registry
 from flywheel.console.chat.numbers import label_numbers
+from flywheel.console.paths import ConsolePaths
+from test_analysis import _body, _hosted, _two_rounds
+from test_empty_answer import _shown
 
 ROWS = [
     "LEVEL | run=M | level=1 | successes=77 | n=90 | rate=85,6 %",
@@ -108,3 +116,114 @@ def test_drop_general_reuses_the_helper_and_keeps_a_heading() -> None:
     text = "**Kết luận:** Theo hiểu biết chung, G1 có 23–43 DoF. Action có 36 chiều."
     assert llm.drop_general(text) == "**Kết luận:** Action có 36 chiều."
 
+
+# ------------------------------------------------------------------ 3. the correction pass of a turn
+Q = "Level 1, 2 trong kết quả eval của checkpoint run M là gì?"
+HEAD = "**Kết luận:** Ở mức 2, M hỏng 31/90 lượt."
+L1 = "- Mức 1: 77/90 lượt thành công (85,6 %)."
+FIRST = f"{HEAD} Chủ yếu là đặt lệch (24/31) và khay nghiêng (8/31).\n{L1}"
+FIXED = f"{HEAD} Chủ yếu là đặt lệch (20/31) và khay nghiêng (8/31).\n{L1}"
+
+
+def _turn(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, first: str, fix: str | BaseException | None = None,
+          mode: str = "ask") -> tuple[list[tuple[str, Any]], list[str], dict[str, Any]]:  # fmt: skip
+    """One turn whose every lookup returns ``ROWS``; the model writes ``first``, then ``fix`` when
+    asked to correct its numbers. Returns the events, the kind of each model call and the record."""
+    _two_rounds(idx)
+    _hosted(monkeypatch)
+    monkeypatch.setattr(registry, "call", lambda name, args, ctx=None: {"ok": True, "model": "\n".join(ROWS), "ui": None})
+    kinds: list[str] = []
+
+    def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
+        head, last = str(msgs[0].get("content") or ""), str(msgs[-1].get("content") or "")
+        if head == llm.UNDERSTAND:
+            kinds.append("understand")
+            yield "end", ('{"question": "", "objects": {}}', [], 1, 1)
+            return
+        if head.startswith(llm.REVIEW[:60]):
+            kinds.append("review")
+            yield "end", ('{"issues": []}', [], 1, 1)
+            return
+        if last.startswith(llm.FIX_NUMBERS[:40]):
+            kinds.append("fix")
+            if isinstance(fix, BaseException):
+                raise fix
+            text = fix if fix is not None else first
+        elif not any(m.get("role") == "tool" for m in msgs):
+            kinds.append("lookup")
+            yield "end", ("", [{"name": "round_report", "arguments": {}}], 1, 1)
+            return
+        else:
+            kinds.append("answer")
+            text = first
+        for i in range(0, len(text), 9):
+            yield "tok", text[i : i + 9]
+        yield "end", (text, [], 3, 2)
+
+    monkeypatch.setattr(llm, "generate", gen)
+    evs = list(llm.events(_body(Q, "jig-r1", mode=mode)))
+    assert evs[-1][0] == "done", evs[-1]
+    rec = [json.loads(ln) for f in sorted(idx.chat.glob("2*.jsonl")) for ln in f.read_text(encoding="utf-8").splitlines()][-1]
+    return evs, kinds, rec
+
+
+def _after_tools(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    nodes = rec["nodes"]
+    last_tool = max(i for i, n in enumerate(nodes) if n["type"] == "tool")
+    return [n for n in nodes[last_tool + 1 :] if n["type"] == "generation"]
+
+
+def test_the_fix_pass_rewrites_a_wrong_count(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, FIXED)
+    assert kinds[-2:] == ["answer", "fix"]
+    done = evs[-1][1]
+    assert _shown(evs) == FIXED == rec["answer"] and "24/31" not in rec["answer"]
+    assert done["unverified"] == [] and rec["unverified"] == []
+    assert rec["fix_unverified"] == {"before": ["24"], "after": [], "dropped_sentences": 0}
+    assert ("retract", {"reason": "fix_numbers"}) in evs
+    # the draft was on screen, then taken back: the tokens after the retract are the corrected answer
+    at = evs.index(("retract", {"reason": "fix_numbers"}))
+    assert "".join(d["text"] for e, d in evs[at:] if e == "token") == FIXED
+    gens = _after_tools(rec)
+    assert len(gens) == 2 and gens[-1]["pass"] == "fix_numbers" and "pass" not in gens[0]
+    # the instruction names the number and keeps the rest
+    steps = [d for e, d in evs if e == "step"]
+    assert [s["kind"] for s in steps][-2:] == ["fix", "checks"]
+    assert steps[-2]["view"]["lines"][0] == "Số chưa kiểm chứng ở bản đầu: 24."
+
+
+def test_a_number_still_wrong_after_the_fix_drops_its_sentence(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, FIRST)  # the fix pass writes 24 again
+    assert kinds[-2:] == ["answer", "fix"]
+    assert _shown(evs) == rec["answer"] == f"{HEAD}\n{L1}"  # the other sentences stay
+    assert rec["fix_unverified"] == {"before": ["24"], "after": ["24"], "dropped_sentences": 1}
+    assert evs[-1][1]["unverified"] == [] and ("retract", {"reason": "fix_numbers"}) in evs
+
+
+def test_a_failed_fix_pass_drops_the_sentence_of_the_draft(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, _, rec = _turn(idx, monkeypatch, FIRST, RuntimeError("gateway"))
+    assert _shown(evs) == rec["answer"] == f"{HEAD}\n{L1}"
+    assert rec["fix_unverified"]["reason"].startswith("error") and rec["fix_unverified"]["dropped_sentences"] == 1
+    assert evs[-1][1]["unverified"] == []
+
+
+def test_a_clean_answer_gets_no_fix_pass(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, kinds, rec = _turn(idx, monkeypatch, FIXED)
+    assert "fix" not in kinds and len(_after_tools(rec)) == 1
+    assert "fix_unverified" not in rec and "retract" not in [e for e, _ in evs]
+    assert _shown(evs) == FIXED and evs[-1][1]["unverified"] == []
+    assert [d["kind"] for e, d in evs if e == "step"][-1] == "checks"
+
+
+def test_a_deep_answer_keeps_its_critique_and_gets_no_fix_pass(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, FIXED, mode="investigate")
+    assert "fix" not in kinds and "review" in kinds
+    assert "fix_unverified" not in rec and not any(n.get("pass") for n in rec["nodes"])
+    assert "24" in evs[-1][1]["unverified"] and "24/31" in _shown(evs)  # unchanged: listed, not rewritten
+
+
+def test_the_fix_pass_skips_a_turn_with_a_held_result(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    held = "- C70_R1 sau vòng: 7/60 lượt thành công."
+    evs, kinds, rec = _turn(idx, monkeypatch, f"{FIRST}\n{held}")
+    assert "fix" not in kinds and "fix_unverified" not in rec
+    assert rec.get("held_rewrite") and "24" in evs[-1][1]["unverified"]

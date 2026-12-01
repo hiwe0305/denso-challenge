@@ -138,6 +138,16 @@ def test_a_quick_answer_shows_its_number_checks() -> None:
     assert trace_view.checks_view(nums[:2], [], [], _guard(), "en")["lines"] == ["Checked 2 numbers against the lookups: 2 match.", "No banned wording."]
 
 
+def test_the_fix_pass_view_says_what_was_rewritten_and_dropped() -> None:
+    assert trace_view.fix_view(["24"], [], 0, None, _guard())["lines"] == [
+        "Số chưa kiểm chứng ở bản đầu: 24.", "Viết lại các câu chứa các số đó từ dữ liệu tra cứu.", "Mọi số đã khớp dữ liệu tra cứu."]
+    assert trace_view.fix_view(["24", "8"], ["24"], 1, None, _guard(), "en")["lines"] == [
+        "Unverified in the first answer: 24, 8.", "Rewrote the sentences holding them from the lookups.", "Still unverified: 24.",
+        "Dropped 1 sentence with an unverified number."]
+    failed = trace_view.fix_view(["24"], ["24"], 2, "timeout", _guard())["lines"]
+    assert failed[1] == "Không viết lại được; bản đầu chỉ được kiểm bằng mã." and failed[-1] == "Bỏ 2 câu chứa số chưa kiểm chứng."
+
+
 # ------------------------------------------------------------------ on the turn's events
 def test_a_deep_turn_sends_a_readable_view_on_every_step(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
     evs, _, _ = _run(idx, monkeypatch, review=ONE_ISSUE)
@@ -158,7 +168,12 @@ def test_a_quick_turn_sends_lookups_and_checks(idx: ConsolePaths, monkeypatch: p
     evs, _, _ = _run(idx, monkeypatch, mode="ask", draft=f"{HEAD}\n{WRONG_RUN}")
     [checks] = [d for e, d in evs if e == "step" and d["kind"] == "checks"]
     assert checks["view"]["lines"][0].startswith("Đối chiếu ")
-    assert any("50/60" in x or "50" in x for x in checks["view"]["lines"][1:])
+    # the number on the wrong run goes to the fix pass (1/12/2026): its view names it, and the
+    # checks of the corrected answer come after it
+    [fix] = [d for e, d in evs if e == "step" and d["kind"] == "fix"]
+    assert fix["view"]["lines"][0].startswith("Số chưa kiểm chứng ở bản đầu: ") and "50" in fix["view"]["lines"][0]
+    assert fix["view"]["lines"][-1] == "Bỏ 1 câu chứa số chưa kiểm chứng."
+    assert _raw(_flat(fix["view"])) == [] and _raw(_flat(checks["view"])) == []
     assert [d["gist"] for e, d in evs if e == "tool_result"]
 
 

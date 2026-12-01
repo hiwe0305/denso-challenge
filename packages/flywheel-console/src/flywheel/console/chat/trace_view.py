@@ -355,6 +355,28 @@ def revise_view(fixed: Sequence[str], revised: str, final: str, issues: Sequence
 
 
 # ------------------------------------------------------------------ a quick answer's checks
+def fix_view(before: Sequence[str], after: Sequence[str], dropped: int, why: str | None, g: Guard,
+             lang: str = "vi") -> View:  # fmt: skip
+    """The correction pass of a quick answer: the numbers the first answer left unverified, the
+    sentences written again from the rows, and the ones dropped because still unverified."""
+
+    def nums(xs: Sequence[str]) -> str:
+        return ", ".join(x for x in (g.line(str(u)) for u in xs) if x)
+
+    lines = [_say(lang, f"Số chưa kiểm chứng ở bản đầu: {nums(before)}.", f"Unverified in the first answer: {nums(before)}.")]
+    if why:
+        lines.append(_say(lang, "Không viết lại được; bản đầu chỉ được kiểm bằng mã.", "Could not rewrite it; the first answer is checked by code only."))
+    else:
+        lines.append(_say(lang, "Viết lại các câu chứa các số đó từ dữ liệu tra cứu.", "Rewrote the sentences holding them from the lookups."))
+    if after:
+        lines.append(_say(lang, f"Vẫn chưa kiểm chứng: {nums(after)}.", f"Still unverified: {nums(after)}."))
+    if dropped:
+        lines.append(_say(lang, f"Bỏ {dropped} câu chứa số chưa kiểm chứng.", f"Dropped {_en(dropped, 'sentence', 'sentences')} with an unverified number."))
+    elif not after:
+        lines.append(_say(lang, "Mọi số đã khớp dữ liệu tra cứu.", "Every number now matches the lookups."))
+    return _view(lines)
+
+
 def checks_view(numbers: Sequence[dict[str, Any]], unverified: Sequence[str], findings: Sequence[dict[str, Any]],
                 g: Guard, lang: str = "vi") -> View:  # fmt: skip
     """The code checks of a quick answer: the numbers held against the rows, the ones left
