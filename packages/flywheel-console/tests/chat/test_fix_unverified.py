@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from chat_index import make_idx  # noqa: F401
 from flywheel.console.chat import llm, registry
-from flywheel.console.chat.numbers import label_numbers
+from flywheel.console.chat.numbers import derived_numbers, label_numbers
 from flywheel.console.paths import ConsolePaths
 from test_analysis import _body, _hosted, _two_rounds
 from test_empty_answer import _shown
@@ -266,3 +266,43 @@ def test_only_another_rounds_numbers_get_no_fix_pass(idx: ConsolePaths, monkeypa
     evs, kinds, rec = _turn(idx, monkeypatch, OPEN, q=QC, call=_two_round_rows)
     assert "fix" not in kinds and "fix_unverified" not in rec and _shown(evs) == OPEN
     assert {"50", "32"} <= set(evs[-1][1]["round_mismatch"])
+
+
+# ------------------------------------------------------------------ 5. derived numbers (live 1/12/2026)
+def test_a_percent_beside_its_fraction_is_derived() -> None:
+    rows = ["LEVEL | run=M | level=2 | failures=31 | n=90"]
+    assert derived_numbers("Mức 2: 31/90 lượt hỏng (34,4 %).", rows) == ["34,4 %"]
+    assert derived_numbers("| M | 31/90 (34 %) |", rows) == ["34 %"]  # a table cell
+    # the shown precision decides: 34,5 % is no 31/90, nor a percent in another sentence
+    assert derived_numbers("Mức 2: 31/90 lượt hỏng (34,5 %).", rows) == []
+    assert derived_numbers("Mức 2: 31/90 lượt hỏng. Tỉ lệ 34,4 %.", rows) == []
+    # a fraction the rows do not give derives nothing
+    assert derived_numbers("Mức 2: 24/31 lượt (77,4 %).", rows) == []
+
+
+def test_the_other_part_of_a_count_is_derived() -> None:
+    rows = ["RESULT | run=C_70 | successes=10 | n=60"]
+    assert derived_numbers("C_70 hỏng 50/60 lượt.", rows) == ["50"]
+    assert derived_numbers("C_70 hỏng 50/60 lượt (83,3 %).", rows) == ["50", "83,3 %"]
+    assert derived_numbers("C_70 hỏng 49/60 lượt.", rows) == []
+    # 60 and 10 in two different rows: no count
+    assert derived_numbers("C_70 hỏng 50/60 lượt.", ["RESULT | successes=10", "RUN | n=60"]) == []
+
+
+def test_no_free_sum_or_difference_is_derived() -> None:
+    rows = ["FAILURE | run=C_70 | Đặt lệch=32 | Khay nghiêng=10 | Rơi=7 | Khác=1", "RESULT | successes=10 | n=60"]
+    assert derived_numbers("32 + 10 + 7 + 1 = 50 lượt hỏng.", rows) == []
+    assert derived_numbers("C_70 hỏng 50 lượt.", rows) == []  # the complement needs its fraction
+    assert derived_numbers("Chênh 22 lượt (32 - 10).", rows) == []
+
+
+def test_ground_marks_derived_numbers() -> None:
+    nums = llm.ground("C_70 hỏng 50/60 lượt (83,3 %); 31/90 (34,4 %).", ["RESULT | run=C_70 | successes=10 | n=60", *ROWS])
+    assert all(n["grounded"] for n in nums), nums
+    assert [n["text"] for n in nums if n.get("derived")] == ["50", "83,3 %", "34,4 %"]
+
+
+def test_a_derived_percent_gets_no_fix_pass(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = f"{HEAD} Tức là 31/90 lượt hỏng (34,4 %).\n{L1}"
+    evs, kinds, rec = _turn(idx, monkeypatch, answer)
+    assert "fix" not in kinds and "fix_unverified" not in rec and evs[-1][1]["unverified"] == []

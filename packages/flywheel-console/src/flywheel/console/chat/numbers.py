@@ -212,3 +212,66 @@ def label_numbers(text: str, question: str = "", rows: Iterable[str] = ()) -> li
     if asked:
         out += [t for t in numbers_any(text) if any((v, p) in asked for v, p, _ in readings(t))]
     return out
+
+
+# ------------------------------------------------------------------ derived numbers
+# Two derivations only, never a free sum or difference (live 1/12/2026): the percent of a
+# fraction written beside it, and the other part of a count the rows give with the same total.
+_PIECE = re.compile(r"(?<=[.!?;])\s+|\n")
+
+
+def _ints(token: str) -> set[float]:
+    return {v for v, pct, dec in readings(token) if not pct and dec <= 0}
+
+
+def _pair_in_rows(m: float, n: float, rows: list[str]) -> bool:
+    """One line of the rows gives both ``m`` and ``n`` as whole numbers ("successes=10 | n=60",
+    "10/60")."""
+    for row in rows:
+        for line in row.splitlines():
+            vals = {v for t in numbers_any(line) for v in _ints(t)}
+            if m in vals and n in vals:
+                return True
+    return False
+
+
+def derived_numbers(text: str, rows: Iterable[str] = ()) -> list[str]:
+    """The numbers of ``text`` that the rows give once derived, as ``numbers_any`` writes them,
+    once per place:
+
+    - k of a fraction k/n when n is in the rows and one row gives n - k with n ("hỏng 50/60"
+      when a row says "successes=10 | n=60");
+    - a percent in the same sentence (or table cell) as a fraction k/n whose parts are in the
+      rows (or k is derived as above), equal to 100·k/n at the decimals written ("31/90 lượt
+      hỏng (34,4 %)").
+
+    Nothing else: a number obtained by any other sum or difference stays unverified."""
+    rows = [str(r) for r in rows if r]
+    out: list[str] = []
+    for line in text.split("\n"):
+        pieces = line.split("|") if line.lstrip().startswith("|") else _PIECE.split(line)
+        for piece in pieces:
+            fractions: list[tuple[float, float]] = []
+            for m in _FRACTION_ANY.finditer(piece):
+                k_tok, n_tok = m.group(1), m.group(2)
+                ks, ns = _ints(k_tok), _ints(n_tok)
+                if not ks or not ns or unsupported_any(n_tok, rows):
+                    continue
+                k, n = min(ks), min(ns)
+                if unsupported_any(k_tok, rows):
+                    if not (0 <= n - k and _pair_in_rows(n - k, n, rows)):
+                        continue
+                    out.append(k_tok)
+                fractions.append((k, n))
+            if not fractions:
+                continue
+            for tok in numbers_any(_FRACTION_ANY.sub(" ", piece)):
+                if not unsupported_any(tok, rows):
+                    continue
+                for value, pct, dec in readings(tok):
+                    half = 0.5 * 10.0 ** -max(dec, 0) + 1e-9  # "34,4 %" is 34,35 to 34,45
+                    near = (n > 0 and abs(100.0 * k / n - value) <= half for k, n in fractions)
+                    if pct and any(near):
+                        out.append(tok)
+                        break
+    return out

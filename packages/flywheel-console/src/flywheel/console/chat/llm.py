@@ -41,7 +41,7 @@ from . import (
     wording,
 )
 from .common import HOSTED, UNREADABLE, ManifestUnreadable, fail, hidden_runs, withheld_runs
-from .numbers import label_numbers, numbers_any, unsupported_any
+from .numbers import derived_numbers, label_numbers, numbers_any, unsupported_any
 from .tools_ops import all_jobs
 
 ENDPOINT = "http://127.0.0.1:11435"
@@ -292,7 +292,9 @@ def rows_of(model_text: str) -> int:
 def ground(answer: str, evidence_texts: list[str], question: str = "") -> list[dict[str, Any]]:
     """[{text, grounded}] for every numeral of the answer, matched against the turn's evidence.
     A label the rows do not write as a value ("CI 95 %", "mức 2", a number of ``question``) is
-    grounded too, marked ``label`` (``numbers.label_numbers``); a chart value never is one."""
+    grounded too, marked ``label`` (``numbers.label_numbers``), and so is the percent of a
+    fraction beside it or the other part of a count, marked ``derived``
+    (``numbers.derived_numbers``); a chart value never is either."""
     ev = [t for t in evidence_texts if t]
     # a ```chart block is checked by its values, not as text (its JSON would run numbers together)
     text, blocks = charts.split(answer)
@@ -303,6 +305,12 @@ def ground(answer: str, evidence_texts: list[str], question: str = "") -> list[d
         if not n["grounded"] and labels[n["text"]] > 0:
             labels[n["text"]] -= 1
             n["grounded"] = n["label"] = True
+    # a percent of a fraction beside it, or the other part of a count (``numbers.derived_numbers``)
+    derived = Counter(derived_numbers(text, ev)) if any(not n["grounded"] for n in out) else Counter()
+    for n in out:
+        if not n["grounded"] and derived[n["text"]] > 0:
+            derived[n["text"]] -= 1
+            n["grounded"] = n["derived"] = True
     for i, block in enumerate(blocks):
         out += [{"text": tok, "grounded": not unsupported_any(tok, ev), "chart": i} for tok in block.numbers]
     return out
@@ -1811,12 +1819,14 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         found = critique.check_numbers(text, tool_texts, known, lang=lg)
         return found, list(dict.fromkeys(str(i["number"]) for i in found))
 
-    def _missing(nums: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """The unverified numbers that no tool row of the turn gives, another round's rows
-        included: the only ones the fix pass rewrites or drops. A number only another round's
-        rows give stays as it is, listed and marked ``round_mismatch`` (live 1/12/2026: C_70's
-        50/60 of tray-r1, asked with tray-jig-r1 in the top bar)."""
-        return [n for n in nums if not n["grounded"] and not (other_round and not unsupported_any(n["text"], other_round))]
+    def _missing(text: str, nums: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The unverified numbers of ``text`` (``nums``) that no tool row of the turn gives,
+        another round's rows included: the only ones the fix pass rewrites or drops. A number
+        only another round's rows give (or derive) stays as it is, listed and marked
+        ``round_mismatch`` (live 1/12/2026: C_70's 50/60 of tray-r1, asked with tray-jig-r1 in
+        the top bar)."""
+        there = {n["text"] for n in ground(text, other_round) if n["grounded"]} if other_round else set()
+        return [n for n in nums if not n["grounded"] and n["text"] not in there]
 
     def _fix_numbers(text: str, nums: list[dict[str, Any]], found: list[dict[str, Any]], before: list[str],
                      res: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:  # fmt: skip
@@ -1826,7 +1836,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         screen until the pass is done, then it is taken back and the corrected answer sent;
         ``res`` gets the answer."""
         f0 = time.time()
-        listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in _missing(nums))]
+        listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in _missing(text, nums))]
                             + [f"- {i['number']} ({i['object']}): the rows give it to {i['other']}" for i in found])  # fmt: skip
         fx_msgs = [*msgs, {"role": "assistant", "content": text},
                    {"role": "user", "content": FIX_NUMBERS.format(nums=listing, lang=lang)}]  # fmt: skip
@@ -1850,7 +1860,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
             raise _Leak
         nums2 = _grounded(fixed)[0]
         found2, wrong2 = _on_object(fixed)
-        missing2 = _missing(nums2)
+        missing2 = _missing(fixed, nums2)
         after = list(dict.fromkeys([n["text"] for n in missing2] + wrong2))
         final, gone = fixed, 0
         if after:  # still unverified: the sentences that hold them go
@@ -1890,7 +1900,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         fixable = (tool_rounds and tool_texts and not fixed_used and not tr.get("empty_answer") and answer not in EMPTY_ANSWER
                    and w5 not in answer and not tr.get("held_rewrite") and not tr.get("held_retract")
                    and not held_guard.named(f"{rq}\n{answer}", held_names))  # fmt: skip
-        target = list(dict.fromkeys([n["text"] for n in _missing(numbers)] + wrong))
+        target = list(dict.fromkeys([n["text"] for n in _missing(answer, numbers)] + wrong))
         if target and fixable:
             fixed_answer = [answer]
             try:
