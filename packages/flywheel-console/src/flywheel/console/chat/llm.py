@@ -203,6 +203,13 @@ REVISE = (
     "or an internal id (a cluster id such as c1, a pipeline step number): say in words what the row measures. "
     "Never mention this check, a reviewer or these points."
 )
+# the correction pass of a quick answer (Hiếu, 1/12/2026): one generation, kept short
+FIX_NUMBERS = (
+    "These numbers of your answer are not verified by the tool rows:\n{nums}\n"
+    "Rewrite only the sentences that contain them, using the tool rows above. If the rows do not give the number, drop that sentence. "
+    "Keep every other sentence word for word, in the same parts, headings and tables. Write the full answer in {lang}. "
+    "Never mention this check."
+)
 
 VI = re.compile(
     r"[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]|"
@@ -1790,19 +1797,104 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         tr["held_rewrite"] = True  # a line gave a held run a result: the W5 sentence stands there
     tr["answer"] = answer
     asked = question if rq == question else f"{question}\n{rq}"  # a follow-up's numbers come from both
-    numbers = ground(answer, evidence, asked)
-    unverified = [n["text"] for n in numbers if not n["grounded"]]
-    if not tool_rounds and numbers:
-        unverified = [n["text"] for n in numbers if n["text"] not in question and not n.get("label")]
+
+    def _grounded(text: str) -> tuple[list[dict[str, Any]], list[str]]:
+        """The numbers of ``text`` and the ones left unverified (``ground``; with no lookup, a
+        number the question does not have)."""
+        nums = ground(text, evidence, asked)
+        if not tool_rounds and nums:
+            return nums, [n["text"] for n in nums if n["text"] not in question and not n.get("label")]
+        return nums, [n["text"] for n in nums if not n["grounded"]]
+
+    def _on_object(text: str) -> tuple[list[dict[str, Any]], list[str]]:
+        """§6.1 numbers on the wrong object, and their numbers."""
+        found = critique.check_numbers(text, tool_texts, known, lang=lg)
+        return found, list(dict.fromkeys(str(i["number"]) for i in found))
+
+    def _fix_numbers(text: str, nums: list[dict[str, Any]], found: list[dict[str, Any]], before: list[str],
+                     res: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:  # fmt: skip
+        """The correction pass of a quick answer (Hiếu, 1/12/2026): one more generation with the
+        same rows rewrites the sentences that hold an unverified number; a sentence still
+        unverified after it goes, the lines and tables keep their shape. The draft stays on
+        screen until the pass is done, then it is taken back and the corrected answer sent;
+        ``res`` gets the answer."""
+        f0 = time.time()
+        listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in nums if not n["grounded"])]
+                            + [f"- {i['number']} ({i['object']}): the rows give it to {i['other']}" for i in found])  # fmt: skip
+        fx_msgs = [*msgs, {"role": "assistant", "content": text},
+                   {"role": "user", "content": FIX_NUMBERS.format(nums=listing, lang=lang)}]  # fmt: skip
+        out[:] = ["", [], 0, 0]
+        why: str | None = None
+        try:
+            yield from _gen(fx_msgs, None, keep_md, stream=False)
+            why = "empty" if looks_internal(out[0]) or looks_empty(out[0]) else "general" if looks_general(out[0]) else None
+        except TimeoutError:
+            why = "timeout"
+        except Exception as e:  # the draft is checked by code alone
+            why = f"error: {type(e).__name__}"
+        live.clear()
+        content, _, f_tin, f_tout = out
+        tr["tokens_in"] += int(f_tin or 0)
+        tr["tokens_out"] += int(f_tout or 0)
+        nodes.append({"type": "generation", "pass": "fix_numbers", "ms": int((time.time() - f0) * 1000), "tokens_in": f_tin,
+                      "tokens_out": f_tout, "content": _safe(content)[:500], "tool_calls": [], **({"reason": why} if why else {})})  # fmt: skip
+        fixed = text if why else _safe(_kept(str(content)))
+        if critique.model_names(fixed, _data()):
+            raise _Leak
+        nums2, unv2 = _grounded(fixed)
+        found2, wrong2 = _on_object(fixed)
+        after = list(dict.fromkeys(unv2 + wrong2))
+        final, gone = fixed, 0
+        if after:  # still unverified: the sentences that hold them go
+            on_lines: dict[str, set[str]] = {}
+            for i in found2:
+                on_lines.setdefault(str(i["line"]), set()).add(str(i["number"]))
+            bad = {n["text"] for n in nums2 if not n["grounded"] and "chart" not in n}
+            charts_bad = {int(n["chart"]) for n in nums2 if not n["grounded"] and "chart" in n}
+            final, gone = drop_numbers(fixed, bad, on_lines, charts_bad)
+            if looks_empty(final):
+                final = EMPTY_ANSWER[0 if lang == "Vietnamese" else 1]
+        tr["fix_unverified"] = {"before": before, "after": after, "dropped_sentences": gone, **({"reason": why} if why else {})}
+        yield "step", {"kind": "fix", "view": trace_view.fix_view(before, after, gone, why, _vg(), lg)}
+        if final != text:
+            yield from _say("retract", {"reason": "fix_numbers"})
+            guard.reset()
+            yield from _replay(final)
+            if critique.model_names(screen[0] + tail[0], _data()):
+                raise _Leak
+            if tail[0]:
+                screen[0] += tail[0]
+                yield "token", {"text": tail[0]}
+                tail[0] = ""
+        res[:] = [final]
+
+    numbers, unverified = _grounded(answer)
     unverified += [t for t in dropped_nums if t not in unverified]
     if steps:
         tr["steps"] = steps
     if not deep and answer:
-        # §6.1 on a quick answer: the text stays as it is; a number on the wrong object is
-        # unverified, the other findings are recorded
-        num_issues = critique.check_numbers(answer, tool_texts, known, lang=lg)
+        # §6.1 on a quick answer: a number unverified or on the wrong object gets one correction
+        # pass (Hiếu, 1/12/2026); the other findings are recorded and the text keeps them
+        num_issues, wrong = _on_object(answer)
+        unverified += [t for t in wrong if t not in unverified]
+        # never on a turn about a held run (asked or answered), nor on a fixed answer: a second
+        # generation gets no chance to write a held result
+        fixable = (tool_rounds and tool_texts and not fixed_used and not tr.get("empty_answer") and answer not in EMPTY_ANSWER
+                   and w5 not in answer and not tr.get("held_rewrite") and not tr.get("held_retract")
+                   and not held_guard.named(f"{rq}\n{answer}", held_names))  # fmt: skip
+        if unverified and fixable:
+            fixed_answer = [answer]
+            try:
+                yield from _fix_numbers(answer, numbers, num_issues, list(unverified), fixed_answer)
+            except _Leak:
+                yield from _leaked()
+                return
+            if fixed_answer[0] != answer:
+                answer = tr["answer"] = fixed_answer[0]
+                numbers, unverified = _grounded(answer)
+                num_issues, wrong = _on_object(answer)
+                unverified += [t for t in wrong if t not in unverified]
         others = critique.banned(answer, tool_texts, lang=lg) + critique.band_sums(answer, bands, lang=lg, rows=tool_texts)
-        unverified += [t for t in dict.fromkeys(i["number"] for i in num_issues) if t not in unverified]
         if num_issues or others:
             tr["code_checks"] = [_safe_obj(_issue_record(i), _safe) for i in num_issues + others]
         view = trace_view.checks_view(numbers, unverified, num_issues + others, _vg(), lg)
