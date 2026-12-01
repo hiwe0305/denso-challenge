@@ -1811,6 +1811,13 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         found = critique.check_numbers(text, tool_texts, known, lang=lg)
         return found, list(dict.fromkeys(str(i["number"]) for i in found))
 
+    def _missing(nums: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The unverified numbers that no tool row of the turn gives, another round's rows
+        included: the only ones the fix pass rewrites or drops. A number only another round's
+        rows give stays as it is, listed and marked ``round_mismatch`` (live 1/12/2026: C_70's
+        50/60 of tray-r1, asked with tray-jig-r1 in the top bar)."""
+        return [n for n in nums if not n["grounded"] and not (other_round and not unsupported_any(n["text"], other_round))]
+
     def _fix_numbers(text: str, nums: list[dict[str, Any]], found: list[dict[str, Any]], before: list[str],
                      res: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:  # fmt: skip
         """The correction pass of a quick answer (Hiếu, 1/12/2026): one more generation with the
@@ -1819,7 +1826,7 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         screen until the pass is done, then it is taken back and the corrected answer sent;
         ``res`` gets the answer."""
         f0 = time.time()
-        listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in nums if not n["grounded"])]
+        listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in _missing(nums))]
                             + [f"- {i['number']} ({i['object']}): the rows give it to {i['other']}" for i in found])  # fmt: skip
         fx_msgs = [*msgs, {"role": "assistant", "content": text},
                    {"role": "user", "content": FIX_NUMBERS.format(nums=listing, lang=lang)}]  # fmt: skip
@@ -1841,16 +1848,17 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         fixed = text if why else _safe(_kept(str(content)))
         if critique.model_names(fixed, _data()):
             raise _Leak
-        nums2, unv2 = _grounded(fixed)
+        nums2 = _grounded(fixed)[0]
         found2, wrong2 = _on_object(fixed)
-        after = list(dict.fromkeys(unv2 + wrong2))
+        missing2 = _missing(nums2)
+        after = list(dict.fromkeys([n["text"] for n in missing2] + wrong2))
         final, gone = fixed, 0
         if after:  # still unverified: the sentences that hold them go
             on_lines: dict[str, set[str]] = {}
             for i in found2:
                 on_lines.setdefault(str(i["line"]), set()).add(str(i["number"]))
-            bad = {n["text"] for n in nums2 if not n["grounded"] and "chart" not in n}
-            charts_bad = {int(n["chart"]) for n in nums2 if not n["grounded"] and "chart" in n}
+            bad = {n["text"] for n in missing2 if "chart" not in n}
+            charts_bad = {int(n["chart"]) for n in missing2 if "chart" in n}
             final, gone = drop_numbers(fixed, bad, on_lines, charts_bad)
             if looks_empty(final):
                 final = EMPTY_ANSWER[0 if lang == "Vietnamese" else 1]
@@ -1882,10 +1890,11 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
         fixable = (tool_rounds and tool_texts and not fixed_used and not tr.get("empty_answer") and answer not in EMPTY_ANSWER
                    and w5 not in answer and not tr.get("held_rewrite") and not tr.get("held_retract")
                    and not held_guard.named(f"{rq}\n{answer}", held_names))  # fmt: skip
-        if unverified and fixable:
+        target = list(dict.fromkeys([n["text"] for n in _missing(numbers)] + wrong))
+        if target and fixable:
             fixed_answer = [answer]
             try:
-                yield from _fix_numbers(answer, numbers, num_issues, list(unverified), fixed_answer)
+                yield from _fix_numbers(answer, numbers, num_issues, target, fixed_answer)
             except _Leak:
                 yield from _leaked()
                 return
