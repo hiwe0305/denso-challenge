@@ -65,3 +65,46 @@ def test_ground_marks_labels_and_keeps_wrong_counts() -> None:
     assert _unverified("Mức 2: đặt lệch 24/31.", q) == ["24"]
     # ground without a question keeps today's behaviour for every non-label number
     assert [n["text"] for n in llm.ground("đặt lệch 24/31", ROWS) if not n["grounded"]] == ["24"]
+
+
+# ------------------------------------------------------------------ 2. dropping sentences
+L2 = "Ở mức 2, M hỏng 31 lượt, chủ yếu là đặt lệch (24/31) và khay nghiêng (8/31)."
+WRONG = f"**Kết luận:** Mức 1 tốt hơn mức 2. {L2}\n\n**Bằng chứng**\n- Mức 1: 77/90 lượt thành công.\n- {L2} Còn lại 3 lượt khác."
+
+
+def test_drop_numbers_keeps_lines_headings_and_other_sentences() -> None:
+    text, n = llm.drop_numbers(WRONG, {"24"})
+    assert n == 2
+    assert text == "**Kết luận:** Mức 1 tốt hơn mức 2.\n\n**Bằng chứng**\n- Mức 1: 77/90 lượt thành công.\n- Còn lại 3 lượt khác."
+    # a line that only held the sentence goes, with its bullet
+    assert llm.drop_numbers(f"- Mức 1: 77/90.\n- {L2}", {"24"}) == ("- Mức 1: 77/90.", 1)
+    # nothing to drop: the answer as it was, spacing and all
+    assert llm.drop_numbers(WRONG + "\n\n\n", {"99"}) == (WRONG + "\n\n\n", 0)
+
+
+def test_drop_numbers_in_a_table_blanks_the_cell_and_keeps_the_shape() -> None:
+    table = "| Mức | Đặt lệch | Khay nghiêng |\n|---|---|---|\n| 1 | 9/13 | 2/13 |\n| 2 | 24/31 | 8/31 |"
+    text, n = llm.drop_numbers(table, {"24"})
+    assert n == 1 and text == table.replace("| 24/31 |", "| — |")
+    # a header row is never touched
+    assert llm.drop_numbers(table, {"1"})[0].split("\n")[0] == table.split("\n")[0]
+
+
+def test_drop_numbers_on_a_line_only_touches_that_line() -> None:
+    line = "- M: 50/60 lượt mang khay tới bàn B."
+    text = f"- C_70: 50/60 lượt.\n{line}"
+    assert llm.drop_numbers(text, set(), {line: {"50"}}) == ("- C_70: 50/60 lượt.", 1)
+
+
+def test_drop_numbers_drops_a_wrong_chart_whole() -> None:
+    chart = '```chart\n{"type": "bar", "title": "M", "x": ["a", "b", "c", "d"], "series": [{"name": "M", "data": [1, 2, 3, 99]}]}\n```'
+    text = f"**M** 77/90.\n\n{chart}\n\nHết."
+    assert llm.drop_numbers(text, set(), charts_bad={0}) == ("**M** 77/90.\n\nHết.", 1)
+    assert llm.drop_numbers(text, {"77"})[0] == f"{chart}\n\nHết."  # a heading goes with the last of its text
+    assert llm.drop_numbers("**M: 24/31.** Hết.", {"24"}) == ("Hết.", 1)  # a bold sentence is text
+
+
+def test_drop_general_reuses_the_helper_and_keeps_a_heading() -> None:
+    text = "**Kết luận:** Theo hiểu biết chung, G1 có 23–43 DoF. Action có 36 chiều."
+    assert llm.drop_general(text) == "**Kết luận:** Action có 36 chiều."
+

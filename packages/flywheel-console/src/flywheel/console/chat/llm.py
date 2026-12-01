@@ -19,7 +19,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections import Counter
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -874,14 +874,89 @@ def looks_general(text: str) -> bool:
 def drop_general(text: str) -> str:
     """``text`` without its sentences that say they come from general knowledge; a line left
     empty goes too."""
+    return drop_sentences(text, lambda s, _line: bool(_GENERAL_RX.search(s)))[0]
+
+
+_SENT_END = re.compile(r"(?:(?<=[.!?;])|(?<=[.!?;]\*\*))(\s+)")  # "… 24/31.** Hết." ends one too
+# what leads a line and stays with its text: a bullet or list number, then a bold heading ("**Kết
+# luận:**", "**Mức 2:**"); a bold sentence with a number ("**M: 136/180.**") is text
+_LEAD = re.compile(r"^\s*(?:[-*]\s+|\d+[.)]\s+)?")
+_BOLD_HEAD = re.compile(r"\*\*[^*\n]+:\*\*\s*|\*\*[^*\n\d]+\*\*\s*:?\s*")
+_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+
+
+def drop_sentences(text: str, hit: Callable[[str, str], bool]) -> tuple[str, int]:
+    """``text`` without the sentences ``hit(sentence, line)`` marks, and how many went. The lines
+    keep their place and shape: a bullet or a bold heading stays with what is left of its text and
+    goes with the last of it; a table keeps its rows and columns, a marked cell reads "—" (a header
+    row is never touched); a line left empty goes."""
+    lines = text.split("\n")
     out: list[str] = []
-    for line in text.split("\n"):
-        if _GENERAL_RX.search(line):
-            line = " ".join(x for x in re.split(r"(?<=[.!?;])\s+", line) if not _GENERAL_RX.search(x)).rstrip()
-            if not line.strip():
+    gone = 0
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("|"):
+            header = i + 1 < len(lines) and bool(_TABLE_SEP.match(lines[i + 1]))
+            if header or _TABLE_SEP.match(line):
+                out.append(line)
                 continue
-        out.append(line)
-    return "\n".join(out).strip()
+            cells = line.split("|")
+            for j in range(1, len(cells) - 1):
+                if cells[j].strip() and hit(cells[j], line):
+                    cells[j] = " — "
+                    gone += 1
+            out.append("|".join(cells))
+            continue
+        lead = _LEAD.match(line).end()  # type: ignore[union-attr]
+        m = _BOLD_HEAD.match(line, lead)
+        if m and line[m.end() :].strip():
+            lead = m.end()  # "**Kết luận:** text": the heading stays; a bold sentence alone is text
+        head, body = line[:lead], line[lead:]
+        parts = _SENT_END.split(body)  # [sentence, space, sentence, space, ..., sentence]
+        kept: list[str] = []
+        for k in range(0, len(parts), 2):
+            s = parts[k]
+            if s.strip() and hit(s, line):
+                continue
+            kept.append(s + (parts[k + 1] if k + 1 < len(parts) else ""))
+        if len(kept) == (len(parts) + 1) // 2:
+            out.append(line)  # nothing marked
+            continue
+        gone += (len(parts) + 1) // 2 - len(kept)
+        rest = "".join(kept).rstrip()
+        if rest.endswith(";"):
+            rest = rest[:-1] + "."
+        if rest.count("**") % 2:  # a bold run cut in two: close it
+            rest += "**"
+        if rest.strip():
+            out.append(head + rest)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip(), gone
+
+
+def drop_numbers(answer: str, bad: Collection[str], on_lines: dict[str, set[str]] | None = None,
+                 charts_bad: Collection[int] = ()) -> tuple[str, int]:  # fmt: skip
+    """``answer`` without the sentences (``drop_sentences``) that hold a number of ``bad``, or a
+    number of ``on_lines[line]`` in that line (a number on the wrong object), and how many went.
+    A chart block whose index is in ``charts_bad`` goes whole; the others stay as written."""
+    lines = on_lines or {}
+
+    def hit(s: str, line: str) -> bool:
+        return any(t in bad or t in lines.get(line, ()) for t in numbers_any(s))
+
+    parts: list[str] = []
+    gone = at = 0
+    for i, m in enumerate(charts.FENCE.finditer(answer)):
+        text, n = drop_sentences(answer[at : m.start()], hit)
+        parts.append(text)
+        gone += n
+        if i in charts_bad:
+            gone += 1
+        else:
+            parts.append(m.group(0).strip("\n"))
+        at = m.end()
+    text, n = drop_sentences(answer[at:], hit)
+    if not gone + n:
+        return answer, 0
+    return "\n\n".join(p for p in [*parts, text] if p.strip()), gone + n
 
 
 def looks_empty(text: str) -> bool:
