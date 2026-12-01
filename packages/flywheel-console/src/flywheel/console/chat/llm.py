@@ -203,13 +203,18 @@ REVISE = (
     "or an internal id (a cluster id such as c1, a pipeline step number): say in words what the row measures. "
     "Never mention this check, a reviewer or these points."
 )
-# the correction pass of a quick answer (Hiếu, 1/12/2026): one generation, kept short
+# the correction pass of a quick answer (Hiếu, 1/12/2026): one generation, kept short. It writes
+# only the sentences it changes; the code puts them in place, so every other sentence stays word
+# for word and the output is a few lines, not the whole answer again (live 1/12/2026: 6-12 s)
 FIX_NUMBERS = (
     "These numbers of your answer are not verified by the tool rows:\n{nums}\n"
-    "Rewrite only the sentences that contain them, using the tool rows above. If the rows do not give the number, drop that sentence. "
-    "Keep every other sentence word for word, in the same parts, headings and tables. Write the full answer in {lang}. "
+    "Rewrite only the sentences (or table rows) that contain them, using the tool rows above. If the rows do not give the number, drop that sentence. "
+    "Write in {lang}. Reply with one JSON object and nothing else: "
+    '{{"fixes": [{{"old": "<the sentence exactly as in your answer>", "new": "<the rewritten sentence, or an empty string to drop it>"}}]}}. '
     "Never mention this check."
 )
+FIX_TOKENS = 600
+FIX_S = 20.0  # the fix pass ends by then, or the draft is checked by code alone
 
 VI = re.compile(
     r"[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]|"
@@ -945,6 +950,32 @@ def drop_sentences(text: str, hit: Callable[[str, str], bool]) -> tuple[str, int
         if rest.strip():
             out.append(head + rest)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip(), gone
+
+
+_BARE = re.compile(r"^\s*(?:[-*]|\d+[.)])?\s*(?:\*\*[^*\n]+\*\*\s*:?)?\s*$")  # a bullet or heading with no text
+
+
+def apply_fixes(answer: str, fixes: list[tuple[str, str]], target: Collection[str]) -> tuple[str, int]:
+    """``answer`` with each (old, new) of the fix pass put in place, and how many were. Only an
+    ``old`` found word for word in the answer that holds a number of ``target`` is replaced, so no
+    other sentence can change; a line left with only its bullet or heading goes."""
+    out, done = answer, 0
+    for old, new in fixes:
+        at = old if old in out else old.strip()
+        if not at or at not in out or not set(numbers_any(at)) & set(target):
+            continue
+        out = out.replace(at, new.strip(), 1)
+        done += 1
+    if not done:
+        return answer, 0
+    before = set(answer.split("\n"))
+    kept: list[str] = []
+    for ln in out.split("\n"):
+        if ln in before:
+            kept.append(ln)
+        elif not (ln.strip() and _BARE.match(ln)):  # a changed line: tidy the gap a dropped sentence left
+            kept.append(re.sub(r"(?<=\S) {2,}(?=\S)", " ", ln).rstrip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip(), done
 
 
 def drop_numbers(answer: str, bad: Collection[str], on_lines: dict[str, set[str]] | None = None,
@@ -1831,31 +1862,38 @@ def _turn(body: dict[str, Any], prov: providers.Provider) -> Iterator[tuple[str,
     def _fix_numbers(text: str, nums: list[dict[str, Any]], found: list[dict[str, Any]], before: list[str],
                      res: list[str]) -> Iterator[tuple[str, dict[str, Any]]]:  # fmt: skip
         """The correction pass of a quick answer (Hiếu, 1/12/2026): one more generation with the
-        same rows rewrites the sentences that hold an unverified number; a sentence still
-        unverified after it goes, the lines and tables keep their shape. The draft stays on
+        same rows rewrites the sentences that hold an unverified number, writing only those (JSON,
+        ``apply_fixes`` puts them in place); a sentence still unverified after it goes, the lines
+        and tables keep their shape. The draft stays on
         screen until the pass is done, then it is taken back and the corrected answer sent;
         ``res`` gets the answer."""
         f0 = time.time()
         listing = "\n".join([f"- {t}: not in the rows" for t in dict.fromkeys(n["text"] for n in _missing(text, nums))]
                             + [f"- {i['number']} ({i['object']}): the rows give it to {i['other']}" for i in found])  # fmt: skip
+        # the same messages as the answer (every tool row: a fix may need a row the number's
+        # neighbours are not in), then the answer and the short instruction; the reply is JSON
         fx_msgs = [*msgs, {"role": "assistant", "content": text},
                    {"role": "user", "content": FIX_NUMBERS.format(nums=listing, lang=lang)}]  # fmt: skip
-        out[:] = ["", [], 0, 0]
         why: str | None = None
+        content, f_tin, f_tout, applied = "", 0, 0, 0
+        fixed = text
         try:
-            yield from _gen(fx_msgs, None, keep_md, stream=False)
-            why = "empty" if looks_internal(out[0]) or looks_empty(out[0]) else "general" if looks_general(out[0]) else None
+            content, f_tin, f_tout = _side(fx_msgs, time.time() + FIX_S, FIX_TOKENS)
+            fixes = critique.parse_fixes(content)
+            if fixes is None:
+                why = "unparsed"
+            else:
+                spliced, applied = apply_fixes(text, [(o, _safe(n)) for o, n in fixes], before)
+                fixed = _safe(_kept(spliced)) if applied else text
+                why = "general" if looks_general(fixed) else None
+                fixed = text if why else fixed
         except TimeoutError:
             why = "timeout"
         except Exception as e:  # the draft is checked by code alone
             why = f"error: {type(e).__name__}"
-        live.clear()
-        content, _, f_tin, f_tout = out
-        tr["tokens_in"] += int(f_tin or 0)
-        tr["tokens_out"] += int(f_tout or 0)
         nodes.append({"type": "generation", "pass": "fix_numbers", "ms": int((time.time() - f0) * 1000), "tokens_in": f_tin,
-                      "tokens_out": f_tout, "content": _safe(content)[:500], "tool_calls": [], **({"reason": why} if why else {})})  # fmt: skip
-        fixed = text if why else _safe(_kept(str(content)))
+                      "tokens_out": f_tout, "content": _safe(content)[:500], "tool_calls": [], "fixes": applied,
+                      **({"reason": why} if why else {})})  # fmt: skip
         if critique.model_names(fixed, _data()):
             raise _Leak
         nums2 = _grounded(fixed)[0]

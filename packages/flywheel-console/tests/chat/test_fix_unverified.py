@@ -123,6 +123,16 @@ HEAD = "**Kết luận:** Ở mức 2, M hỏng 31/90 lượt."
 L1 = "- Mức 1: 77/90 lượt thành công (85,6 %)."
 FIRST = f"{HEAD} Chủ yếu là đặt lệch (24/31) và khay nghiêng (8/31).\n{L1}"
 FIXED = f"{HEAD} Chủ yếu là đặt lệch (20/31) và khay nghiêng (8/31).\n{L1}"
+S24 = "Chủ yếu là đặt lệch (24/31) và khay nghiêng (8/31)."
+S20 = "Chủ yếu là đặt lệch (20/31) và khay nghiêng (8/31)."
+
+
+def _fx(*pairs: tuple[str, str]) -> str:
+    """The fix pass's reply: the sentences it changes, as llm.FIX_NUMBERS asks."""
+    return json.dumps({"fixes": [{"old": o, "new": n} for o, n in pairs]}, ensure_ascii=False)
+
+
+CAPS: list[Any] = []  # the token cap of each fix call
 
 
 def _rows(name: str, args: Any, ctx: Any = None) -> dict[str, Any]:
@@ -151,6 +161,7 @@ def _turn(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch, first: str, fix: s
             return
         if last.startswith(llm.FIX_NUMBERS[:40]):
             kinds.append("fix")
+            CAPS.append(a[0] if a else None)
             if isinstance(fix, BaseException):
                 raise fix
             text = fix if fix is not None else first
@@ -179,7 +190,7 @@ def _after_tools(rec: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def test_the_fix_pass_rewrites_a_wrong_count(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
-    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, FIXED)
+    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, _fx((S24, S20)))
     assert kinds[-2:] == ["answer", "fix"]
     done = evs[-1][1]
     assert _shown(evs) == FIXED == rec["answer"] and "24/31" not in rec["answer"]
@@ -198,7 +209,7 @@ def test_the_fix_pass_rewrites_a_wrong_count(idx: ConsolePaths, monkeypatch: pyt
 
 
 def test_a_number_still_wrong_after_the_fix_drops_its_sentence(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
-    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, FIRST)  # the fix pass writes 24 again
+    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, _fx((S24, S24)))  # the fix pass writes 24 again
     assert kinds[-2:] == ["answer", "fix"]
     assert _shown(evs) == rec["answer"] == f"{HEAD}\n{L1}"  # the other sentences stay
     assert rec["fix_unverified"] == {"before": ["24"], "after": ["24"], "dropped_sentences": 1}
@@ -254,7 +265,7 @@ def test_another_rounds_numbers_are_never_rewritten_or_dropped(idx: ConsolePaths
     unverified for this round and marked round_mismatch."""
     first = f"{OPEN} Thêm 99 lượt hỏng khác.\n- Mức 2: hỏng 31/90."
     fixed = f"{OPEN}\n- Mức 2: hỏng 31/90."
-    evs, kinds, rec = _turn(idx, monkeypatch, first, fixed, q=QC, call=_two_round_rows)
+    evs, kinds, rec = _turn(idx, monkeypatch, first, _fx(("Thêm 99 lượt hỏng khác.", "")), q=QC, call=_two_round_rows)
     assert any(n["type"] == "tool" and n.get("round") == "r1" for n in rec["nodes"])  # the case: rows of another round
     assert kinds[-1] == "fix" and rec["fix_unverified"]["before"] == ["99"]
     assert _shown(evs) == rec["answer"] == fixed and OPEN in rec["answer"]
@@ -323,6 +334,33 @@ def test_a_count_in_prose_the_rows_lack_loses_only_its_number(idx: ConsolePaths,
     rewritten sentence (nothing left unverified) and drops nothing."""
     first = f"{FIXED}\n- Pipeline có kiến trúc 4 tầng, đọc từ dữ liệu tra cứu."
     fixed = f"{FIXED}\n- Pipeline có kiến trúc nhiều tầng, đọc từ dữ liệu tra cứu."
-    evs, kinds, rec = _turn(idx, monkeypatch, first, fixed)
+    pair = ("Pipeline có kiến trúc 4 tầng, đọc từ dữ liệu tra cứu.", "Pipeline có kiến trúc nhiều tầng, đọc từ dữ liệu tra cứu.")
+    evs, kinds, rec = _turn(idx, monkeypatch, first, _fx(pair))
     assert kinds[-1] == "fix" and rec["fix_unverified"] == {"before": ["4"], "after": [], "dropped_sentences": 0}
     assert _shown(evs) == rec["answer"] == fixed and evs[-1][1]["unverified"] == []
+
+
+# ------------------------------------------------------------------ 7. the pass writes only what it changes
+def test_the_fix_pass_asks_for_the_changed_sentences_only(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Latency (live 1/12/2026: 6-12 s to write the whole answer again): the pass replies with the
+    sentences it changes, as JSON, under a token cap; the code puts them in place."""
+    CAPS.clear()
+    evs, kinds, rec = _turn(idx, monkeypatch, FIRST, _fx((S24, S20)))
+    assert CAPS == [llm.FIX_TOKENS] and '"fixes"' in llm.FIX_NUMBERS
+    [gen] = [n for n in rec["nodes"] if n.get("pass") == "fix_numbers"]
+    assert gen["fixes"] == 1 and "reason" not in gen
+
+
+def test_a_fix_can_change_no_other_sentence() -> None:
+    # an old sentence that holds no number of the pass, or that is not in the answer, is ignored
+    fixes = [(L1, "- Mức 1: tốt."), ("Câu không có trong câu trả lời 24.", "x"), (S24, S20)]
+    assert llm.apply_fixes(FIRST, fixes, ["24"]) == (FIXED, 1)
+    # dropping the only sentence of a bullet takes the bullet; a heading keeps its other sentence
+    text, n = llm.apply_fixes(f"{HEAD} {S24}\n- Thêm 24 lượt.\n{L1}", [(S24, ""), ("Thêm 24 lượt.", "")], ["24"])
+    assert (text, n) == (f"{HEAD}\n{L1}", 2)
+
+
+def test_an_unreadable_fix_reply_falls_back_to_the_code(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    evs, _, rec = _turn(idx, monkeypatch, FIRST, "Đây là câu trả lời đã sửa, không phải JSON.")
+    assert rec["fix_unverified"]["reason"] == "unparsed" and rec["fix_unverified"]["dropped_sentences"] == 1
+    assert _shown(evs) == rec["answer"] == f"{HEAD}\n{L1}" and evs[-1][1]["unverified"] == []
