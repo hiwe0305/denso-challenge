@@ -100,6 +100,7 @@ SYSTEM = (
     "Give each run its own numbers only, side by side: never 'tốt hơn', 'cao hơn', 'thấp hơn', 'vượt', 'better', 'higher', 'lower', 'tăng X điểm', 'up by', nor a difference between two runs. "
     "METHOD NOTES. For what a term means or how something is done (là gì, hoạt động thế nào, cách tính, khác nhau thế nào, kiến trúc, recipe), call method_notes and answer from its FACT rows only, "
     "in the user's language, with their numbers as written; never explain a method from memory, and when it gives TOPIC rows instead, say the console's data does not cover the question. "
+    "When the question asks both what a term is and a run's result (mức 1, 2 trong eval của run M là gì), first say in one or two lines what each term is from the FACT rows, with their source, then give the run's results. "
     "The same holds for the project's robot (G1: joints, degrees of freedom, action, controller), model, simulator, data and methods: never answer about them from general knowledge "
     "and never write 'theo hiểu biết chung', 'kiến thức chung' or 'general knowledge'; when the rows lack a fact (a count the notes do not give), say the console's data does not have it, "
     "then give what the rows do have (for G1: the 36-D action, the decoupled WBC). "
