@@ -68,15 +68,18 @@ class Focus:
     story: str | None = None  # a story id the index shows ("DA-47")
     compare_runs: tuple[str, ...] = ()
     compare_rounds: tuple[str, ...] = ()
+    # two or more levels named ("level 1, level 2 của run M", live 2/12/2026): shown, never a
+    # filter; ``level`` stays None so no lookup reads only the first one
+    levels: tuple[int, ...] = ()
     inherited_from: str | None = None  # "previous" when a follow-up kept the last turn's object
 
     def row(self) -> str:
         """``FOCUS | kind=rollouts | run=M | level=2 | failure=L-PLACE-POSE``: empty fields left out."""
         cells = [f"kind={self.kind}"]
-        for f in (*OBJECT_FIELDS, *LIST_FIELDS, "inherited_from"):
+        for f in (*OBJECT_FIELDS, *LIST_FIELDS, "levels", "inherited_from"):
             v = getattr(self, f)
             if isinstance(v, tuple):
-                v = ",".join(v)
+                v = ",".join(str(x) for x in v)
             if v is not None and v != "":
                 cells.append(f"{f}={_cell(v)}")
         return "FOCUS | " + " | ".join(cells)
@@ -104,6 +107,8 @@ class Focus:
                 vals[k] = int(v)
             elif k in LIST_FIELDS:
                 vals[k] = tuple(x.strip() for x in v.split(",") if x.strip())
+            elif k == "levels":
+                vals[k] = tuple(int(x) for x in v.split(",") if x.strip().isdigit())
             else:
                 vals[k] = v
         if vals.get("kind") not in KINDS:
@@ -148,6 +153,15 @@ _SWAP_RX = re.compile(r"^\s*còn\b|thì sao|what about|how about|\band for\b", r
 # a rollout id as the rollout tools write it: run/l<level>-s<seed>[-r<repeat>], repeat 0 unwritten
 ROLLOUT_RX = re.compile(r"(?<![\w/])([A-Za-z][\w]*)/l(\d)-s(\d+)(?:-r(\d))?(?![\w-])")
 _LEVEL_L_RX = re.compile(r"(?<![\w-])L([0-9])(?![\w-])")
+# levels written as a list ("mức 1, 2", "level 1 và 2", "levels 1 and 2"), never "mức 0,8"
+_LEVEL_LIST_RX = re.compile(r"\b(?:mức|levels?)\s+\d(?:\s*(?:/|&|và|and|or|hoặc)\s*\d|,\s+\d)+(?![.,]?\d)", re.I)
+
+
+def levels_in(text: str) -> list[int]:
+    """Every level the text names, in order, each once: "level 1, level 2", "mức 1, 2", "L1, L2"."""
+    found = [(m.start(), int(m.group(1))) for rx in (LEVEL_RX, _LEVEL_L_RX) for m in rx.finditer(text)]
+    found += [(m.start(), int(d)) for m in _LEVEL_LIST_RX.finditer(text) for d in re.findall(r"\d", m.group(0))]
+    return list(dict.fromkeys(lv for _, lv in sorted(found)))
 _REPEAT_RX = re.compile(r"(?:lượt lặp|lần lặp|lặp lại lần|\brepeat)\s*(?:thứ\s*)?(\d)\b", re.I)
 # "run X", "model X", "policy X": a name the question gives as a run
 _RUN_WORD_RX = re.compile(r"(?<![\w])(?:run|model|policy|bản)\s+([A-Za-z][A-Za-z0-9_]{0,7})(?![\w])", re.I)
@@ -484,8 +498,11 @@ def resolve(
         named["compare_rounds"] = tuple(found_rounds)
     if found_ds := _datasets_in(text, ds, run_ids):
         named["dataset"] = found_ds[0]
-    if "level" not in named and (lv := LEVEL_RX.search(text) or _LEVEL_L_RX.search(text)):
-        named["level"] = int(lv.group(1))
+    if "level" not in named and (lvs := levels_in(text)):
+        if len(lvs) == 1:
+            named["level"] = lvs[0]
+        else:
+            named["levels"] = tuple(lvs)  # several levels: none of them filters a lookup
     if "seed" not in named and (sd := SEED_RX.search(text)):
         named["seed"] = int(sd.group(0))
     if "repeat" not in named and (rp := _REPEAT_RX.search(text)):
@@ -580,6 +597,8 @@ def resolve(
     for f, rx in _ASKS_FIELD.items():
         if rx.search(q):
             base.pop(f, None)
+    if "levels" in named:
+        base.pop("level", None)  # the levels the question names, not one kept from before or the page
     vals = {**base, **named}
     used_prev = (inherit or swap) and prev is not None and any(vals.get(k) == v and k not in named for k, v in prev.objects().items())
     return Focus(kind=kind, inherited_from="previous" if used_prev else None, **vals)

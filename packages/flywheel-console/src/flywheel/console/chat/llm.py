@@ -654,6 +654,8 @@ def focus_words(f: focus.Focus, lang: str = "vi") -> str:
         parts.append(("các vòng " if vi else "rounds ") + ", ".join(f.compare_rounds))
     if f.level is not None and not f.rollout:
         parts.append(("mức " if vi else "level ") + str(f.level))
+    elif f.levels and not f.rollout:
+        parts.append(("mức " if vi else "levels ") + ", ".join(str(x) for x in f.levels))
     if f.seed is not None and not f.rollout:
         parts.append(f"seed {f.seed}")
     if f.failure:
