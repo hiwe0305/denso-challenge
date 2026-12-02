@@ -36,6 +36,7 @@ from .common import (
     table,
     to_int,
 )
+from .focus import levels_in
 from .tools_project import (
     LOSS_NOTE,
     _Holds,
@@ -232,14 +233,16 @@ def _filters(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     versus = bool(_VERSUS_RX.search(q) or _RANGE_RX.search(q))
     f: dict[str, Any] = {}
     lv, seed, rep = args.get("level"), args.get("seed"), args.get("repeat")
-    if q and (m := _LEVEL_RX.search(q)):
-        lv = m.group(1)
+    # one level named filters; two or more ("level 1, level 2 của run M") filter none, not the first
+    named_lv = list(dict.fromkeys([m.group(1) for m in _LEVEL_RX.finditer(q)] + [str(x) for x in levels_in(q)]))
+    if len(named_lv) == 1:
+        lv = named_lv[0]
     if q and (m := _SEED_RX.search(q)):
         seed = m.group(1)
     if q and (m := _REPEAT_RX.search(q)):
         rep = m.group(1)
     fo = _focus(ctx) if not args else {}  # the turn's object fills what the question leaves unsaid
-    lv = lv if lv is not None else fo.get("level")
+    lv = lv if lv is not None or len(named_lv) > 1 else fo.get("level")
     seed = seed if seed is not None else fo.get("seed")
     rep = rep if rep is not None else fo.get("repeat")
     f["level"], f["seed"], f["repeat"] = _int(lv), _int(seed), _int(rep)

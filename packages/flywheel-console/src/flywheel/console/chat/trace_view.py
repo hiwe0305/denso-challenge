@@ -153,6 +153,8 @@ def focus_line(f: Any, lang: str = "vi") -> str:
     if not f.rollout:
         if f.level is not None:
             parts.append(_say(lang, "mức ", "level ") + str(f.level))
+        elif getattr(f, "levels", ()):
+            parts.append(_say(lang, "mức ", "levels ") + ", ".join(str(x) for x in f.levels))
         if f.seed is not None:
             parts.append(f"seed {f.seed}")
         if f.repeat is not None:
