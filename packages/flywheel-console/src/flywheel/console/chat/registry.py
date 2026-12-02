@@ -570,6 +570,27 @@ RECIPE_RX = re.compile(r"\brecipe\b|learning rate|\blr\b|công thức train|opti
 TERM_RX = re.compile(r"(?<!\w)là gì|nghĩa là gì|có nghĩa là|định nghĩa|thế nào là|gồm (những )?(gì|bước nào)|"
                      r"(khó|dễ|khác) hơn .{0,40}ở (chỗ|điểm) nào|khác (nhau )?ở (chỗ|điểm) nào|"
                      r"\bwhat (is|are)\b|\bmeans?\b|\bdefin(e|ition)\b", re.I)  # fmt: skip
+# ... or asked to be described or explained ("trình bày cho tôi về level 1, level 2 của lần chạy
+# eval checkpoint run M", live 2/12/2026): a term, unless the words ask for a result ("trình bày
+# kết quả của run M", "giải thích vì sao run M hỏng ở mức 2")
+DESCRIBE_RX = re.compile(r"trình bày|giải thích|cho (tôi )?biết về|nói (cho tôi )?về|mô tả|kể về|tìm hiểu về|là như thế nào|"
+                         r"\bdescribe\b|\bexplain\b|\btell me about\b|\bwalk me through\b|\bwhat about\b", re.I)  # fmt: skip
+# ... or named bare beside the run ("Mức 1, mức 2 của run M"): the words a noun phrase may hold
+# besides its topic and the run; any other word (a result, a count, "ra sao", "thì sao") is a question
+_BARE_FILLER_RX = re.compile(r"(?<!\w)(của|trong|và|với|lần chạy|lần thi|eval|checkpoint|runs?|and|of|in|the|'s|’s)(?!\w)|"
+                             r"[\s,.;:/&?!()'’-]+", re.I)  # fmt: skip
+
+
+def _bare_topic(q: str, runs: set[str]) -> bool:
+    """True when the question is only a term of the method and the runs it names, with no word
+    that asks for anything else ("Mức 1, mức 2 của run M", "level 1, level 2 run M")."""
+    if not METHOD_TOPIC_RX.search(q) or _RESULT_RX.search(q) or _SHARE_RX.search(q) or _COUNT_RX.search(q):
+        return False
+    rest = METHOD_TOPIC_RX.sub(" ", q)
+    for run in runs:  # plain letters ("M") as case-sensitive words, other ids in any case
+        flags = 0 if re.fullmatch(r"[A-Z][A-Za-z]{0,3}", run) else re.I
+        rest = re.sub(rf"(?<!\w){re.escape(run)}(?!\w)", " ", rest, flags=flags)
+    return not re.search(r"\w", _BARE_FILLER_RX.sub(" ", rest))
 # why one way of working was chosen over another ("Vì sao chọn sinh dữ liệu synthetic thay vì thu
 # thêm teleop?", live 1/12/2026): a method choice, not why a run fails
 CHOICE_RX = re.compile(r"(vì sao|tại sao|sao lại|lý do) (lại )?(chọn|dùng|sinh|thu|lấy|làm|đi theo)\b.{0,80}"
@@ -596,12 +617,13 @@ def asks_method(question: Any) -> str | None:
     if PAGE_Q_RX.search(q) or _ACT_RX.search(q) or (not recipe and (_COST_RX.search(q) or _LIST_RX.search(q))):
         return None  # the page on screen, a request to act, an amount or a listing: not a method
     # a term of the method asked about beside a named run (has_note is no test here: "run M" is
-    # itself a keyword of the run-m-recipe note)
-    term = TERM_RX.search(q) and METHOD_TOPIC_RX.search(q)
+    # itself a keyword of the run-m-recipe note): what it is, or described when no result is asked
+    described = DESCRIBE_RX.search(q) and not _RESULT_RX.search(q) and not _SHARE_RX.search(q)
+    term = (TERM_RX.search(q) or described) and METHOD_TOPIC_RX.search(q)
     if CHOICE_RX.search(q) and (METHOD_TOPIC_RX.search(q) or has_note(strip_round_refs(q))):
         return "topic"  # why X instead of Y: the notes first, the round's lookups after
-    if runs_named(q) or pair_runs_named(q):
-        return "topic" if recipe or term else None
+    if runs := runs_named(q) | pair_runs_named(q):
+        return "topic" if recipe or term or _bare_topic(q, runs) else None
     if rounds_named(q):
         # a round named by its scene ("cảnh đồ gá jig2 là gì") in a question about a method: the
         # notes first, the round's lookups after; a result of the round stays the round's
