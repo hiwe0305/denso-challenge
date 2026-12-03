@@ -1,6 +1,6 @@
 # CLAUDE.md · Humanoid Data Flywheel
 
-Hướng dẫn cho Claude Code (và người) làm việc trong repo này. Đội 5 người cùng dùng Claude; mục tiêu của file là để mọi phiên Claude làm cùng một cách và không giẫm lên việc của nhau. Bản tóm tắt cho người (công việc từng người, rule, quy trình một story) ở [RULE.md](RULE.md).
+Hướng dẫn cho Claude Code (và người) làm việc trong repo này. Mục tiêu của file là giữ quy ước chung về kiến trúc, nhánh và kiểm thử cho toàn bộ thành viên.
 
 ## Dự án
 
@@ -18,7 +18,6 @@ Trạng thái 19/11/2026: demo ngày 17/11/2026 đã trình bày trên Flywheel 
 | Task hai bàn, simulator, teleop bàn phím, sinh tự động, pipeline dữ liệu 6 tầng, LeRobot v2.1/v3, thí nghiệm HE, probe theo stage, Agent QA/QC và bộ lỗi cấy, bảng lỗi | [Design 27/10/2026](docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md) |
 | Task bê khay, synthetic S1 và S2 của khay, thí nghiệm egocentric trên khay | [Design 28/10/2026](docs/superpowers/specs/2026-10-28-tray-transfer-he-design.md), [docs/g0/tray/](docs/g0/tray/README.md), [docs/he/tray.md](docs/he/tray.md) |
 | Flywheel Console (`packages/flywheel-console`) | [BA 11/11/2026](docs/superpowers/specs/2026-11-11-flywheel-console-design.md), sửa bởi [design 15/11/2026](docs/superpowers/specs/2026-11-15-console-one-site-design.md) |
-| Kịch bản demo 17/11 | [docs/demo/](docs/demo/2026-11-17-kich-ban-video.md) |
 | Ai làm gì, ai giữ đường dẫn nào | [07 · Chia việc](docs/product/07-team-workflow.md) mục 2.0–2.2 |
 | Sprint, Definition of Done | [04 · Kế hoạch](docs/product/04-delivery-plan.md) |
 | Rule kiểm soát theo ngày, báo lỗi, nhãn nguyên nhân | [08 · Kiểm soát dự án theo ngày](docs/product/08-daily-control.md) |
@@ -59,7 +58,7 @@ Khi tài liệu mâu thuẫn: spec và design thắng PRD (02); 03 thắng mọi
 
 ## Ngôn ngữ và văn phong
 
-- Tài liệu trong `docs/` viết tiếng Việt; quy ước riêng ở `docs/CLAUDE.md`.
+- Tài liệu trong `docs/` viết tiếng Việt, câu ngắn, ý chính trước.
 - Mã, tên biến, comment trong mã, thông điệp commit: tiếng Anh.
 - Số liệu chưa đo ghi là giả định hoặc ước lượng; không viết như kết quả.
 

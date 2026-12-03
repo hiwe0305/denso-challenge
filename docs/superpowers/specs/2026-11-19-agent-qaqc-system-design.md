@@ -10,7 +10,7 @@
 | 19/11/2026 | 0.2 | Hiếu duyệt theo đề xuất ("Approve as proposed"): Q1–Q10 của mục 14 thành **[Đã chốt]** | Hiếu (soạn với Claude) |
 | 19/11/2026 | 0.1 | Bản đầu, chờ Hiếu duyệt trước khi viết mã | Hiếu (soạn với Claude) |
 
-_Trạng thái: **đã duyệt 19/11/2026** (bản 0.2: Q1–Q10 của mục 14 chốt theo đề xuất). Các nhãn **[Đề xuất]** trong thân bài mà mục 14 có quyết định tương ứng nay đọc là đã chốt; ngưỡng ghi "chỉnh sau lần chạy đầu" vẫn là giả định cho tới khi có số đo._ Tài liệu này sửa và mở rộng mục 9 của [design 27/10/2026](2026-10-27-g1-psi0-demo-design.md); mục 9.2 (bộ lỗi cấy) giữ nguyên. Story: [DA-43](../../product/stories/DA-43-he-agent-qa-qc.md). Nhãn quyết định theo [docs/CLAUDE.md](../../CLAUDE.md): **[Đã chốt]** là quyết định của Hiếu, **[Đề xuất]** là lựa chọn của người viết, **[Option]** là các phương án song song. Số chưa đo ghi là giả định hoặc ước lượng._
+_Trạng thái: **đã duyệt 19/11/2026** (bản 0.2: Q1–Q10 của mục 14 chốt theo đề xuất). Các nhãn **[Đề xuất]** trong thân bài mà mục 14 có quyết định tương ứng nay đọc là đã chốt; ngưỡng ghi "chỉnh sau lần chạy đầu" vẫn là giả định cho tới khi có số đo._ Tài liệu này sửa và mở rộng mục 9 của [design 27/10/2026](2026-10-27-g1-psi0-demo-design.md); mục 9.2 (bộ lỗi cấy) giữ nguyên. Story: [DA-43](../../product/stories/DA-43-he-agent-qa-qc.md). Nhãn quyết định theo `CLAUDE.md`: **[Đã chốt]** là quyết định của Hiếu, **[Đề xuất]** là lựa chọn của người viết, **[Option]** là các phương án song song. Số chưa đo ghi là giả định hoặc ước lượng._
 
 ## 0. Đọc nhanh
 
@@ -297,7 +297,7 @@ Số đo dưới đây lấy từ repo, trừ chỗ ghi khác.
 
 | | M1. Nemotron 3.5 Bolt E4B 4 GB, cục bộ | M2. Model lớn hơn, cục bộ trên `rtx3060` (12 GB) | M3. Model hosted, chỉ dữ liệu `public` | M4. Lai: chuyên viên cục bộ, bộ tổng hợp theo `data_class` |
 |---|---|---|---|---|
-| Đã đo | 30/30 trên lỗi cấy, mọi cái là của code; 2 mục tự thêm đều sai; 18,6 s mỗi job sạch; 3,4 GB VRAM; cửa sổ 16K (agent-qa 3.7) | Chưa đo cho việc này. Ghi chép phiên Console 16/11/2026 (chưa có trong repo): một model 27B lượng tử thấp nạp được nhưng tràn sang CPU, 22–33 s mỗi câu hỏi có ảnh, và đẩy Nemotron khỏi VRAM | Chat của Console qua OpenRouter, `nvidia/nemotron-3.5-super-vl:free`: 1–4 s mỗi câu; gói miễn phí hết lượt sau khoảng 60–70 lượt mỗi ngày ([kịch bản demo](../../demo/2026-11-17-kich-ban-video.md)). Chưa đo cho việc chẩn đoán | Chưa đo |
+| Đã đo | 30/30 trên lỗi cấy, mọi cái là của code; 2 mục tự thêm đều sai; 18,6 s mỗi job sạch; 3,4 GB VRAM; cửa sổ 16K (agent-qa 3.7) | Chưa đo cho việc này. Ghi chép phiên Console 16/11/2026 (chưa có trong repo): một model 27B lượng tử thấp nạp được nhưng tràn sang CPU, 22–33 s mỗi câu hỏi có ảnh, và đẩy Nemotron khỏi VRAM | Chat của Console qua OpenRouter, `nvidia/nemotron-3.5-super-vl:free`: 1–4 s mỗi câu; gói miễn phí hết lượt sau khoảng 60–70 lượt mỗi ngày (kịch bản demo). Chưa đo cho việc chẩn đoán | Chưa đo |
 | Dữ liệu được dùng | Mọi lớp | Mọi lớp | Chỉ `public` | Chuyên viên: mọi lớp. Bộ tổng hợp hosted chỉ khi cả gói là `public`; không thì cục bộ |
 | Gọi công cụ | Không ổn định (ghi chép phiên Console); cửa B tắt | Chưa biết | Kỳ vọng dùng được; chưa đo | Cửa B chỉ mở ở nhánh hosted |
 | Chi phí | Điện và thời gian máy dùng chung | Như M1, chậm hơn; tranh GPU với eval và sinh dữ liệu | Miễn phí thì bị giới hạn lượt; trả tiền thì chưa có báo giá trong repo (cần ước lượng trước khi chọn) | Giữa M1 và M3 |

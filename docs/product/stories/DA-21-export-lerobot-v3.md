@@ -62,7 +62,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 | 27/10/2026 | Nguồn chuyển sang design 27/10; nội dung không đổi | PO (Hiếu) |
 | 28/10/2026 | Sửa hạn PR `chore-restructure` theo 07 mục 3.6 bản 0.6: mở 28/10, merge 29/10 | PO (Hiếu) |
 | 3/11/2026 | Hạn mới theo lịch hoàn thiện 13/11/2026 (07 mục 2.4) | PO (Hiếu) |
-| 3/11/2026 | Rút Thông theo quyết định PO (07 bản 1.6; [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) Q1); story chưa có chủ, làm sau 13/11. AC không đổi | PO (Hiếu) |
+| 3/11/2026 | Rút Thông theo quyết định PO (07 bản 1.6; plan chia lại việc Q1); story chưa có chủ, làm sau 13/11. AC không đổi | PO (Hiếu) |
 
 ## Ghi chép khi làm
 

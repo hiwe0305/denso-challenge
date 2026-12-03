@@ -6,7 +6,7 @@
 | 29/11/2026 | 0.2 | Hiếu duyệt 29/11: D1, D2, D3, D5 theo đề xuất thành **[Đã chốt]**; D4 đổi: làm V0 và V1 (video eval của checkpoint M, cả lượt đúng và sai, trên bộ 60 điều kiện); V2 vẫn là đề xuất | Hiếu (soạn với Claude) |
 | 29/11/2026 | 0.1 | Bản đầu, **[Đề xuất]**, sau hai đợt thử ngày 28–29/11/2026 (59 câu tra cứu, 18 câu phân tích sâu) và lượt đọc kiến trúc chat tại `7832caf6`. Chờ Hiếu duyệt mục 9 trước khi viết mã | Hiếu (soạn với Claude) |
 
-_Trạng thái: **đã duyệt 29/11/2026** (bản 0.2; bản 0.3 sửa dữ kiện video), chưa dựng. Tài liệu này sửa mục 5 (thiết kế) và mục 7 (đánh giá) của [design chat 24/11/2026](2026-11-24-agent-analysis-chat-design.md). Các mục khác ở đó giữ nguyên, nhất là luật dữ liệu: model hosted chỉ đọc index, dữ liệu `public`. Nhãn quyết định theo [docs/CLAUDE.md](../../CLAUDE.md)._
+_Trạng thái: **đã duyệt 29/11/2026** (bản 0.2; bản 0.3 sửa dữ kiện video), chưa dựng. Tài liệu này sửa mục 5 (thiết kế) và mục 7 (đánh giá) của [design chat 24/11/2026](2026-11-24-agent-analysis-chat-design.md). Các mục khác ở đó giữ nguyên, nhất là luật dữ liệu: model hosted chỉ đọc index, dữ liệu `public`. Nhãn quyết định theo `CLAUDE.md`._
 
 ## 0. Đọc nhanh
 
@@ -234,4 +234,4 @@ Cần Hiếu chốt:
 
 - Đợt thử 28/11/2026: `chat-test-2811/report.html` (worktree của phiên soát). Đợt thử sâu 29/11/2026: `chat-test-2811/report-deep.html`.
 - Lượt đọc kiến trúc chat tại `7832caf6`: `chat/llm.py`, `chat/registry.py`, `chat/tools_*.py`, `chat/numbers.py`, `web/pages_data.js`, `web/pages_story.js`.
-- [Design chat 24/11/2026](2026-11-24-agent-analysis-chat-design.md), [kịch bản demo 17/11/2026](../../demo/2026-11-17-kich-ban-video.md), checklist quay 28/11/2026 (`docs/demo/2026-11-28-checklist-quay.md` trên master).
+- [Design chat 24/11/2026](2026-11-24-agent-analysis-chat-design.md), kịch bản demo 17/11/2026, checklist quay 28/11/2026 (`docs/demo/2026-11-28-checklist-quay.md` trên master).

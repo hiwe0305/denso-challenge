@@ -4,7 +4,7 @@
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Xong phần trước 13/11/2026 (PR #69, #86, 4/11/2026); normalize, cắt đoạn, nguồn bàn phím dời sau 13/11/2026 (Q3); PO chốt phạm vi 3/11/2026, [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) Q2, Q3 |
+| Trạng thái | Xong phần trước 13/11/2026 (PR #69, #86, 4/11/2026); normalize, cắt đoạn, nguồn bàn phím dời sau 13/11/2026 (Q3); PO chốt phạm vi 3/11/2026, plan chia lại việc Q2, Q3 |
 | Người làm | Hiếu |
 | Làn | Dữ liệu |
 | Story PRD | Story của [design 27/10/2026](../../superpowers/specs/2026-10-27-g1-psi0-demo-design.md) mục 6 · Epic 9 |

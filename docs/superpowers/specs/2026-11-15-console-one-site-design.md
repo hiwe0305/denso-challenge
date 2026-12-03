@@ -5,7 +5,7 @@
 | 15/11/2026 | 0.2 | Đổi từ "chế độ khách" sang một website duy nhất (phương án A, Hiếu chốt 15/11 sau phân tích của Fable 5.2): 6 trạm là menu chính, phần giải thích gắn vào trang kỹ thuật hiện có, cờ `--lock` cho ngày demo. Sửa số liệu theo lượt soát của Fable (cụm c1, bốn đối chứng, phễu bước, 606 hai nghĩa, câu chữ). Ghi các sửa số đã làm trên Console (mục 9) | Hiếu (soạn với Claude) |
 | 15/11/2026 | 0.1 | Bản "chế độ khách" (`--guest`, trang khách riêng); bị thay bởi 0.2 | Hiếu (soạn với Claude) |
 
-Thiết kế này sửa [BA Flywheel Console bản 0.5](2026-11-11-flywheel-console-design.md): đổi kiến trúc thông tin (mục 7 của BA) và quy tắc giới hạn chữ (15.1b của BA). Nhãn quyết định theo [docs/CLAUDE.md](../../CLAUDE.md).
+Thiết kế này sửa [BA Flywheel Console bản 0.5](2026-11-11-flywheel-console-design.md): đổi kiến trúc thông tin (mục 7 của BA) và quy tắc giới hạn chữ (15.1b của BA). Nhãn quyết định theo `CLAUDE.md`.
 
 ## 1. Ý định
 
@@ -48,7 +48,7 @@ Lời của Hiếu ngày 15/11:
 
 ## 3. Ràng buộc
 
-- Mọi ràng buộc của [CLAUDE.md gốc](../../CLAUDE.md), nhất là video egocentric chỉ phục vụ bản đã che mặt (`*.deid.mp4`), trừ mẫu EgoDex có pin; không đọc `vault/`; không commit `fwdata/`.
+- Mọi ràng buộc của [CLAUDE.md](../../../CLAUDE.md), nhất là video egocentric chỉ phục vụ bản đã che mặt (`*.deid.mp4`), trừ mẫu EgoDex có pin; không đọc `vault/`; không commit `fwdata/`.
 - Laptop có thể không có mạng. Mọi thư viện JS nằm trong `web/vendor/`, kể cả `three.js` của Egocentric Explorer (mục 11).
 - Chat dùng Nemotron qua đường hầm SSH tới `rtx3060` (BA 15.1b); ở hội trường đường hầm có thể đứt.
 - Số lấy từ file của `fwdata/` qua indexer; số chỉ có trong tài liệu thì vào `seed/cited.yaml` kèm câu trích nguyên văn.

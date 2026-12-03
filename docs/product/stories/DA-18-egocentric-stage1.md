@@ -61,7 +61,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 | 27/10/2026 | Xóa cùng robot DENSO, rồi khôi phục cùng ngày với nội dung mới: nguồn là mẫu EgoDex và video đội tự quay; lần chạy ngắn trên EgoDex chứng minh đường đi; fine-tune thật chỉ trên video tự quay | PO (Hiếu) theo design 27/10/2026 |
 | 27/10/2026 | Tách phần chạy stage 1 sang DA-30; giao cho Hưng theo 07 mục 2.0 (bản 0.6) | PO (Hiếu) |
 | 3/11/2026 | Hạn mới theo lịch hoàn thiện 13/11/2026 (07 mục 2.4) | PO (Hiếu) |
-| 6/11/2026 | Chuyển sang Hiếu làm cùng Claude theo [plan chia lại việc của Hưng](../../superpowers/plans/2026-11-06-hung-reassignment.md); bỏ bước che danh tính chỉ cho mẫu EgoDex công bố (D2); làm đủ mọi nhiệm vụ con (D3) | PO (Hiếu) |
+| 6/11/2026 | Chuyển sang Hiếu làm cùng Claude theo plan chia lại việc của Hưng; bỏ bước che danh tính chỉ cho mẫu EgoDex công bố (D2); làm đủ mọi nhiệm vụ con (D3) | PO (Hiếu) |
 
 ## Ghi chép khi làm
 

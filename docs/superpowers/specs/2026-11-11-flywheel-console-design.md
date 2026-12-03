@@ -11,7 +11,7 @@
 
 Tài liệu này là bản phân tích nghiệp vụ (BA) cho **Flywheel Console**: trang web nội bộ để quản lý, xử lý và theo dõi toàn bộ data flywheel. Nó đặt cạnh thiết kế web của Châu (`web/DESIGN.md` trên nhánh `chore-web-m0-khung`, PR #72, chưa merge). Mục 11 nói hai bản quan hệ thế nào.
 
-Nhãn quyết định theo [docs/CLAUDE.md](../../CLAUDE.md): **[Đã chốt]** là Hiếu đã nói, **[Đề xuất]** là người viết đề xuất, **[Option]** là nhiều phương án, chờ Hiếu chọn.
+Nhãn quyết định theo `CLAUDE.md`: **[Đã chốt]** là Hiếu đã nói, **[Đề xuất]** là người viết đề xuất, **[Option]** là nhiều phương án, chờ Hiếu chọn.
 
 ---
 

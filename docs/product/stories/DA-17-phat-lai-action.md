@@ -23,7 +23,7 @@ Là kỹ sư dữ liệu, tôi muốn mọi episode có action robot (psi-data, 
 2. Gọi `replay()` chế độ động lực học qua decoupled WBC: sai lệch state theo thời gian và theo nhóm action, thời điểm đóng mở bàn tay, `check_success` khi phát lại.
 3. Ngưỡng hiệu chỉnh từ episode thành công (phân vị 99) trong `configs/data/replay.yaml`; trượt động học thì loại, trượt động lực học thì đánh dấu cho kỹ sư. Phát lại động lực học không đạt `check_success` cũng chỉ đánh dấu, với mọi nguồn (`task_success`, `replay_success` trong `configs/data/qa.yaml`; PO 4/11/2026).
 4. Ra `ReplayReport` đúng schema; bước QA của release đọc report này.
-5. Phát lại được action dự đoán của policy từ cùng state đầu (đầu vào cho Agent QA/QC); video ghép cạnh nhau ngoài git. **Dời sau 13/11/2026** (Q3 của [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md)); không chặn demo.
+5. Phát lại được action dự đoán của policy từ cùng state đầu (đầu vào cho Agent QA/QC); video ghép cạnh nhau ngoài git. **Dời sau 13/11/2026** (Q3 của plan chia lại việc); không chặn demo.
 
 ## Nhiệm vụ
 
@@ -56,7 +56,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 - Dữ liệu tuyến B của sinh tự động chạy AMO: phát lại qua bộ điều khiển AMO, không qua WBC (S1-11).
 - Chỉ import nhân (`flywheel.contracts`, `flywheel.store`, `flywheel.testkit`); không import làn khác hay adapter (03 mục 7.3). Thiếu trường trong schema thì báo Hiếu mở PR hợp đồng, không thêm trường tạm.
 - Cấy lỗi vào episode mẫu (đảo dấu một khớp, sai đơn vị độ và radian, lệch 2 khung ảnh) để chứng minh phép kiểm bắt được.
-- Từ 3/11/2026 ([plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) session 4): phần MuJoCo nằm trong adapter `flywheel_simple.replay` (`replay_lerobot()` dùng lại cách chạy của `tray/replay_qa.py`, ghi `replay_outcomes.jsonl`); làn `replay_check` chỉ đọc file JSON đó (`report_from_outcome`), không import adapter. Động học (`check_kinematic`) chạy trong làn trên `EpisodeFrames`. Giới hạn khớp lấy từ `meta/action_layout.json` của export khay cho tới khi DA-01 điền `configs/embodiments/g1.yaml`. Ngưỡng hiệu chỉnh trên 99 episode psi-data trên `rtx3060`.
+- Từ 3/11/2026 (plan chia lại việc session 4): phần MuJoCo nằm trong adapter `flywheel_simple.replay` (`replay_lerobot()` dùng lại cách chạy của `tray/replay_qa.py`, ghi `replay_outcomes.jsonl`); làn `replay_check` chỉ đọc file JSON đó (`report_from_outcome`), không import adapter. Động học (`check_kinematic`) chạy trong làn trên `EpisodeFrames`. Giới hạn khớp lấy từ `meta/action_layout.json` của export khay cho tới khi DA-01 điền `configs/embodiments/g1.yaml`. Ngưỡng hiệu chỉnh trên 99 episode psi-data trên `rtx3060`.
 
 ## Kiểm thử
 
@@ -77,7 +77,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 | 27/10/2026 | Đổi sang MuJoCo của SIMPLE trên task hai bàn; `replay()` thuộc story 3.1a; thêm nguồn AMO | PO (Hiếu) theo design 27/10/2026 |
 | 28/10/2026 | Sửa hạn PR `chore-restructure` theo 07 mục 3.6 bản 0.6: mở 28/10, merge 29/10 | PO (Hiếu) |
 | 3/11/2026 | Hạn mới theo lịch hoàn thiện 13/11/2026 (07 mục 2.4) | PO (Hiếu) |
-| 3/11/2026 | Người làm Thông → Hiếu theo quyết định PO (07 bản 1.6; [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) Q1–Q3): hạn 8/11; AC 5 và nhiệm vụ 5 dời sau 13/11; phạm vi thêm adapter `flywheel_simple/replay/` và test; ước lượng 5 giờ cho AC 1–4 | PO (Hiếu) |
+| 3/11/2026 | Người làm Thông → Hiếu theo quyết định PO (07 bản 1.6; plan chia lại việc Q1–Q3): hạn 8/11; AC 5 và nhiệm vụ 5 dời sau 13/11; phạm vi thêm adapter `flywheel_simple/replay/` và test; ước lượng 5 giờ cho AC 1–4 | PO (Hiếu) |
 | 4/11/2026 | PO: phát lại động lực học trượt → `flag`, với mọi nguồn (`task_success`, `replay_success` trong `qa.yaml`); thêm `qa.yaml` và test của nó vào phạm vi file; phần tự va chạm của AC 1 dời sau 13/11/2026 | PO (Hiếu) theo PR #92 |
 | 5/11/2026 | Trạng thái → Xong nhiệm vụ 1–4 theo PR #92 (merge 4/11/2026); nhiệm vụ 5 và phần tự va chạm của AC 1 vẫn dời sau 13/11/2026 | Hiếu, cùng Claude |
 | 5/11/2026 | Thêm nhiệm vụ 6 (vì sao phát lại psi-data chỉ đạt 26/99) và `docs/g0/ledger/DA-17.csv` vào phạm vi file | Hiếu, cùng Claude |

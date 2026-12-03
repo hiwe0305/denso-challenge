@@ -87,7 +87,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 | 3/11/2026 | AC 5 và nhiệm vụ 4: `AgentReport`, `AgentReview` thay `QAReport`; phụ thuộc PR hợp đồng của issue #34; Q-M trả lời không, AC 7 hoãn | PO (Hiếu) theo issue #34 |
 | 28/10/2026 | Sửa hạn PR `chore-restructure` theo 07 mục 3.6 bản 0.6: mở 28/10, merge 29/10 | PO (Hiếu) |
 | 3/11/2026 | Hạn mới theo lịch hoàn thiện 13/11/2026 (07 mục 2.4) | PO (Hiếu) |
-| 6/11/2026 | Chuyển sang Hiếu làm cùng Claude theo [plan chia lại việc của Hưng](../../superpowers/plans/2026-11-06-hung-reassignment.md); bỏ bước che danh tính chỉ cho mẫu EgoDex công bố (D2); làm đủ mọi nhiệm vụ con (D3) | PO (Hiếu) |
+| 6/11/2026 | Chuyển sang Hiếu làm cùng Claude theo plan chia lại việc của Hưng; bỏ bước che danh tính chỉ cho mẫu EgoDex công bố (D2); làm đủ mọi nhiệm vụ con (D3) | PO (Hiếu) |
 | 11/11/2026 | Thêm nhiệm vụ con 5.1–5.6 sửa issue #175 (agent bản 2); nhiệm vụ 5 vẫn mở tới khi chấm bản 2 với Nemotron | Hiếu, cùng Claude |
 | 12/11/2026 | Thêm nhiệm vụ con 5.7, 5.8 theo review PR #185 và lần chạy lại của Hưng (agent bản 3) | Hiếu, cùng Claude |
 | 12/11/2026 | 5.8 xong: bản 3 chạy với Nemotron trên máy 3060 và chấm DA-31 trên bộ log cấy; nhiệm vụ 5 vẫn mở (bản sao psi-data, so ước lượng) | Hiếu, cùng Claude |

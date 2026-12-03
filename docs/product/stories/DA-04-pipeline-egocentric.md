@@ -94,7 +94,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 | 27/10/2026 | Tạo file story; trước đó DA-04 chỉ có trong bảng 07 mục 2.2. Mở lại theo quyết định ba loại dữ liệu (design 27/10 mục 1, câu 5–7) | PO (Hiếu) |
 | 27/10/2026 | Giao cho Hưng theo 07 mục 2.0 (bản 0.6) | PO (Hiếu) |
 | 3/11/2026 | Hạn mới theo lịch hoàn thiện 13/11/2026 (07 mục 2.4) | PO (Hiếu) |
-| 6/11/2026 | Chuyển sang Hiếu làm cùng Claude theo [plan chia lại việc của Hưng](../../superpowers/plans/2026-11-06-hung-reassignment.md); bỏ bước che danh tính chỉ cho mẫu EgoDex công bố (D2); làm đủ mọi nhiệm vụ con (D3) | PO (Hiếu) |
+| 6/11/2026 | Chuyển sang Hiếu làm cùng Claude theo plan chia lại việc của Hưng; bỏ bước che danh tính chỉ cho mẫu EgoDex công bố (D2); làm đủ mọi nhiệm vụ con (D3) | PO (Hiếu) |
 | 6/11/2026 | Thêm `egocentric_cli.py` vào phạm vi file; ghi chép khi làm | Claude (phiên DA-04), theo phân công của Hiếu |
 | 8/11/2026 | Thêm nhiệm vụ 8: `fw egocentric deid` che mặt bằng YuNet trên máy của đội, để video Hiếu quay ngày 8/11/2026 qua được cổng; trong phạm vi file sẵn có | Claude (phiên DA-04 deid), theo yêu cầu của Hiếu |
 | 9/11/2026 | Thêm nhiệm vụ 9: sau khi Hiếu chốt mỗi clip khay là một mẫu với câu cả task, QA từ chối cả 153 episode vì `segment_count` và `segment_ambiguous` không đọc `label_source = human`; trong phạm vi file sẵn có | Claude (phiên DA-04 QA), theo yêu cầu của phiên điều phối DA-34 nhánh B |

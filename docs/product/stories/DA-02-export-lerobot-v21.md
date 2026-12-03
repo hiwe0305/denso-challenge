@@ -4,7 +4,7 @@
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Xong (PR #91, 4/11/2026; nhiệm vụ 4: PR #125, 5/11/2026; PO chốt phạm vi 3/11/2026, [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) Q2) |
+| Trạng thái | Xong (PR #91, 4/11/2026; nhiệm vụ 4: PR #125, 5/11/2026; PO chốt phạm vi 3/11/2026, plan chia lại việc Q2) |
 | Người làm | Hiếu |
 | Làn | Dữ liệu |
 | Story PRD | Story của [design 27/10/2026](../../superpowers/specs/2026-10-27-g1-psi0-demo-design.md) mục 6.4 · Epic 9 |

@@ -33,7 +33,7 @@ Là kỹ sư dữ liệu, tôi muốn một bộ dữ liệu và log thật đư
 - [ ] 4. Bản sạch (AC 4) · thay bằng nhiệm vụ 9 bản 3/11/2026
 - [ ] 5. Giao bản cấy và bản sạch, test chặn release (AC 5) · thay bằng nhiệm vụ 10 bản 3/11/2026
 
-Bản 3/11/2026 (nhiệm vụ 1–5 là 5 commit của Thông; [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) session 2):
+Bản 3/11/2026 (nhiệm vụ 1–5 là 5 commit của Thông; plan chia lại việc session 2):
 
 - [x] 6. Thay bản ghi manifest riêng bằng `DefectManifest`, `Defect` của hợp đồng; mọi episode của hai bản sao chấm mang `EpisodeMetadata.benchmark_copy_id` (trường đổi tên ở PR #36, thay `injected_defect`) (AC 3)
 - [x] 7. Đổi mã lỗi theo design mục 10: NaN → D1; rơi khung, lệch đồng bộ → D2; nhảy khớp, vượt giới hạn, sai đơn vị → D3; trùng episode, rò hạt giống → D5; nhãn thành công sai, câu lệnh sai → D6; đảo dấu một chiều action → D7 (AC 1, 3)
@@ -59,7 +59,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 - Phần chấm là DA-31 (Châu từ 3/11/2026, làn Đánh giá); hai phần chỉ nối qua `DefectManifest` trong `flywheel.contracts`, không import nhau.
 - Bản sao cấy lỗi không bao giờ vào release train (có test chặn theo `benchmark_copy_id`, trường đổi tên ở PR #36; hàm chặn vẫn tên `has_injected_defect`).
 - Dữ liệu cấy lỗi để trong `fwdata/`, không commit; chỉ commit cấu hình và mã.
-- Từ 3/11/2026: nhiệm vụ 1–5 là 5 commit của Thông trên nhánh `DA-27-bo-loi-cay` (`6b4e327`), cherry-pick lên nhánh mới và giữ tác giả Thông. Giao diện xuất ở `flywheel.data.inject.api`: `inject_copy`, `clean_copy`, `seal_manifest`, `has_injected_defect` ([plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) session 2).
+- Từ 3/11/2026: nhiệm vụ 1–5 là 5 commit của Thông trên nhánh `DA-27-bo-loi-cay` (`6b4e327`), cherry-pick lên nhánh mới và giữ tác giả Thông. Giao diện xuất ở `flywheel.data.inject.api`: `inject_copy`, `clean_copy`, `seal_manifest`, `has_injected_defect` (plan chia lại việc session 2).
 
 ## Kiểm thử
 
@@ -78,7 +78,7 @@ Theo 07 mục 3.1. pr-guard chặn PR sửa file ngoài danh sách này; file st
 | 27/10/2026 | Tạo story theo design 27/10/2026 mục 9.2 | PO (Hiếu) |
 | 27/10/2026 | Tách bộ chấm sang DA-31; giao cho Thông theo 07 mục 2.0 (bản 0.6) | PO (Hiếu) |
 | 3/11/2026 | Hạn mới theo lịch hoàn thiện 13/11/2026 (07 mục 2.4) | PO (Hiếu) |
-| 3/11/2026 | Người làm Thông → Hiếu theo quyết định PO (07 bản 1.6; [plan chia lại việc](../../superpowers/plans/2026-11-03-thong-reassignment.md) Q1, Q4, Q5): giữ 5 commit của Thông làm nhiệm vụ 1–5; thêm nhiệm vụ 6–10 (hợp đồng, mã lỗi D/T/R, parquet thật, niêm phong, `has_injected_defect`); AC 3, AC 5 ghi rõ theo Q5; bộ chấm DA-31 của Châu | PO (Hiếu) |
+| 3/11/2026 | Người làm Thông → Hiếu theo quyết định PO (07 bản 1.6; plan chia lại việc Q1, Q4, Q5): giữ 5 commit của Thông làm nhiệm vụ 1–5; thêm nhiệm vụ 6–10 (hợp đồng, mã lỗi D/T/R, parquet thật, niêm phong, `has_injected_defect`); AC 3, AC 5 ghi rõ theo Q5; bộ chấm DA-31 của Châu | PO (Hiếu) |
 | 3/11/2026 | AC 1: tỉ lệ cấy đổi từ khoảng 5–10% số episode sang mỗi loại 3 episode (33 trên 99), mỗi episode tối đa một lỗi; NaN giữ mã D1 theo design mục 9.2 | PO (Hiếu) |
 | 4/11/2026 | Tách vì R9: log train T1–T8 và log RTC R1, R2 (nhiệm vụ 2) chuyển sang PR sau `DA-27-log-defects`; phụ thuộc `flywheel-store` và ghi `LedgerEntry` vào store sang PR `DA-27-ledger-store`, cả hai làm sau khi PR này merge. Xác nhận của Châu cho nhiệm vụ 10 không chặn merge | PO (Hiếu) |
 | 5/11/2026 | Trạng thái → Xong theo PR #53, #85, #87 (merge 4/11/2026); xác nhận của Châu cho nhiệm vụ 10.2 vẫn chờ. Nhiệm vụ 10 tick với 10.1 `a135912`, 10.2 `418a19c`, 10.3 `cc69311`; nhiệm vụ 1, 3, 4, 5 giữ `[ ]`, ghi nhiệm vụ thay thế; `injected_defect` → `benchmark_copy_id` (PR #36) ở nhiệm vụ 6, "Phụ thuộc", "Ghi chú cho người làm"; thêm giờ thực nhiệm vụ 6–10 | Hiếu, cùng Claude |

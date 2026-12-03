@@ -5,7 +5,9 @@
 .agents/
 .codex/
 .aws/
-.claude/settings.local.json
+.private/
+.claude/
+.import_linter_cache/
 .env
 .env.*
 !.env.example
@@ -22,11 +24,13 @@ __pycache__/
 .DS_Store
 .~lock.*#
 
-# Local Flywheel data and model artifacts must stay outside Git.
+# Local Flywheel data, slide decks and model artifacts must stay outside Git.
 fwdata/
 *.ckpt
 *.safetensors
 *.pt
+*.pptx
+/docs/powerpoint/
 
 # Offline paper library stays local; see docs/references/README.md.
 /docs/references/papers/
