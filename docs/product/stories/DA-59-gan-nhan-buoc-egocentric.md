@@ -34,9 +34,9 @@ Story xong khi **có số đo trên tập đáp án do người gán**, kể c�
 
 ## Nhiệm vụ
 
-- [ ] 1. Danh sách từ và bảng gán đáp án (AC 1, 3)
+- [x] 1. Danh sách từ và bảng gán đáp án (AC 1, 3)
   - [x] 1.1 `label-vocab.yaml`, bộ nạp, ghép câu
-  - [ ] 1.2 Chọn 100 clip, chia 20 và 80, sinh bảng trống
+  - [x] 1.2 Chọn 100 clip, chia 20 và 80, sinh bảng trống
 - [ ] 2. Hai người gán, chốt chỗ khác nhau, tính đồng thuận (AC 3)
 - [ ] 3. Cắt đoạn: tỉ lệ theo task, bằng chứng độc lập, đo lệch (AC 4)
 - [ ] 4. Gán nhãn, kiểm nhãn, chia luồng (AC 2, 9)

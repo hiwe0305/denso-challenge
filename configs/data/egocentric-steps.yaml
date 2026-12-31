@@ -1,0 +1,53 @@
+# Step labels of egocentric clips (DA-59; design 31/12/2026, 5 and 6). Every key is required.
+# Separate from egocentric.yaml so that QA's threshold_version does not move.
+# Every number is an assumption until the trial on the tuning clips, unless it says otherwise.
+version: steps-1
+
+# shadow | assisted | auto, per task. Anything above shadow needs a gate report that passed
+# with the same vocabulary, prompts, models and settings.
+modes: {two_table: shadow}
+
+cut:
+  evidence: dtw              # none | rule | dtw | model: the source that fixed fractions are held against
+  max_gap_s: 0.5             # the two sources further apart than this: a person looks
+  dtw_references: 15         # tuning clips a clip is aligned with
+  position_weight: 2.0       # cost of warping away from the clip's own time axis
+
+ask:
+  passes: 3                  # each with the options in another order; all must agree
+  frames_in_step: 8
+  frames_around: 2           # frames just before and just after the step
+  seed: 20261231
+
+models:
+  # Candidates of design 5.3; the trial picks one. Revisions read from Hugging Face 31/12/2026.
+  labeler:
+    name: Qwen/Qwen3-VL-8B-Instruct
+    served: hf.co/Qwen/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M
+    revision: f982a07559d4a2f6c8744d840bf6fccab30eea96
+  checker:
+    name: allenai/Molmo2-4B
+    served: allenai/Molmo2-4B
+    revision: 042abfa7a38879a376cec03d949eff0aefaa0600
+  timeout_s: 180
+  max_image_side_px: 480
+  local_hosts: []
+
+gate:                        # design 6.2; proposed values that Hiếu approved 31/12/2026
+  tiou_margin: 0.01          # mean tIoU may be this much under the fixed fractions
+  within_s: 0.3
+  assisted: {correct_low: 0.90, caught: 0.80}
+  auto: {correct_low: 0.95, caught: 0.90, within_share: 0.90, coverage: 0.60}
+  wrong_per_kind: 30         # wrong labels of each kind the checker must be shown
+
+audit:                       # after `auto` opens: design 5.5
+  share: 0.05
+  min_steps: 35
+  correct_low: 0.90
+  early_errors: 2            # this many wrong before min_steps already falls back
+
+answers:                     # design 6.1
+  seed: 20261231
+  tune_share: 0.2
+  blank_steps: 8             # empty rows for a task without a fixed order of steps
+  slow_down: 4               # the numbered video plays this many times slower

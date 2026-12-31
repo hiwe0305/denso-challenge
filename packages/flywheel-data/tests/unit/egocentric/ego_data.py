@@ -153,3 +153,10 @@ def synthetic_pose(frames: int = FRAMES) -> EgoPose:
             [t[tip_joint(side, f)][:, :3, 3] for f in FINGERS], axis=1)
         values[f"confidence_{side}"] = np.full(frames, 0.9, dtype=np.float32)
     return EgoPose(**values)
+
+
+class NoFaces:
+    """A face detector that sees none, for tests that only need a blurred source."""
+
+    def detect(self, image: NDArray[np.uint8]) -> list[tuple[float, float, float, float, float]]:
+        return []
