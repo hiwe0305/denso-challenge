@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from flywheel.data.api import ConfigError
+from flywheel.data.ingest.egocentric.config import load_config
 from flywheel.data.ingest.egocentric.steps.config import load_steps_config
 from flywheel.data.ingest.egocentric.steps.gate import (
     Audit,
@@ -38,6 +39,7 @@ VOCAB = load_vocab(ROOT / "configs/data/label-vocab.yaml")
 CFG = load_steps_config(ROOT / "configs/data/egocentric-steps.yaml")
 SEQUENCE = VOCAB.tasks["two_table"].sequence or ()
 FRACTIONS = (0.2, 0.8)
+EGO = load_config(ROOT / "configs/data/egocentric.yaml")
 
 
 def answer(eid: str, starts: Sequence[int] = (0, 20, 80)) -> SheetClip:
@@ -49,7 +51,7 @@ def record(eid: str, starts: Sequence[int] = (0, 20, 80), labels: Sequence[StepL
            failed: Sequence[Sequence[str]] = ((), (), ()), verdict: str = "correct",
            ) -> dict[str, Any]:
     ends = [*starts[1:], 100]
-    return {"episode_id": eid, "steps": [
+    return {"episode_id": eid, "second_starts": [22, 95], "seconds": 6.0, "steps": [
         {"start": a, "end": b, "label": asdict(label), "failed": ["mode", *f], "verdict": verdict}
         for a, b, label, f in zip(starts, ends, labels, failed)]}
 
@@ -67,6 +69,10 @@ def test_a_perfect_run_scores_perfectly() -> None:
     assert out["tiou"] == out["tiou_fixed"] == out["within_share"] == out["coverage"] == 1.0
     assert (out["accepted"], out["accepted_right"], out["order_right"]) == (12, 12, 1.0)
     assert out["correct_low_by_clip"] == 1.0 and out["wrong"] == 0
+    assert out["seconds_per_step"] == 2.0
+    # the second source: 2 frames off, then 15 frames, 0.5 s
+    assert out["second_within_share"] == 0.5 and out["second_found"] == 1.0
+    assert out["second_tiou"] == pytest.approx((20 / 22 + 58 / 75 + 5 / 20) / 3)
 
 
 def test_each_metric_counts_what_it_says() -> None:
@@ -166,21 +172,24 @@ def test_a_mode_must_be_earned() -> None:
 
 
 def test_every_setting_that_changes_an_answer_changes_the_fingerprint(tmp_path: Path) -> None:
-    now = fingerprint(VOCAB, CFG, "answers")
+    now = fingerprint(VOCAB, CFG, EGO, "answers")
     changed = [
-        fingerprint(replace(VOCAB, sha256="x"), CFG, "answers"),
-        fingerprint(VOCAB, CFG, "other answers"),
-        fingerprint(VOCAB, replace(CFG, checker=replace(CFG.checker, revision="x")), "answers"),
-        fingerprint(VOCAB, replace(CFG, cut=replace(CFG.cut, max_gap_s=9)), "answers"),
-        fingerprint(VOCAB, replace(CFG, ask=replace(CFG.ask, passes=1)), "answers"),
-        fingerprint(VOCAB, replace(CFG, gate=replace(CFG.gate, within_s=9)), "answers"),
+        fingerprint(replace(VOCAB, sha256="x"), CFG, EGO, "answers"),
+        fingerprint(VOCAB, CFG, EGO, "other answers"),
+        fingerprint(VOCAB, replace(CFG, checker=replace(CFG.checker, revision="x")), EGO,
+                    "answers"),
+        fingerprint(VOCAB, replace(CFG, cut=replace(CFG.cut, max_gap_s=9)), EGO, "answers"),
+        fingerprint(VOCAB, replace(CFG, ask=replace(CFG.ask, passes=1)), EGO, "answers"),
+        fingerprint(VOCAB, replace(CFG, gate=replace(CFG.gate, within_s=9)), EGO, "answers"),
+        fingerprint(VOCAB, CFG, replace(EGO, qa={**EGO.qa, "hand_pose_nan": replace(
+            EGO.qa["hand_pose_nan"], threshold=0.9)}), "answers"),
     ]
-    assert len({now, *changed}) == 7
-    assert fingerprint(VOCAB, replace(CFG, modes={"two_table": "auto"}), "answers") == now
+    assert len({now, *changed}) == 8
+    assert fingerprint(VOCAB, replace(CFG, modes={"two_table": "auto"}), EGO, "answers") == now
 
 
-def looks(right: int, wrong: int, mark: str = "f") -> list[Audit]:
-    return [Audit("two_table", mark, "ep", i, i >= wrong) for i in range(right + wrong)]
+def looks(right: int, wrong: int, mark: str = "f", eid: str = "ep") -> list[Audit]:
+    return [Audit("two_table", mark, eid, i, i >= wrong) for i in range(right + wrong)]
 
 
 def test_audits_send_a_task_back(tmp_path: Path) -> None:
@@ -190,12 +199,23 @@ def test_audits_send_a_task_back(tmp_path: Path) -> None:
     assert fallen_back(looks(34, 1), CFG.audit) and not fallen_back(looks(67, 2), CFG.audit)
     path = tmp_path / "audits.jsonl"
     append_audits(path, looks(10, 1))
-    append_audits(path, looks(0, 1))
+    append_audits(path, looks(0, 1, eid="ep_2"))
     assert len(read_audits(path)) == 12
     assert allowed_mode("two_table", "auto", report(), "f", read_audits(path),
                         CFG.audit) == "assisted"
     assert allowed_mode("two_table", "auto", report(), "f", looks(0, 9, mark="old"),
                         CFG.audit) == "auto"
+
+
+def test_a_step_looked_at_twice_counts_once_and_the_last_look_counts(tmp_path: Path) -> None:
+    path = tmp_path / "audits.jsonl"
+    append_audits(path, looks(39, 1))
+    append_audits(path, looks(39, 1))
+    assert len(read_audits(path)) == 40
+    assert fallen_back(looks(39, 1) * 2, CFG.audit) == fallen_back(looks(39, 1), CFG.audit)
+    assert not fallen_back(looks(17, 1) * 2, CFG.audit)
+    append_audits(path, [replace(looks(39, 1)[0], correct=True)])
+    assert len(read_audits(path)) == 41 and not fallen_back(read_audits(path), CFG.audit)
 
 
 def test_every_score_is_kept_and_the_third_needs_new_clips(tmp_path: Path) -> None:
@@ -204,11 +224,13 @@ def test_every_score_is_kept_and_the_third_needs_new_clips(tmp_path: Path) -> No
     first.write(tmp_path)
     with pytest.raises(ValueError, match="written once"):
         first.write(tmp_path)
-    replace(first, attempt=2).write(tmp_path)
+    used = [f"ep_{i}" for i in range(40)]
+    with pytest.raises(ValueError, match="same settings"):
+        next_attempt([first], used, "f")
+    replace(first, attempt=2, fingerprint="g").write(tmp_path)
     earlier = read_reports(tmp_path, "two_table")
     assert [r.attempt for r in earlier] == [1, 2] and earlier[0] == first
-    used = [f"ep_{i}" for i in range(40)]
-    assert next_attempt(earlier[:1], used) == 2
+    assert next_attempt(earlier[:1], used, "g") == 2
     with pytest.raises(ValueError, match="number 3"):
-        next_attempt(earlier, used[:20])
-    assert next_attempt(earlier, [*used, "ep_new"]) == 3
+        next_attempt(earlier, used[:20], "h")
+    assert next_attempt(earlier, [*used, "ep_new"], "h") == 3

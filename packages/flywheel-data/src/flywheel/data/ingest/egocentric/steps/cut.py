@@ -17,7 +17,7 @@ its steps always go to a person.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -30,11 +30,14 @@ Features = NDArray[np.float64]
 SMOOTH_FRAMES = 5
 
 
-def fit_fractions(answers: Iterable[SheetClip]) -> dict[str, tuple[float, ...]]:
+def fit_fractions(answers: Iterable[SheetClip],
+                  fixed: Collection[str]) -> dict[str, tuple[float, ...]]:
     """Median share of the clip at which each step after the first begins, for the tasks
-    whose answers all have the same number of steps."""
+    `fixed`, those with one order of steps, whose answers all have the same number of steps."""
     shares: dict[str, list[list[float]]] = defaultdict(list)
     for item in answers:
+        if item.clip.task not in fixed:
+            continue
         shares[item.clip.task].append([s.start / item.clip.frames for s in item.steps[1:]])
     return {task: tuple(float(x) for x in np.median(np.array(rows), axis=0))
             for task, rows in shares.items() if len({len(r) for r in rows}) == 1}

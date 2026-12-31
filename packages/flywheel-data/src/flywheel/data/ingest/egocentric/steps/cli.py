@@ -41,7 +41,7 @@ from flywheel.data.ingest.egocentric.steps.gate import (
     read_audits,
     read_reports,
 )
-from flywheel.data.ingest.egocentric.steps.run import fit, label_work, read_record
+from flywheel.data.ingest.egocentric.steps.run import label_work, read_record, tuning_for
 from flywheel.data.ingest.egocentric.steps.score import (
     gate_report,
     score_checker,
@@ -156,17 +156,19 @@ def run(
             if only == "all" else sorted(parts[only].keys() & clips.bundles.keys())
         if not ids:
             raise ValueError(f"{work}: no clip to label")
-        mark = fingerprint(words, cfg, _sha(parts["tune"]))
+        mark = fingerprint(words, cfg, ego, _sha(parts["tune"]))
         modes = _modes({clips.bundles[e].task for e in ids}, cfg, mark)
         with _job("run", len(ids), run_plan_id) as job:
-            tuning = fit({e: a for e, a in parts["tune"].items() if e in clips.bundles},
-                         clips, cfg)
+            tuning = tuning_for({clips.bundles[e].task for e in ids}, parts["tune"], clips,
+                                words, cfg, _labels() / "tuning", mark)
             records = label_work(clips, ids, modes, tuning, words, cfg, ego,
                                  _model(cfg, "labeler", labeler), _model(cfg, "checker", checker),
                                  mark)
             every = [s for r in records.values() for s in r["steps"]]
             alone = sum(set(s["failed"]) <= {"mode"} for s in every)
             job.notes.append(f"{len(every)} steps, {alone} hold every condition; modes {modes}")
+    if only == "all" and (left := len(clips.bundles) - len(ids)):
+        say(f"{left} clips of tasks that are not in the vocabulary were left out")
     say(f"{len(records)} clips, {len(every)} steps; {alone} hold every condition but the mode")
     say(f"modes: {modes}; settings {mark[:12]}")
 
@@ -200,7 +202,8 @@ def review(
                                         cfg.audit.share, cfg.answers.seed,
                                         cfg.answers.blank_steps, folder)
                 message = (f"{done.clips} clips to look at: {done.open_steps} open steps,"
-                           f" {done.audited} accepted ones to audit: {folder / reviewing.SHEET}")
+                           f" {done.audited} accepted ones to audit: {folder / reviewing.SHEET};"
+                           " write x in `seen` for every clip you looked at")
             else:
                 audits = reviewing.apply(work, records, folder, words, cfg.gate.within_s)
                 append_audits(_labels() / "audits.jsonl", audits)
@@ -216,45 +219,59 @@ def score(
     split: Split,
     checker: Endpoint,
     task: Annotated[str, typer.Option(help="the task to score")] = "two_table",
+    part: Annotated[str, typer.Option(help="score, or tune: opens nothing")] = "score",
     root: Root = None,
+    config: Config = CONFIG,
     steps_config: Steps = STEPS_CONFIG,
     vocab: Words = VOCAB,
     run_plan_id: RunPlan = None,
 ) -> None:
-    """Score the run on the scoring clips. Each call uses up one attempt."""
+    """Score the run on the scoring clips. Each call uses up one attempt; `--part tune` prints
+    the same numbers of the tuning clips, to choose settings by, and uses up none."""
     with refusals():
-        cfg, words = load_steps_config(steps_config), load_vocab(vocab)
+        cfg, words, ego = load_steps_config(steps_config), load_vocab(vocab), load_config(config)
         parts = _parts(answers, split, words)
-        truth = {e: a for e, a in parts["score"].items() if a.clip.task == task}
+        if part not in parts:
+            raise ValueError(f"--part {part!r} is not tune or score")
+        truth = {e: a for e, a in parts[part].items() if a.clip.task == task}
         if not truth:
-            raise ValueError(f"no scoring clip of task {task!r}")
+            raise ValueError(f"no {part} clip of task {task!r}")
         clips = open_work(work, root)
         records = {e: read_record(work, e) for e in truth}
-        mark = fingerprint(words, cfg, _sha(parts["tune"]))
+        mark = fingerprint(words, cfg, ego, _sha(parts["tune"]))
         if stale := [e for e, r in records.items() if r["fingerprint"] != mark]:
             raise ValueError(f"{len(stale)} clips were labelled with other settings; run again")
         earlier = read_reports(_labels() / "gate", task)
-        attempt = next_attempt(earlier, sorted(truth))
+        attempt = 0 if part == "tune" else next_attempt(earlier, sorted(truth), mark)
         wrong = wrong_labels(truth, words, cfg.gate.wrong_per_kind, cfg.ask.seed)
         with _job("score", len(wrong), run_plan_id) as job:
-            fractions = fit_fractions(parts["tune"].values()).get(task)
-            labels = score_labels(truth, records, fractions, words, cfg)
+            fractions = fit_fractions(parts["tune"].values(), words.fixed_order).get(task)
+            labels = {**score_labels(truth, records, fractions, words, cfg),
+                      "answers_sha": _sha(truth)}
             checked = score_checker(
                 wrong, truth, {e: r["second_starts"] for e, r in records.items()},
                 {e: clips.frames_of(e, cfg.max_image_side_px) for e in truth},
                 _model(cfg, "checker", checker), words, cfg)
             report = gate_report(task, mark, attempt, labels, checked, cfg)
-            path = report.write(_labels() / "gate")
-            job.notes.append(f"{path.name}: assisted {report.assisted}, auto {report.auto}")
+            if part == "score":
+                path = report.write(_labels() / "gate")
+                job.notes.append(f"{path.name}: assisted {report.assisted}, auto {report.auto}")
     fixed = labels["tiou_fixed"]
-    say(f"{task}, score number {attempt}, {labels['clips']} clips, {labels['steps']} steps")
+    title = "tuning clips: opens nothing" if part == "tune" else f"score number {attempt}"
+    say(f"{task}, {title}, {labels['clips']} clips, {labels['steps']} steps")
     say(f"  cut: mean tIoU {labels['tiou']:.3f}, fixed fractions "
         + ("none" if fixed is None else f"{fixed:.3f}"))
+    if labels["second_tiou"] is not None:
+        say(f"  second source: mean tIoU {labels['second_tiou']:.3f},"
+            f" {labels['second_within_share']:.0%} of its starts within {cfg.gate.within_s:g} s")
+    say(f"  {labels['seconds_per_step']:.1f} s per step")
     say(f"  labels: {labels['accepted_right']}/{labels['accepted']} accepted steps right, 95 %"
         f" low {labels['correct_low']:.3f}, coverage {labels['coverage']:.0%}")
     if labels["order_right"] is not None:
         say(f"  the fixed order alone is right in {labels['order_right']:.0%} of the true steps")
     say(f"  wrong labels refused by the checker: {checked['caught_by_checker']}")
+    if part == "tune":
+        return
     say(f"gate: assisted {'open' if report.assisted else 'closed'},"
         f" auto {'open' if report.auto else 'closed'}: {path}")
 

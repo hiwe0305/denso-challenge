@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -11,9 +12,9 @@ from typing import Any
 import pytest
 from flywheel.data.ingest.egocentric.episodes import bundle_dir
 from flywheel.data.ingest.egocentric.steps import review
-from flywheel.data.ingest.egocentric.steps.route import STEPS, read_steps, write_steps
+from flywheel.data.ingest.egocentric.steps.route import STEP_REVIEW, STEPS, read_steps, write_steps
 from flywheel.data.ingest.egocentric.steps.run import to_steps
-from flywheel.data.ingest.egocentric.steps.sheet import COLUMNS, Clip
+from flywheel.data.ingest.egocentric.steps.sheet import COLUMNS, REVIEW_COLUMNS, Clip
 from flywheel.data.ingest.egocentric.steps.vocab import load_vocab, sentence
 
 VOCAB = load_vocab(Path(__file__).parents[5] / "configs/data/label-vocab.yaml")
@@ -33,7 +34,7 @@ def edit(path: Path, row: int, **change: str) -> None:
     rows = list(csv.DictReader(path.open()))
     rows[row].update(change)
     with path.open("w", newline="") as out:
-        writer = csv.DictWriter(out, COLUMNS)
+        writer = csv.DictWriter(out, [*COLUMNS, *REVIEW_COLUMNS])
         writer.writeheader()
         writer.writerows(rows)
 
@@ -46,6 +47,8 @@ def exported(tmp_path: Path) -> tuple[Path, dict[str, Any], Path]:
     clips = {e: Clip(e, "two_table", 100, 30.0, ("tray",)) for e in records}
     result = review.export(work, records, clips, VOCAB, 1.0, 1, 8, out)
     assert (result.clips, result.open_steps, result.audited) == (2, 1, 5)
+    for row in range(0, 6, 3):
+        edit(out / review.SHEET, row, seen="x")
     return work, records, out
 
 
@@ -81,3 +84,57 @@ def test_a_broken_sheet_changes_nothing(exported: tuple[Path, dict[str, Any], Pa
     with pytest.raises(ValueError, match="hand 'third'"):
         review.apply(work, records, out, VOCAB, within_s=0.3)
     assert (bundle_dir(work, "ep_a") / STEPS).read_bytes() == before
+
+
+def export_again(work: Path, records: dict[str, Any], out: Path) -> review.Exported:
+    clips = {e: Clip(e, "two_table", 100, 30.0, ("tray",)) for e in records}
+    return review.export(work, records, clips, VOCAB, 1.0, 1, 8, out)
+
+
+def test_only_clips_the_person_marked_are_written_back(
+    exported: tuple[Path, dict[str, Any], Path],
+) -> None:
+    work, records, out = exported
+    rows = list(csv.DictReader((out / review.SHEET).open()))
+    assert [r["note"] for r in rows] == ["", "open: checker", "", "", "", ""]
+    edit(out / review.SHEET, 0, seen="")
+    audits = review.apply(work, records, out, VOCAB, within_s=0.3)
+    assert {a.episode_id for a in audits} == {"ep_b"}
+    assert [s.route for s in read_steps(bundle_dir(work, "ep_a") / STEPS)] == [
+        "auto", "pending", "auto"]
+    edit(out / review.SHEET, 3, seen="")
+    with pytest.raises(ValueError, match="no clip is marked"):
+        review.apply(work, records, out, VOCAB, within_s=0.3)
+
+
+def test_a_second_export_carries_the_persons_steps_not_the_models(
+    exported: tuple[Path, dict[str, Any], Path], tmp_path: Path,
+) -> None:
+    work, records, out = exported
+    edit(out / review.SHEET, 0, hand="left")
+    edit(out / review.SHEET, 1, hand="unclear")
+    review.apply(work, records, out, VOCAB, within_s=0.3)
+    again = tmp_path / "again"
+    result = export_again(work, records, again)
+    assert (result.clips, result.open_steps, result.audited) == (1, 1, 0)
+    rows = list(csv.DictReader((again / review.SHEET).open()))
+    assert [r["hand"] for r in rows] == ["left", "unclear", "both"]
+
+
+def test_a_sheet_from_before_a_rerun_or_a_later_review_is_refused(
+    exported: tuple[Path, dict[str, Any], Path], tmp_path: Path,
+) -> None:
+    work, records, out = exported
+    rerun = {e: {**r, "fingerprint": "g"} for e, r in records.items()}
+    with pytest.raises(ValueError, match="run again since the export"):
+        review.apply(work, rerun, out, VOCAB, within_s=0.3)
+    later = tmp_path / "later"
+    export_again(work, records, later)
+    edit(later / review.SHEET, 0, seen="x", hand="left")
+    review.apply(work, records, later, VOCAB, within_s=0.3)
+    with pytest.raises(ValueError, match="another sheet"):
+        review.apply(work, records, out, VOCAB, within_s=0.3)
+    edit(later / review.SHEET, 0, hand="right")  # the same sheet may be corrected
+    review.apply(work, records, later, VOCAB, within_s=0.3)
+    kept = json.loads((bundle_dir(work, "ep_a") / STEP_REVIEW).read_text())
+    assert kept["steps"][0]["label"]["hand"] == "right"

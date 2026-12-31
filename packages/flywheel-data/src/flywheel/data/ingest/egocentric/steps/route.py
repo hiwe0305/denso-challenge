@@ -1,10 +1,12 @@
-"""Which steps may skip the person, and the two files a run writes (design 5.1, 5.4).
+"""Which steps may skip the person, and the files of a clip (design 5.1, 5.4).
 
     steps.parquet      columns of segments.parquet and `route`:
                        auto      accepted without a person
                        reviewed  a person settled it
                        pending   waits for a person; a reader of the file skips it
-    step_labels.json   the whole record: raw answers, the check, the conditions that failed
+    step_labels.json   the record of the run: raw answers, the check, the conditions that failed
+    step_review.json   the steps as a person settled them; while it exists no run writes
+                       steps.parquet
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from flywheel.data.ingest.egocentric.steps.vocab import TaskVocab
 
 STEPS = "steps.parquet"
 STEP_LABELS = "step_labels.json"
+STEP_REVIEW = "step_review.json"
 Route = Literal["auto", "reviewed", "pending"]
 STEPS_SCHEMA = TABLE_SCHEMA.append(pa.field("route", pa.string(), nullable=False))
 CONDITIONS = ("mode", "sure", "checker", "boundary", "order", "qa")
@@ -41,11 +44,15 @@ class Step:
 
 
 def failed_conditions(*, mode: Mode, asked: Asked, verdict: Verdict, gap_s: float,
-                      max_gap_s: float, task: TaskVocab, index: int, qa_ok: bool) -> list[str]:
-    """The conditions of design 5.4 that keep step `index` from being accepted alone."""
+                      max_gap_s: float, task: TaskVocab, index: int, qa_ok: bool,
+                      objects: Sequence[str]) -> list[str]:
+    """The conditions of design 5.4 that keep step `index` from being accepted alone. An object
+    that is neither the task's nor the clip's own (`objects`) is no sure answer: a model picked
+    one of the distractors."""
+    known = asked.label.object in (*task.objects, *objects)
     in_order = task.sequence is None or (
         index < len(task.sequence) and task.sequence[index].verb == asked.label.verb)
-    held = {"mode": mode == "auto", "sure": asked.sure, "checker": verdict == "correct",
+    held = {"mode": mode == "auto", "sure": asked.sure and known, "checker": verdict == "correct",
             "boundary": gap_s <= max_gap_s, "order": in_order, "qa": qa_ok}
     return [name for name in CONDITIONS if not held[name]]
 

@@ -64,6 +64,11 @@ class Vocab:
     distractors: tuple[str, ...]
     tasks: dict[str, TaskVocab]
 
+    @property
+    def fixed_order(self) -> set[str]:
+        """The tasks whose steps always come in one order."""
+        return {name for name, task in self.tasks.items() if task.sequence}
+
     def problems(self, label: StepLabel, task: str, objects: Iterable[str] = ()) -> list[str]:
         """What is wrong with a label of this task; `objects` are the episode's own."""
         entry = self.tasks[task]
