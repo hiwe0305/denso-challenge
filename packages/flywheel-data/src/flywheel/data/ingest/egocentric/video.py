@@ -49,6 +49,63 @@ def jpeg(image: NDArray[np.uint8], quality: int = 85) -> bytes:
     return bytes(data.tobytes())
 
 
+def motion_features(mp4: Path) -> NDArray[np.float64]:
+    """(frames, 3): shift of the whole image right and down (phase correlation, in tenths of a
+    pixel of a 160 x 120 copy) and mean change of brightness, each against the frame before."""
+    cv2 = _cv2()
+    capture = cv2.VideoCapture(str(mp4))
+    if not capture.isOpened():
+        raise ValueError(f"{mp4}: cannot open")
+    before, rows = None, []
+    try:
+        while True:
+            ok, image = capture.read()
+            if not ok:
+                break
+            grey = cv2.cvtColor(cv2.resize(image, (160, 120)), cv2.COLOR_BGR2GRAY)
+            now = np.asarray(grey, dtype=np.float32)
+            if before is None:
+                rows.append([0.0, 0.0, 0.0])
+            else:
+                (dx, dy), _ = cv2.phaseCorrelate(before, now)
+                rows.append([float(np.clip(dx, -30, 30)) / 10, float(np.clip(dy, -30, 30)) / 10,
+                             float(np.abs(now - before).mean()) / 20])
+            before = now
+    finally:
+        capture.release()
+    return np.array(rows, dtype=np.float64).reshape(-1, 3)
+
+
+def numbered_copy(mp4: Path, out: Path, fps: float) -> int:
+    """A copy played at `fps` with the frame number written on every frame (0-based), for a
+    person who marks frames. Returns the frames written."""
+    cv2 = _cv2()
+    capture = cv2.VideoCapture(str(mp4))
+    if not capture.isOpened():
+        raise ValueError(f"{mp4}: cannot open")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    size = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    writer = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    scale = size[1] / 360
+    count = 0
+    try:
+        if not writer.isOpened():
+            raise ValueError(f"{out}: cannot write")
+        while True:
+            ok, image = capture.read()
+            if not ok:
+                return count
+            at = (round(10 * scale), round(38 * scale))
+            for colour, width in (((0, 0, 0), 6), ((255, 255, 255), 2)):
+                cv2.putText(image, str(count), at, cv2.FONT_HERSHEY_SIMPLEX, 1.2 * scale, colour,
+                            max(1, round(width * scale)), cv2.LINE_AA)
+            writer.write(image)
+            count += 1
+    finally:
+        capture.release()
+        writer.release()
+
+
 def _fit(image: NDArray[np.uint8], max_side: int | None) -> NDArray[np.uint8]:
     if max_side is None or max(image.shape[:2]) <= max_side:
         return image
