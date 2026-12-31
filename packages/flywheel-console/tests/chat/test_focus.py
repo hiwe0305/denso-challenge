@@ -178,7 +178,7 @@ def test_hidden_session_and_folder_names_are_none(fx: ConsolePaths) -> None:
     from flywheel.console.chat.common import hidden_runs
 
     h = hidden_runs()
-    assert h.ids == frozenset({"N"})
+    assert h.ids == frozenset({"C70_R1", "N"})
     for name in h.names:
         assert resolve(f"Bộ {name} có gì?") == Focus(), name
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import shutil
 import sys
 import threading
 import types
@@ -12,6 +13,7 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+import yaml
 from conftest import H, W, write_mp4
 from flywheel.console.paths import ConsolePaths
 from flywheel.console.server import app, media
@@ -525,6 +527,17 @@ def test_held_results_never_leave_the_server(
     locked_srv: Srv, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``withhold_eval``: /data/story.json loses the held run's result blocks before it is sent."""
+
+    pkg_seed = ConsolePaths.seed.fget(locked_srv.paths)  # type: ignore[attr-defined]
+    held_seed = tmp_path / "held_seed"
+    shutil.copytree(pkg_seed, held_seed)
+    sdata = yaml.safe_load((held_seed / "tasks.yaml").read_text(encoding="utf-8"))
+    sdata["rounds"][0]["withhold_eval"] = ["C70_R1"]
+    sdata["rounds"][0]["withhold_runs"] = []
+    (held_seed / "tasks.yaml").write_text(
+        yaml.safe_dump(sdata, allow_unicode=True), encoding="utf-8"
+    )
+    monkeypatch.setattr(ConsolePaths, "seed", property(lambda self: held_seed))
     ix = locked_srv.paths.index
     ix.mkdir(parents=True, exist_ok=True)
     story = {
@@ -549,10 +562,11 @@ def test_held_results_never_leave_the_server(
     # training and data facts of the run are not results: they stay
     assert out["runs"] == story["runs"] and out["demo"]["models"] == story["demo"]["models"]
     seed = tmp_path / "seed"  # a manifest that holds nothing: the file as it is
-    seed.mkdir()
-    lines = (ConsolePaths.seed.fget(locked_srv.paths) / "tasks.yaml").read_text().splitlines()  # type: ignore[attr-defined]
-    kept = [ln for ln in lines if not ln.strip().startswith("withhold_eval:")]
-    (seed / "tasks.yaml").write_text("\n".join(kept))
+    shutil.copytree(pkg_seed, seed)
+    sdata2 = yaml.safe_load((seed / "tasks.yaml").read_text(encoding="utf-8"))
+    sdata2["rounds"][0]["withhold_eval"] = []
+    sdata2["rounds"][0]["withhold_runs"] = []
+    (seed / "tasks.yaml").write_text(yaml.safe_dump(sdata2, allow_unicode=True), encoding="utf-8")
     monkeypatch.setattr(ConsolePaths, "seed", property(lambda self: seed))
     assert json.loads(locked_srv.get("/data/story.json")[1]) == story
 
@@ -607,7 +621,8 @@ def test_hidden_run_never_leaves_the_server(locked_srv: Srv) -> None:
     assert st == 200 and "da50" not in text and "withhold_runs" not in text
     jig, pair = json.loads(body)["rounds"]
     assert jig["runs"] == [{"id": "M"}] and jig["after_round"] is None
-    assert pair["withhold_eval"] == ["C70_R1"] and len(pair["runs"]) == 2
+    assert pair["withhold_eval"] == [] and pair["after_round"] is None
+    assert pair["runs"] == [{"id": "C_70"}]
 
 
 def test_locked_status_carries_no_hidden_run(locked_srv: Srv) -> None:

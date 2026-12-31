@@ -116,7 +116,7 @@ def test_a_withheld_run_cannot_declare_videos(fw: ConsolePaths) -> None:
     raw["withhold_eval"] = ["M"]
     with pytest.raises(tasks.ManifestError, match="withheld"):
         tasks._round(raw, 0)
-    pair = next(r for r in tasks.load(fw).rounds if "C70_R1" in r.withhold_eval)
+    pair = next(r for r in tasks.load(fw).rounds if "C70_R1" in r.withhold_runs)
     raw = copy.deepcopy(pair.raw)
     next(x for x in raw["runs"] if x["id"] == "C70_R1")["videos"] = VIDEOS
     with pytest.raises(tasks.ManifestError, match="withheld"):

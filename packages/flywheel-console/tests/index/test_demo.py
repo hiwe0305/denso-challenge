@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -60,7 +61,8 @@ def test_ladder_reads_relaxed_curve_and_cited_row(tmp_path: Path) -> None:
     rows = [{"on_table_b": True}] * 3 + [{"on_table_b": False}]
     (folder / "c70r1-rollouts.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
     cites = {"on_table_b": {"value": {"C_70": 50, "C70_R1": 49}, "source": "s", "quote": "q"}}
-    d = demo.ladder(tmp_path, PAIR, cites, RND)
+    rnd = dataclasses.replace(RND, rollouts="c70r1-rollouts.jsonl")
+    d = demo.ladder(tmp_path, PAIR, cites, rnd)
     assert d["relaxed_cm"] == ["20", "15", "10", "7.5", "5"]
     assert d["rows"] == ["on_table_b", "20", "15", "10", "7.5", "success"]
     assert d["n"] == 60 and d["yaw_tol_deg"] == 10.0
@@ -197,7 +199,7 @@ def test_demo_block_in_story(fw: ConsolePaths, tmp_path: Path) -> None:
     story.build(fw, out)  # empty FW_ROOT and the packaged seed
     d = json.loads((out / "story.json").read_text())["demo"]
     assert set(d) == {
-        "source", "ladder", "round1_reading", "qa_bench", "fail_share", "diagnose",
+        "source", "ladder", "qa_bench", "fail_share", "diagnose",
         "design", "round_cost", "success_clip", "models",
     }  # fmt: skip
     assert d["fail_share"] == {} and d["success_clip"] == {}

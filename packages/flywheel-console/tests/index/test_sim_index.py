@@ -62,7 +62,7 @@ def _cut(fw: ConsolePaths, tmp: Path) -> Path:
         },
         "targeted": {"release_id": "r_round", "n": 1, "first_episode_index": 3},
     }
-    tar = fw.fw_root / "tray/pair-cuts/C70_R1.tar"
+    tar = fw.fw_root / "da34-dryrun/cut-all-zone1/drive/S70.tar"
     tar.parent.mkdir(parents=True)
     vid = write_mp4(tmp / "v.mp4").read_bytes()
     with tarfile.open(tar, "w") as t:
@@ -76,7 +76,7 @@ def _cut(fw: ConsolePaths, tmp: Path) -> Path:
         )
         for i in range(4):
             _add(t, f"{ROOT}/videos/chunk-000/egocentric/episode_{i:06d}.mp4", vid)
-    (tar.parent / "C70_R1.tar.json").write_text(json.dumps({"sha256": "e84ec995" + "0" * 56}))
+    (tar.parent / "S70.tar.json").write_text(json.dumps({"sha256": "e84ec995" + "0" * 56}))
     z = fw.fw_root / f"psi-data/simple/{TELE}.zip"
     z.parent.mkdir(parents=True)
     with zipfile.ZipFile(z, "w") as zf:
@@ -102,9 +102,7 @@ def test_sim_labels_episodes_and_extracts_sample_videos(fw: ConsolePaths, tmp_pa
         ("prev", 1),
         ("round", 1),
     ]
-    assert (
-        d["cuts"]["C70_R1"]["sha256"].startswith("e84ec995") and d["cuts"]["S70"]["of"] == "marker"
-    )
+    assert d["cuts"]["S70"]["sha256"].startswith("e84ec995")
     e3 = d["episodes"][3]
     assert e3["for"] == [1, 1000107] and e3["tray"]["x"] == 1.0 and e3["steps"] == [True] * 7
     # first sampled episode of its group: poster cut at the first POSTER_AT position

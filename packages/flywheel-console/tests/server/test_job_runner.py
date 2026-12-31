@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from flywheel.console.paths import ConsolePaths, set_active
 from flywheel.console.server import runner
 
@@ -319,6 +321,14 @@ def test_status_reads_pair_round_from_index(rn: ConsolePaths) -> None:
 
 
 def test_status_does_not_present_the_held_retest(rn: ConsolePaths) -> None:
+
+    shutil.copytree(rn.seed, rn.repo / "seed")
+    sdata = yaml.safe_load((rn.repo / "seed" / "tasks.yaml").read_text(encoding="utf-8"))
+    sdata["rounds"][0]["withhold_eval"] = ["C70_R1"]
+    sdata["rounds"][0]["withhold_runs"] = []
+    (rn.repo / "seed" / "tasks.yaml").write_text(
+        yaml.safe_dump(sdata, allow_unicode=True), encoding="utf-8"
+    )
     st = _pair_index(rn, "C70_R1")  # withhold_eval of the seed; the index lists nothing
     assert st["eval"]["now"] == "Tốt nhất C_70 10/60"
     assert st["loop"]["now"] == "Đã chọn 181 tập nhắm lỗi · kết quả thi lại không trình bày"
@@ -354,11 +364,11 @@ def test_status_has_no_jig_figure_while_results_json_is_missing(rn: ConsolePaths
 
 
 def test_train_runs_skip_abandoned_attempts(rn: ConsolePaths) -> None:
-    for branch in ("C70_R1", "C70_R1.attempt1"):
+    for branch in ("C_70", "C_70.attempt1"):
         d = rn.fw_root / "tray/pair60k" / branch / "job"
         d.mkdir(parents=True)
         (d / "metrics.jsonl").write_text(json.dumps({"step": 60000, "loss": 0.1}) + "\n")
-    assert [r["branch"] for r in runner.train_runs()] == ["C70_R1"]
+    assert [r["branch"] for r in runner.train_runs()] == ["C_70"]
 
 
 def test_train_runs_and_colab_leave_out_a_hidden_run(rn: ConsolePaths) -> None:

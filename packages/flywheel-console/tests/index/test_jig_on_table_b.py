@@ -205,7 +205,7 @@ def test_a_withheld_run_cannot_declare_on_table_b(fw: ConsolePaths) -> None:
     raw["runs"][1]["on_table_b"] = "tray/eval/jig-n-100000-r3/on-table-b.json"  # run N, withhold_runs
     with pytest.raises(tasks.ManifestError, match="on_table_b: the run is withheld"):
         tasks._round(raw, 0)
-    pair = next(r for r in tasks.load(fw).rounds if "C70_R1" in r.withhold_eval)
+    pair = next(r for r in tasks.load(fw).rounds if "C70_R1" in r.withhold_runs)
     raw = copy.deepcopy(pair.raw)
     next(x for x in raw["runs"] if x["id"] == "C70_R1")["on_table_b"] = SEED_REL
     with pytest.raises(tasks.ManifestError, match="on_table_b: the run is withheld"):

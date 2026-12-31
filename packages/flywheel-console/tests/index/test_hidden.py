@@ -128,7 +128,8 @@ def test_round_runs_leave_out_a_hidden_run(fw: ConsolePaths) -> None:
 
 def test_load_reads_the_seed(fw: ConsolePaths) -> None:
     h = hidden.load(fw)
-    assert h.ids == {"N"} and h.run("N") and not h.run("M") and not h.run(None)
+    assert h.ids == {"C70_R1", "N"} and h.run("N") and h.run("C70_R1")
+    assert not h.run("M") and not h.run(None)
     assert h.session("da50-n") and h.session("da50-eval-n-20261128-033608")
     assert not h.session("da48-m") and not h.session("")
     assert {"da50-ft-n-s0", "jig-n", "jig-n-100000-r3", "N.tar"} <= set(h.names)
@@ -266,3 +267,21 @@ def test_story_filter_drops_compare60_of_a_hidden_run() -> None:
     c60 = {"run": "M", "earlier": [{"run": "C_70"}, {"run": "N"}]}
     out = hidden.story({"jig": {"compare60": c60}}, H)["jig"]["compare60"]
     assert out == {"run": "M", "earlier": [{"run": "C_70"}]}
+
+
+def test_demo_design_and_cites_never_name_a_hidden_run(fw: ConsolePaths) -> None:
+    demo = {
+        "design": {
+            "output": [{"value": {"models": ["C_70", "C70_R1"]}}],
+            "devices": [{"value": {"gpu": "A100"}, "quote": "Phiên `da34-c70r1` trên A100"}],
+            "resource": [{"per_model_cu": {"C_70": 73.9, "C70_R1": 77.2}}],
+        },
+        "models": {"cites": {"S70": {"value": 425}, "R181": {"value": 181}, "C70_R1_vlm": {}}},
+    }
+    out = hidden.story({"demo": demo}, hidden.load(fw))["demo"]
+    assert out["design"] == {
+        "output": [{"value": {"models": ["C_70"]}}],
+        "devices": [{"value": {"gpu": "A100"}, "quote": None}],
+        "resource": [{"per_model_cu": {"C_70": 73.9}}],
+    }
+    assert out["models"]["cites"] == {"S70": {"value": 425}}

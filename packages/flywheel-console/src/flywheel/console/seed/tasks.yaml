@@ -86,7 +86,7 @@ tasks:
           - {kind: cmd, text: "python -m flywheel_psi0.tray.eval_results --json"}
           - {kind: config, path: configs/eval/scorer/tray.yaml}
           - {kind: cmd, text: "fw eval score --trace T --task tray"}
-        logs: [{label: rollouts, fw: tray/pair60k/stage1-60k/c70r1-rollouts.jsonl}]
+        logs: []
         results: [{label: stage-1 reads, fw: tray/pair60k/stage1-60k/stage1-*.json}]
       "5":
         needs: [story.round]
@@ -103,7 +103,7 @@ tasks:
           - {kind: module, path: packages/flywheel-psi0/src/flywheel_psi0/tray/round_cut.py}
           - {kind: doc, path: docs/he/tray.md, section: "20.13–20.18"}
         logs: []
-        results: [{label: round cut, fw: tray/pair-cuts/C70_R1.tar}]
+        results: [{label: jig cut, fw: da48/cuts/M.tar}]
       "0":
         needs: [story.ledger]
         how:
@@ -216,8 +216,7 @@ rounds:
     max_steps: 60000
     train_dir: tray/pair60k          # <train_dir>/<run>/<job>/metrics.jsonl
     eval_dir: tray/pair60k/stage1-60k
-    cut: tray/pair-cuts/C70_R1.tar   # the round's training cut (sim library)
-    rollouts: c70r1-rollouts.jsonl   # per-trial rows of the round's model (in eval_dir)
+    cut: da34-dryrun/cut-all-zone1/drive/S70.tar   # the baseline training cut (sim library)
     log_run: C_70                    # whose VM log tail the training page shows
     rule_tag: r                      # stage1-<tag>-<variant>-vs-<baseline>.json of the round's rule
     scorer_version: 1                # scored before DA-42's version 2 (docs/g0/tray/scorer-v2.md §1)
@@ -229,10 +228,12 @@ rounds:
       - {id: C70_R1, train_set: R181, session: c70r1}
     baseline: C_70
     after_round: C70_R1
-    # Hiếu, 16/11/2026: the test result of the model after the round is not presented (pages,
-    # chat, demo scripts). The run stays in the round (its data cut, training and cost are shown)
-    # and its result files stay in fwdata; the pages say "not shown", never "not run".
-    withhold_eval: [C70_R1]
+    # Hiếu, 1/12/2026: C70_R1 is hidden altogether like run N (no training, data cut, sessions or
+    # eval on the console or in chat). Its declaration stays here so the hidden filters know its
+    # id, train set and session names.
+    withhold_eval: []
+    withhold_runs:
+      - {id: C70_R1, sessions: ["*c70r1*", "*c70_r1*", "R181"]}
     controls: [C_ALL, B_70, B_ALL]
     follow: {level: 1, seed: 1000107}
     deck_corrections: true           # the box "số cập nhật sau khi nộp slide" (#/base)
