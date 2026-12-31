@@ -69,6 +69,10 @@ def configs(tmp_path: Path, config_path: Path) -> list[str]:
     return ["--steps-config", str(path)]
 
 
+def contents(folder: Path) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
 def test_the_commands_in_order(
     tray_work: Path, tmp_path: Path, store: Path, config_path: Path, configs: list[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -115,7 +119,9 @@ def test_scoring_writes_one_report_per_attempt_and_opens_nothing_on_a_nodding_ch
              "--config", str(config_path)]
     models = ["--labeler", "x", "--checker", "x"]
     call("run", str(tray_work), *given, *models)
+    before = contents(tray_work)
     told = call("score", str(tray_work), *given, "--checker", "x")
+    assert contents(tray_work) == before  # no planted label reaches steps.parquet
     assert "score number 1" in told and "assisted closed, auto closed" in told
     told = call("score", str(tray_work), *given, "--checker", "x", code=2)
     assert "same settings" in told
