@@ -4,7 +4,7 @@
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Đã duyệt 31/12/2026, chưa bắt đầu |
+| Trạng thái | Đang làm từ 31/12/2026: phần mã xong, chờ người gán và vòng thử GPU |
 | Người làm | Hiếu, cùng Claude. Tập đáp án: Hiếu và một thành viên chưa có tên (L1) |
 | Làn | Làn Dữ liệu, phần egocentric |
 | Nguồn yêu cầu | Hiếu, 31/12/2026: thêm model gán câu lệnh cho từng giai đoạn, có metric đủ tốt để chạy tự động |
@@ -35,7 +35,7 @@ Story xong khi **có số đo trên tập đáp án do người gán**, kể c�
 ## Nhiệm vụ
 
 - [ ] 1. Danh sách từ và bảng gán đáp án (AC 1, 3)
-  - [ ] 1.1 `label-vocab.yaml`, bộ nạp, ghép câu
+  - [x] 1.1 `label-vocab.yaml`, bộ nạp, ghép câu
   - [ ] 1.2 Chọn 100 clip, chia 20 và 80, sinh bảng trống
 - [ ] 2. Hai người gán, chốt chỗ khác nhau, tính đồng thuận (AC 3)
 - [ ] 3. Cắt đoạn: tỉ lệ theo task, bằng chứng độc lập, đo lệch (AC 4)
