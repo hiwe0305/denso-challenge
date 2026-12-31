@@ -22,7 +22,7 @@ Story xong khi **có số đo trên tập đáp án do người gán**, kể c�
 ## Tiêu chí chấp nhận
 
 1. `configs/data/label-vocab.yaml` có động từ kèm định nghĩa và template, và các task của tập đáp án. Cùng một nhãn luôn ra cùng một câu. Từ lạ hay khóa thiếu bị từ chối khi nạp.
-2. `labels.json` ghi cho mỗi đoạn: nhãn có cấu trúc, câu trả lời thô của từng lượt, ý kiến của model kiểm, luồng và điều kiện đã trượt. Bước ghi ở `steps.parquet` (design mục 5.1). `segments.parquet` và export stage 1 không đổi: test so băm trước và sau.
+2. `step_labels.json` ghi cho mỗi đoạn: nhãn có cấu trúc, câu trả lời thô của từng lượt, ý kiến của model kiểm, luồng và điều kiện đã trượt. Bước ghi ở `steps.parquet` (design mục 5.1). `segments.parquet` và export stage 1 không đổi: test so băm trước và sau.
 3. Bảng gán đáp án sinh ra không chứa gợi ý của model hay mốc cũ. 100 clip được hai người gán độc lập; báo kappa từng trường và độ lệch mốc theo giây.
 4. Cắt đoạn báo số cạnh mốc tỉ lệ cố định. Ranh giới của model chỉ được dùng khi nó hơn mốc này trên phần chỉnh.
 5. Bộ chấm in đủ metric của design mục 6.2, hai mốc so bắt buộc, và khoảng bootstrap theo clip. Có test bằng model giả với đáp án biết trước cho từng metric.
@@ -52,7 +52,7 @@ Theo 07 mục 3.1. File story luôn được sửa.
 - `packages/flywheel-data/src/flywheel/data/qa/egocentric.py`
 - `packages/flywheel-data/src/flywheel/data/egocentric_cli.py`
 - `packages/flywheel-data/tests/unit/egocentric/`
-- `configs/data/egocentric.yaml`, `configs/data/label-vocab.yaml`
+- `configs/data/egocentric-steps.yaml`, `configs/data/label-vocab.yaml`
 - `configs/runplans/` (chỉ RunPlan của vòng thử và lần chấm)
 - `docs/g0/egocentric-labels.md`
 
@@ -68,7 +68,8 @@ Theo 07 mục 3.1. File story luôn được sửa.
 - `RoboBrain` cùng họ Qwen3-VL. Dùng nó làm model kiểm cho Qwen3-VL thì hai bên dễ sai giống nhau.
 - Model trả lời lệch theo vị trí lựa chọn (6/13 lần chọn khung đầu, 6/11/2026). Luôn xáo thứ tự.
 - Trên clip khay, luật theo thứ tự bước đã đúng gần hết. Đừng báo độ đúng mà thiếu mốc này.
-- `egocentric.yaml` có `threshold_version` theo mã băm file; đổi file là đổi phiên bản ngưỡng.
+- `egocentric.yaml` có `threshold_version` theo mã băm file; đổi file là đổi phiên bản ngưỡng. Vì vậy cấu hình của bước nằm ở `egocentric-steps.yaml`.
+- Kế hoạch: [2026-12-31-DA-59](../../superpowers/plans/2026-12-31-DA-59-egocentric-step-labels.md).
 
 ## Kiểm thử
 

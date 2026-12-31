@@ -2,6 +2,7 @@
 
 | Ngày | Phiên bản | Nội dung | Người viết |
 |---|---|---|---|
+| 31/12/2026 | 0.3 | Đổi tên file khi viết [kế hoạch DA-59](../plans/2026-12-31-DA-59-egocentric-step-labels.md): `step_labels.json`, `egocentric-steps.yaml`. Không đổi nội dung quyết định | Hiếu (soạn với Claude) |
 | 31/12/2026 | 0.2 | Hiếu duyệt design và các đề xuất L2, L3, L4 thành **[Đã chốt]**. L1 còn thiếu tên người gán thứ hai | Hiếu (soạn với Claude) |
 | 31/12/2026 | 0.1 | Bản đầu, hướng B (mục 4) | Hiếu (soạn với Claude) |
 
@@ -126,7 +127,7 @@ video đã che mặt + pose
 - Danh sách nằm ở `configs/data/label-vocab.yaml`: động từ (mỗi từ một định nghĩa một câu và một template), rồi từng task với vật, nơi, và chuỗi bước nếu cố định.
 - Task không có trong file thì mọi đoạn đi `review`.
 - Câu lệnh luôn sinh từ template, tiếng Anh, thể mệnh lệnh. Cùng một nhãn luôn ra cùng một câu.
-- Nhãn đầy đủ, câu trả lời thô của từng lượt và quyết định chia luồng ghi vào `labels.json` của episode.
+- Nhãn đầy đủ, câu trả lời thô của từng lượt và quyết định chia luồng ghi vào `step_labels.json` của episode (file riêng, vì `annotate` ghi đè `labels.json`).
 
 **Hai file, hai vai:**
 
@@ -186,11 +187,11 @@ Khi chấm cổng, bỏ qua điều kiện 1 và tính năm điều kiện còn 
 
 | Mức | Model làm gì | Người làm gì |
 |---|---|---|
-| `shadow` (mặc định) | Chỉ ghi `labels.json`; không tạo `steps.parquet` | Không cần làm gì; dùng để đo |
+| `shadow` (mặc định) | Chỉ ghi `step_labels.json`; không tạo `steps.parquet` | Không cần làm gì; dùng để đo |
 | `assisted` | Ghi `steps.parquet`, mọi bước là `pending`, đã điền sẵn nhãn | Duyệt mọi bước, xem bước `review` trước |
 | `auto` | Bước được tự nhận ghi `route = auto` | Duyệt bước `pending` và 5 % ngẫu nhiên của bước `auto` |
 
-- Mức đặt **theo từng task**, ở `configs/data/egocentric.yaml`. Code từ chối chạy mức `auto` nếu không có báo cáo cổng đạt, khớp mã băm của: danh sách từ, prompt, model và revision, ngưỡng. Đổi một thứ là phải chấm lại.
+- Mức đặt **theo từng task**, ở `configs/data/egocentric-steps.yaml`. File này tách khỏi `egocentric.yaml` để không đổi phiên bản ngưỡng QA đang dùng. Code từ chối chạy mức `auto` nếu không có báo cáo cổng đạt, khớp mã băm của: danh sách từ, prompt, model và revision, ngưỡng. Đổi một thứ là phải chấm lại.
 - Lùi tự động: gộp các mẫu kiểm 5 % kể từ khi mở. Có từ 35 mẫu trở lên mà cận dưới Wilson < 90 % thì lần chạy sau về `assisted`. Chưa đủ 35 mẫu mà đã có 2 mẫu sai thì cũng lùi.
 
 ## 6. Tập đáp án và metric
