@@ -1,0 +1,152 @@
+# Closed vocabulary of the egocentric step labels (DA-59; design 31/12/2026, 5.1).
+#
+# A label is a verb, an object, a hand and the places the verb takes. The sentence is always
+# built from it: `phrase`, then `source_word` and the source, `target_word` and the target,
+# then the hand. A verb without a source_word or a target_word has no such place. `other` is
+# added to every question and never written here: it sends the step to a person.
+# Annotators and models read the same `definition`, so a change here needs a new gate score.
+version: vocab-1
+
+verbs:
+  reach:
+    definition: "the hand moves to the object and takes hold of it; the object still rests where it was"
+    phrase: "reach for and grasp the {object}"
+    source_word: "on"
+    target_word: null
+  carry:
+    definition: "the object is off its support and is moved through the air or held while the person walks"
+    phrase: "carry the {object}"
+    source_word: "from"
+    target_word: "to"
+  place:
+    definition: "the object goes down onto a surface or into its spot, and the hand lets go and moves away"
+    phrase: "place the {object}"
+    source_word: null
+    target_word: "on"
+  insert:
+    definition: "the object is pushed or lowered into a container, a slot or a port"
+    phrase: "insert the {object}"
+    source_word: null
+    target_word: "into"
+  remove:
+    definition: "the object is pulled or lifted out of, or off, something that held it"
+    phrase: "remove the {object}"
+    source_word: "from"
+    target_word: null
+  open:
+    definition: "a lid, a door or a case goes from closed to open"
+    phrase: "open the {object}"
+    source_word: null
+    target_word: null
+  close:
+    definition: "a lid, a door or a case goes from open to closed"
+    phrase: "close the {object}"
+    source_word: null
+    target_word: null
+  stack:
+    definition: "the object is set on top of another one of its kind"
+    phrase: "stack the {object}"
+    source_word: null
+    target_word: "on"
+  unstack:
+    definition: "the object is taken off the top of another one of its kind"
+    phrase: "unstack the {object}"
+    source_word: "from"
+    target_word: null
+  fold:
+    definition: "a soft or flat object is bent over onto itself"
+    phrase: "fold the {object}"
+    source_word: null
+    target_word: null
+  unfold:
+    definition: "a folded object is opened out"
+    phrase: "unfold the {object}"
+    source_word: null
+    target_word: null
+  pour:
+    definition: "a liquid or loose content leaves a tilted container"
+    phrase: "pour the {object}"
+    source_word: "from"
+    target_word: "into"
+  wipe:
+    definition: "the hand or a tool rubs along a surface"
+    phrase: "wipe the {object}"
+    source_word: null
+    target_word: null
+  twist:
+    definition: "part of the object is turned against the rest of it"
+    phrase: "twist the {object}"
+    source_word: null
+    target_word: null
+  screw:
+    definition: "a cap or a screw is turned until it is tight"
+    phrase: "screw on the {object}"
+    source_word: null
+    target_word: null
+  unscrew:
+    definition: "a cap or a screw is turned until it is loose"
+    phrase: "unscrew the {object}"
+    source_word: null
+    target_word: null
+  zip:
+    definition: "a zipper or a seal is run closed"
+    phrase: "zip the {object}"
+    source_word: null
+    target_word: null
+  unzip:
+    definition: "a zipper or a seal is run open"
+    phrase: "unzip the {object}"
+    source_word: null
+    target_word: null
+  press:
+    definition: "a button or a part is pushed and springs back or stays in"
+    phrase: "press the {object}"
+    source_word: null
+    target_word: null
+  hold:
+    definition: "the object is kept still in the hand while nothing else changes"
+    phrase: "hold the {object}"
+    source_word: null
+    target_word: null
+
+# Objects offered beside the real ones, to see whether a model names what is not there.
+distractors: [scissors, banana, telephone, umbrella]
+
+tasks:
+  # The team's own clips. The steps always come in this order; the gate must not take credit
+  # for it (design 2.1), so the scorer reports the fixed order as a baseline.
+  two_table:
+    verbs: [reach, carry, place]
+    objects: [tray]
+    # The two tables look alike, so people and models are told which one is which.
+    places:
+      table A: "the table the tray rests on when the clip starts"
+      table B: "the other table, where the tray is put down"
+    sequence:
+      - {verb: reach, object: tray, hand: both, source: table A, target: not_applicable}
+      - {verb: carry, object: tray, hand: both, source: table A, target: table B}
+      - {verb: place, object: tray, hand: both, source: not_applicable, target: table B}
+
+  # EgoDex: scoring only (Q-EGO-LIC is open). Objects come from each episode's own list; its
+  # order of steps varies, so there is no sequence. The first ten are the pinned pick-and-place
+  # tasks of egocentric.yaml, the rest hold verbs those tasks never show.
+  basic_pick_place: {verbs: [reach, carry, place], objects: [], places: {}, sequence: null}
+  insert_remove_cups_from_rack: {verbs: [reach, carry, insert, remove, place], objects: [], places: {}, sequence: null}
+  pick_place_food: {verbs: [reach, carry, place], objects: [], places: {}, sequence: null}
+  pick_up_and_put_down_case_or_bag: {verbs: [reach, carry, place], objects: [], places: {}, sequence: null}
+  put_in_take_out_glasses: {verbs: [reach, carry, insert, remove, place, open, close], objects: [], places: {}, sequence: null}
+  stack_unstack_bowls: {verbs: [reach, carry, stack, unstack, place], objects: [], places: {}, sequence: null}
+  stack_unstack_cups: {verbs: [reach, carry, stack, unstack, place], objects: [], places: {}, sequence: null}
+  stack_unstack_plates: {verbs: [reach, carry, stack, unstack, place], objects: [], places: {}, sequence: null}
+  stock_unstock_fridge: {verbs: [reach, carry, place, open, close], objects: [], places: {}, sequence: null}
+  vertical_pick_place: {verbs: [reach, carry, place], objects: [], places: {}, sequence: null}
+  fold_unfold_paper_basic: {verbs: [reach, fold, unfold, hold], objects: [], places: {}, sequence: null}
+  basic_fold: {verbs: [reach, fold, unfold, hold], objects: [], places: {}, sequence: null}
+  zip_unzip_bag: {verbs: [reach, zip, unzip, hold], objects: [], places: {}, sequence: null}
+  screw_unscrew_bottle_cap: {verbs: [reach, screw, unscrew, hold, place], objects: [], places: {}, sequence: null}
+  add_remove_lid: {verbs: [reach, carry, place, remove], objects: [], places: {}, sequence: null}
+  insert_remove_usb: {verbs: [reach, insert, remove, carry], objects: [], places: {}, sequence: null}
+  clean_surface: {verbs: [reach, wipe, hold, place], objects: [], places: {}, sequence: null}
+  pour: {verbs: [reach, carry, pour, place], objects: [], places: {}, sequence: null}
+  open_close_insert_remove_case: {verbs: [reach, open, close, insert, remove, carry, place], objects: [], places: {}, sequence: null}
+  use_rubiks_cube: {verbs: [reach, twist, hold, place], objects: [], places: {}, sequence: null}
