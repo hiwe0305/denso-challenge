@@ -34,13 +34,13 @@ Story xong khi **có số đo trên tập đáp án do người gán**, kể c�
 
 ## Nhiệm vụ
 
-- [x] 1. Danh sách từ và bảng gán đáp án (AC 1, 3)
+- [ ] 1. Danh sách từ và bảng gán đáp án (AC 1, 3)
   - [x] 1.1 `label-vocab.yaml`, bộ nạp, ghép câu
-  - [x] 1.2 Chọn 100 clip, chia 20 và 80, sinh bảng trống
+  - [ ] 1.2 Chọn 100 clip, chia 20 và 80, sinh bảng trống (31/12: mã xong, chạy thử được 60 clip khay; 40 clip EgoDex phải chạy trên laptop có video gốc)
 - [ ] 2. Hai người gán, chốt chỗ khác nhau, tính đồng thuận (AC 3)
 - [x] 3. Cắt đoạn: tỉ lệ theo task, bằng chứng độc lập, đo lệch (AC 4)
 - [x] 4. Gán nhãn, kiểm nhãn, chia luồng (AC 2, 9)
-- [ ] 5. Bộ chấm, nhãn sai cố ý, cổng và lùi tự động (AC 5–8)
+- [x] 5. Bộ chấm, nhãn sai cố ý, cổng và lùi tự động (AC 5–8)
 - [ ] 6. Vòng thử model trên 20 clip chỉnh; Hiếu chạy GPU từ RunPlan
 - [ ] 7. Khóa cấu hình, chấm một lần trên 80 clip, viết kết quả (AC 10)
 

@@ -20,6 +20,7 @@ In order:
     fw egocentric human1m <out> --work <w> ... --estimates <dir> ... --marks <jsonl>
                                                    Human-1M-style shards, clip status, explorer
     fw egocentric human1m-check <shard>            schema check of one written shard
+    fw egocentric steps ...                        step labels and their gate (DA-59, steps/cli.py)
 
 Every command is one job with its estimated and measured LedgerEntry (`job_ledger`);
 the estimate is an assumed cost per frame, named in its note. A refusal (the
@@ -30,9 +31,6 @@ after the measured row is written.
 from __future__ import annotations
 
 import json
-import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
@@ -40,7 +38,7 @@ from typing import Annotated, Any
 import typer
 from flywheel.data.annotate.deid.blur import FaceDetector, YuNet
 from flywheel.data.annotate.deid.gate import unpinned_videos
-from flywheel.data.api import ConfigError, dataset_report, job_ledger, render_html
+from flywheel.data.api import dataset_report, job_ledger, render_html
 from flywheel.data.config import store_root
 from flywheel.data.export.human1m import build as h1m
 from flywheel.data.export.human1m import viewer as h1m_viewer
@@ -51,6 +49,8 @@ from flywheel.data.ingest.egocentric import review as reviewing
 from flywheel.data.ingest.egocentric import trial as trials
 from flywheel.data.ingest.egocentric.clean import CleanParams
 from flywheel.data.ingest.egocentric.config import EgoConfig, load_config
+from flywheel.data.ingest.egocentric.console import refusals as _refusals
+from flywheel.data.ingest.egocentric.console import say as _say
 from flywheel.data.ingest.egocentric.episodes import (
     COMPARE,
     SEGMENTS,
@@ -61,10 +61,12 @@ from flywheel.data.ingest.egocentric.episodes import (
 from flywheel.data.ingest.egocentric.report import summarize_ego, write_page
 from flywheel.data.ingest.egocentric.segments import read_segment_rows
 from flywheel.data.ingest.egocentric.source import register_egodex
+from flywheel.data.ingest.egocentric.steps.cli import app as steps_app
 from flywheel.data.ingest.egocentric.video_source import register_videos, select_videos
 from flywheel.data.ingest.egocentric.vlm import ModelLabeler, ModelSuggester, OpenAIVision
 
 app = typer.Typer(no_args_is_help=True)
+app.add_typer(steps_app, name="steps")
 
 CONFIG = Path("configs/data/egocentric.yaml")
 STORY = "DA-04"
@@ -387,18 +389,6 @@ def human1m_check(
         raise typer.Exit(1)
 
 
-@contextmanager
-def _refusals() -> Iterator[None]:
-    """A refusal of a command: one line on stderr, exit 2. The gate's DeidBlocked and
-    ConfigError are ValueErrors; a model that does not answer raises URLError, an OSError,
-    and the step has written nothing (files.py)."""
-    try:
-        yield
-    except (ConfigError, ValueError, OSError) as error:
-        typer.echo(str(error), err=True)
-        sys.exit(2)
-
-
 def _job(command: str, units: int, run_plan_id: str | None) -> Any:
     per, unit = ESTIMATE[command]
     note = f"assumed {per:g} s per {unit} x {units} {unit}s"
@@ -433,7 +423,3 @@ def _models(cfg: EgoConfig, endpoint: str | None) -> api.Models:
     return api.Models(ModelSuggester(suggester), ModelLabeler(labeler), {
         role: f"{roles[role].name}@{roles[role].revision[:12]}"
         for role in ("segment_suggester", "labeler")})
-
-
-def _say(text: str) -> None:
-    typer.echo(text)
