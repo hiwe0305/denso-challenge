@@ -2,9 +2,10 @@
 
 | Ngày | Phiên bản | Nội dung | Người viết |
 |---|---|---|---|
-| 31/12/2026 | 0.1 | Bản đầu. Hướng B (mục 4) đã được Hiếu duyệt trong phiên làm việc 31/12/2026; bản viết này chờ duyệt | Hiếu (soạn với Claude) |
+| 31/12/2026 | 0.2 | Hiếu duyệt design và các đề xuất L2, L3, L4 thành **[Đã chốt]**. L1 còn thiếu tên người gán thứ hai | Hiếu (soạn với Claude) |
+| 31/12/2026 | 0.1 | Bản đầu, hướng B (mục 4) | Hiếu (soạn với Claude) |
 
-_Trạng thái: **hướng đã duyệt, bản viết chờ duyệt**, chưa có code. Khi duyệt, tài liệu này sửa [design 27/10/2026](2026-10-27-g1-psi0-demo-design.md) ở ba chỗ: mục 6.3 (phát lại động lực học với synthetic), mục 6.6 (cắt đoạn và câu lệnh egocentric), mục 6.7.2 (model gán câu lệnh). Hai story thực hiện: [DA-59](../../product/stories/DA-59-gan-nhan-buoc-egocentric.md) và [DA-60](../../product/stories/DA-60-buoc-teleop-va-synthetic.md)._
+_Trạng thái: **đã duyệt 31/12/2026**, chưa có code. Tài liệu này sửa [design 27/10/2026](2026-10-27-g1-psi0-demo-design.md) ở ba chỗ: mục 6.3 (phát lại động lực học với synthetic), mục 6.6 (cắt đoạn và câu lệnh egocentric), mục 6.7.2 (model gán câu lệnh). Hai story thực hiện: [DA-59](../../product/stories/DA-59-gan-nhan-buoc-egocentric.md) và [DA-60](../../product/stories/DA-60-buoc-teleop-va-synthetic.md)._
 
 ## 0. Đọc nhanh
 
@@ -280,16 +281,16 @@ DA-59 không sửa file nào của DA-56 nên chạy song song được.
 
 Tên hàm và cách chia module trong `ingest/egocentric/`; dạng file của bảng gán; cách gộp nhiều khung thành một ảnh; câu chữ của prompt (miễn là băm được); cách tính khoảng cách giữa hai episode.
 
-## 11. Cần Hiếu quyết
+## 11. Quyết định của Hiếu, 31/12/2026
 
-| Mã | Câu hỏi | Đề xuất |
+| Mã | Câu hỏi | Quyết định |
 |---|---|---|
-| L1 | Hai người nào gán tập đáp án | Hiếu và một thành viên khác |
-| L2 | Các ngưỡng ở mục 6.2 | Giữ như bảng, xem lại sau khi biết độ đồng thuận của hai người |
-| L3 | Q-EGO-LIC: có dùng EgoDex ngoài việc chấm nội bộ không | Chưa, cho tới khi có câu trả lời về giấy phép |
-| L4 | Có dùng từng bước làm mẫu train không, thay cho một mẫu mỗi clip | Chưa. Quyết sau lần chấm, bằng một thí nghiệm riêng: bước của clip khay chỉ dài khoảng 26 khung |
+| L1 | Hai người nào gán tập đáp án | Hiếu và một thành viên khác; **chưa có tên**, chặn bước 2 của mục 9 |
+| L2 | Các ngưỡng ở mục 6.2 | [Đã chốt] Giữ như bảng, xem lại sau khi biết độ đồng thuận của hai người |
+| L3 | Q-EGO-LIC: có dùng EgoDex ngoài việc chấm nội bộ không | [Đã chốt] Chưa, cho tới khi có câu trả lời về giấy phép |
+| L4 | Có dùng từng bước làm mẫu train không, thay cho một mẫu mỗi clip | [Đã chốt] Chưa. Quyết sau lần chấm, bằng một thí nghiệm riêng: bước của clip khay chỉ dài khoảng 26 khung |
 
-Ba việc tôi (Claude) tự chọn khi viết, Hiếu xem lại khi duyệt: tách `steps.parquet` thay vì ghi vào `segments.parquet`; bước `place` kéo tới cuối episode; ranh giới chỉ cần "không kém" tỉ lệ cố định.
+Ba lựa chọn khi viết, đã duyệt cùng bản này: tách `steps.parquet` thay vì ghi vào `segments.parquet`; bước `place` kéo tới cuối episode; ranh giới chỉ cần "không kém" tỉ lệ cố định.
 
 ## 12. Rủi ro
 

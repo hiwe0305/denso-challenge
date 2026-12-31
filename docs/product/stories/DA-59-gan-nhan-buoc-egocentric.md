@@ -4,8 +4,8 @@
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Nháp 31/12/2026, chờ Hiếu duyệt cùng design |
-| Người làm | Hiếu, cùng Claude. Tập đáp án: hai người, chưa chọn (L1) |
+| Trạng thái | Đã duyệt 31/12/2026, chưa bắt đầu |
+| Người làm | Hiếu, cùng Claude. Tập đáp án: Hiếu và một thành viên chưa có tên (L1) |
 | Làn | Làn Dữ liệu, phần egocentric |
 | Nguồn yêu cầu | Hiếu, 31/12/2026: thêm model gán câu lệnh cho từng giai đoạn, có metric đủ tốt để chạy tự động |
 | Nhãn | [Lõi] · `area:data` |
@@ -81,3 +81,4 @@ Theo 07 mục 3.1. File story luôn được sửa.
 | Ngày | Nội dung | Người |
 |---|---|---|
 | 31/12/2026 | Tạo story | Hiếu (soạn với Claude) |
+| 31/12/2026 | Duyệt cùng design | Hiếu |
