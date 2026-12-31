@@ -23,6 +23,26 @@
           "title": "Constant",
           "type": "boolean"
         },
+        "unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "rad",
+                "m",
+                "rad/s",
+                "m/s",
+                "none"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unit of the recorded value; 'none' is a dimensionless command. Null means not declared (layouts written before DA-56). A dim with limits is not an angle by that alone: a lift in metres has limits too.",
+          "title": "Unit"
+        },
         "limit_low": {
           "anyOf": [
             {

@@ -5,8 +5,18 @@
       "group": "arm",
       "masked": false,
       "constant": false,
+      "unit": "rad",
       "limit_low": -1.0,
       "limit_high": 1.0
+    },
+    {
+      "name": "lift",
+      "group": "lift",
+      "masked": false,
+      "constant": false,
+      "unit": "m",
+      "limit_low": 0.0,
+      "limit_high": 0.4
     }
   ]
 }

@@ -27,7 +27,22 @@ p3 = {
 examples = {
     a.ActionLayout: {
         "dimensions": [
-            {"name": "arm_0", "group": "arm", "masked": False, "limit_low": -1.0, "limit_high": 1.0}
+            {
+                "name": "arm_0",
+                "group": "arm",
+                "masked": False,
+                "unit": "rad",
+                "limit_low": -1.0,
+                "limit_high": 1.0,
+            },
+            {
+                "name": "lift",
+                "group": "lift",
+                "masked": False,
+                "unit": "m",
+                "limit_low": 0.0,
+                "limit_high": 0.4,
+            },
         ]
     },
     a.EpisodeMetadata: {"source_detail": "psi_data", "renderer": "mujoco"},
