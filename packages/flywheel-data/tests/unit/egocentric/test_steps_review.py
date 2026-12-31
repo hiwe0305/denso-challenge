@@ -12,8 +12,13 @@ from typing import Any
 import pytest
 from flywheel.data.ingest.egocentric.episodes import bundle_dir
 from flywheel.data.ingest.egocentric.steps import review
-from flywheel.data.ingest.egocentric.steps.route import STEP_REVIEW, STEPS, read_steps, write_steps
-from flywheel.data.ingest.egocentric.steps.run import to_steps
+from flywheel.data.ingest.egocentric.steps.route import (
+    STEP_REVIEW,
+    STEPS,
+    read_steps,
+    to_steps,
+    write_steps,
+)
 from flywheel.data.ingest.egocentric.steps.sheet import COLUMNS, REVIEW_COLUMNS, Clip
 from flywheel.data.ingest.egocentric.steps.vocab import load_vocab, sentence
 
@@ -138,3 +143,66 @@ def test_a_sheet_from_before_a_rerun_or_a_later_review_is_refused(
     review.apply(work, records, later, VOCAB, within_s=0.3)
     kept = json.loads((bundle_dir(work, "ep_a") / STEP_REVIEW).read_text())
     assert kept["steps"][0]["label"]["hand"] == "right"
+
+
+def test_a_correction_made_after_a_later_export_is_not_undone_by_it(
+    exported: tuple[Path, dict[str, Any], Path], tmp_path: Path,
+) -> None:
+    work, records, out = exported
+    edit(out / review.SHEET, 1, hand="unclear")
+    review.apply(work, records, out, VOCAB, within_s=0.3)
+    later = tmp_path / "later"
+    export_again(work, records, later)
+    edit(out / review.SHEET, 0, hand="left")
+    review.apply(work, records, out, VOCAB, within_s=0.3)
+    edit(later / review.SHEET, 1, seen="x", hand="both")
+    with pytest.raises(ValueError, match="another sheet"):
+        review.apply(work, records, later, VOCAB, within_s=0.3)
+
+
+def test_steps_lost_in_a_crash_come_back_from_the_review(
+    exported: tuple[Path, dict[str, Any], Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    work, records, out = exported
+    edit(out / review.SHEET, 1, hand="unclear")
+    edit(out / review.SHEET, 2, start_frame="70")
+    folder = bundle_dir(work, "ep_a")
+    before = (folder / STEPS).read_bytes()
+
+    def broken(*_: object) -> None:
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(review, "write_steps", broken)
+        with pytest.raises(OSError, match="disk full"):
+            review.apply(work, records, out, VOCAB, within_s=0.3)
+    assert (folder / STEPS).read_bytes() == before
+    export_again(work, records, tmp_path / "again")  # reads the review, not the old table
+    rows = list(csv.DictReader((tmp_path / "again" / review.SHEET).open()))
+    assert [(r["start_frame"], r["hand"]) for r in rows if r["episode_id"] == "ep_a"] == [
+        ("0", "both"), ("20", "unclear"), ("70", "both")]
+    assert review.restore(folder, 30.0)
+    assert [(s.frame_start, s.route) for s in read_steps(folder / STEPS)] == [
+        (0, "reviewed"), (20, "pending"), (70, "reviewed")]
+
+
+def test_a_sheet_beside_the_audit_list_of_another_export_is_refused(
+    exported: tuple[Path, dict[str, Any], Path],
+) -> None:
+    work, records, out = exported
+    first = (out / review.SHEET).read_bytes()
+    export_again(work, records, out)
+    (out / review.SHEET).write_bytes(first)
+    with pytest.raises(ValueError, match="does not belong"):
+        review.apply(work, records, out, VOCAB, within_s=0.3)
+
+
+def test_a_bad_row_of_a_clip_nobody_looked_at_does_not_block_the_sheet(
+    exported: tuple[Path, dict[str, Any], Path],
+) -> None:
+    work, records, out = exported
+    edit(out / review.SHEET, 0, seen="", object="banana")
+    assert review.apply(work, records, out, VOCAB, within_s=0.3)
+    edit(out / review.SHEET, 0, seen="x")
+    with pytest.raises(ValueError, match="banana"):
+        review.apply(work, records, out, VOCAB, within_s=0.3)

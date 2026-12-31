@@ -31,12 +31,12 @@ from flywheel.data.ingest.egocentric.steps import cut
 from flywheel.data.ingest.egocentric.steps.ask import BEGINS, ask_label, check_label, shown_frames
 from flywheel.data.ingest.egocentric.steps.clips import FramesOf, WorkClips
 from flywheel.data.ingest.egocentric.steps.config import Mode, StepsConfig
+from flywheel.data.ingest.egocentric.steps.review import restore
 from flywheel.data.ingest.egocentric.steps.route import (
     STEP_LABELS,
-    STEP_REVIEW,
     STEPS,
-    Step,
     failed_conditions,
+    to_steps,
     write_steps,
 )
 from flywheel.data.ingest.egocentric.steps.sheet import Clip, SheetClip
@@ -183,18 +183,13 @@ def label_work(clips: WorkClips, ids: Sequence[str], modes: Mapping[str, Mode], 
     for eid, record in records.items():
         folder = bundle_dir(clips.work, eid)
         write_text(folder / STEP_LABELS, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
-        if (folder / STEP_REVIEW).exists():
+        if restore(folder, record["fps"]):
             continue  # a person settled this clip; only the record of the run is new
         if record["mode"] == "shadow":
             (folder / STEPS).unlink(missing_ok=True)  # left by a run in a higher mode
         else:
             write_steps(folder / STEPS, to_steps(record), record["fps"])
     return records
-
-
-def to_steps(record: Mapping[str, Any]) -> list[Step]:
-    return [Step(s["start"], s["end"], s["label"]["verb"], s["sentence"] or "unknown step",
-                 "model", "pending" if s["failed"] else "auto") for s in record["steps"]]
 
 
 def read_record(work: Path, eid: str) -> dict[str, Any]:

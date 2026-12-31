@@ -22,6 +22,7 @@ from flywheel.data.ingest.egocentric.steps.gate import (
     next_attempt,
     read_audits,
     read_reports,
+    report_for,
     wilson_low,
 )
 from flywheel.data.ingest.egocentric.steps.score import (
@@ -183,8 +184,10 @@ def test_every_setting_that_changes_an_answer_changes_the_fingerprint(tmp_path: 
         fingerprint(VOCAB, replace(CFG, gate=replace(CFG.gate, within_s=9)), EGO, "answers"),
         fingerprint(VOCAB, CFG, replace(EGO, qa={**EGO.qa, "hand_pose_nan": replace(
             EGO.qa["hand_pose_nan"], threshold=0.9)}), "answers"),
+        fingerprint(VOCAB, replace(CFG, audit=replace(CFG.audit, early_errors=9)), EGO, "answers"),
+        fingerprint(VOCAB, CFG, replace(EGO, segment=replace(EGO.segment, steps={})), "answers"),
     ]
-    assert len({now, *changed}) == 8
+    assert len({now, *changed}) == 10
     assert fingerprint(VOCAB, replace(CFG, modes={"two_table": "auto"}), EGO, "answers") == now
 
 
@@ -230,6 +233,8 @@ def test_every_score_is_kept_and_the_third_needs_new_clips(tmp_path: Path) -> No
     replace(first, attempt=2, fingerprint="g").write(tmp_path)
     earlier = read_reports(tmp_path, "two_table")
     assert [r.attempt for r in earlier] == [1, 2] and earlier[0] == first
+    assert report_for(earlier, "f") == first  # going back to settings that were scored
+    assert report_for(earlier, "h") == earlier[1] and report_for([], "f") is None
     assert next_attempt(earlier[:1], used, "g") == 2
     with pytest.raises(ValueError, match="number 3"):
         next_attempt(earlier, used[:20], "h")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +25,6 @@ from flywheel.data.ingest.egocentric.steps.route import (
     Step,
     failed_conditions,
     read_steps,
-    write_steps,
 )
 from flywheel.data.ingest.egocentric.steps.run import (
     Tuning,
@@ -186,12 +185,13 @@ def test_checks_before_labels_do_not_judge_the_segments(clips: WorkClips, cfg: E
 def test_a_later_run_keeps_what_a_person_settled(clips: WorkClips, cfg: EgoConfig) -> None:
     folder = bundle_dir(clips.work, next(iter(clips.bundles)))
     run(clips, cfg, "assisted")
-    (folder / STEP_REVIEW).write_text("{}")
-    write_steps(folder / STEPS, [Step(0, 150, "carry", "Carry it.", "human", "reviewed")], 30.0)
-    before = (folder / STEPS).read_bytes()
-    for mode in ("assisted", "shadow"):
+    (folder / STEP_REVIEW).write_text(json.dumps({"export": "e", "release": None, "steps": [
+        {"start": 0, "end": 150, "label": asdict(CARRY), "sentence": "Carry it.",
+         "route": "reviewed"}]}))
+    for mode in ("assisted", "shadow"):  # the table of the first run is still the model's
         run(clips, cfg, mode)  # type: ignore[arg-type]
-        assert (folder / STEPS).read_bytes() == before
+        assert read_steps(folder / STEPS) == [
+            Step(0, 150, "carry", "Carry it.", "human", "reviewed")]
 
 
 def test_going_back_to_shadow_takes_the_models_steps_away(
@@ -237,3 +237,8 @@ def test_a_tuning_clip_is_not_aligned_with_itself(clips: WorkClips, cfg: EgoConf
                         Script(VERBS), Script(VERBS), "m")[eid]
     assert record["second_starts"] is None and record["gap_s"] is None
     assert record["seconds"] > 0
+    motion = tuning.references["two_table"][0][1]
+    other = replace(tuning, references={"two_table": [("ep_tuning", motion, [38, 112])]})
+    record = label_work(clips, [eid], {"two_table": "shadow"}, other, VOCAB, BASE, cfg,
+                        Script(VERBS), Script(VERBS), "m")[eid]
+    assert record["second_starts"] == [38, 112] and record["gap_s"] == 0.0
