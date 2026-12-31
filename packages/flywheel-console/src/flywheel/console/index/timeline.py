@@ -181,7 +181,7 @@ def failure_table(
     out: dict[str, Any] = {}
     srnd = manifest.story_round()
     if srnd is not None and isinstance(pair.get("runs"), list):
-        held = set(srnd.withhold_eval)
+        held = set(srnd.withhold_eval) | set(srnd.withhold_runs)
         runs = {}
         for r in pair["runs"]:
             if not isinstance(r, dict) or r.get("run") in held or r.get("n") is None:
@@ -191,7 +191,7 @@ def failure_table(
             out[srnd.id] = {"scorer_version": srnd.scorer_version, "runs": runs}
     jrnd = manifest.jig_round()
     if jrnd is not None and isinstance(jig_block.get("evals"), list):
-        held = set(jrnd.withhold_eval)
+        held = set(jrnd.withhold_eval) | set(jrnd.withhold_runs)
         runs = {}
         for e in jig_block["evals"]:
             if not isinstance(e, dict) or e.get("status") != "ready" or e.get("run") in held:

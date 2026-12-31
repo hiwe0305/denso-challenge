@@ -89,7 +89,8 @@ def _glob_rx(pattern: str) -> str:
 def _mention_rx(h: Hidden) -> re.Pattern[str] | None:
     if not h.ids:
         return None
-    tokens = [_glob_rx(p) for p in h.sessions] + [re.escape(n) for n in h.names]
+    long_ids = [re.escape(i) for i in sorted(h.ids) if len(i) > 1]
+    tokens = [_glob_rx(p) for p in h.sessions] + [re.escape(n) for n in h.names] + long_ids
     alts = [rf"(?<![\w.-])(?:{'|'.join(tokens)})(?![\w-])"] if tokens else []
     ids = "|".join(re.escape(i) for i in sorted(h.ids))
     alts.append(rf"\brun\s+(?:{ids})(?!\w)")
@@ -430,6 +431,20 @@ def ledger(rows: Any, h: Hidden) -> Any:
     return kept + [x for x in (obj, old) if x is not None]
 
 
+def _unnamed(x: Any, h: Hidden) -> Any:
+    """``x`` without what names a hidden run: its dict keys and list items go, a text field that
+    mentions it (a quoted line of a doc) becomes None."""
+
+    def named(v: Any) -> bool:
+        return isinstance(v, str) and (h.run(v) or h.session(v) or h.mentions(v))
+
+    if isinstance(x, dict):
+        return {k: None if named(v) else _unnamed(v, h) for k, v in x.items() if not named(k)}
+    if isinstance(x, list):
+        return [_unnamed(v, h) for v in x if not named(v)]
+    return x
+
+
 def story(doc: Any, h: Hidden) -> Any:
     """``story.json`` without the hidden runs, for both shapes of its ``jig`` block (the one of
     ``jig.py``, and the older one whose ``jig.runs`` are eval rows keyed ``run`` while the
@@ -457,6 +472,47 @@ def story(doc: Any, h: Hidden) -> Any:
         }
         if h.run(pair.get("best")):
             out["pair"]["best"] = _fallback({"runs": runs}, "best")
+    follow = out.get("follow")
+    if isinstance(follow, dict):
+        runs_f = follow.get("runs")
+        r3_f = follow.get("r3")
+        # r3 compares the runs of the trial: with one of them hidden, none of it is sent,
+        # whatever the shape of the file
+        drop_r3 = any(h.run(k) for d in (r3_f, runs_f) if isinstance(d, dict) for k in d)
+        out["follow"] = {k: v for k, v in follow.items() if not (k == "r3" and drop_r3)} | (
+            {"runs": {k: v for k, v in runs_f.items() if not h.run(k)}}
+            if isinstance(runs_f, dict)
+            else {}
+        )
+    demo = out.get("demo")
+    if isinstance(demo, dict):
+        d = {k: v for k, v in demo.items() if not (k == "round1_reading" and h.run("C70_R1"))}
+        if isinstance(d.get("models"), dict) and isinstance(d["models"].get("runs"), dict):
+            d["models"] = {
+                **d["models"],
+                "runs": {k: v for k, v in d["models"]["runs"].items() if not h.run(k)},
+            }
+        ladder = d.get("ladder")
+        if isinstance(ladder, dict) and isinstance(ladder.get("runs"), dict):
+            ladder = {**ladder, "runs": {k: v for k, v in ladder["runs"].items() if not h.run(k)}}
+            tb = ladder.get("on_table_b")
+            if isinstance(tb, dict) and any(h.run(k) for k in (tb.get("value") or {})):
+                ladder["on_table_b"] = {
+                    **tb,
+                    "value": {k: v for k, v in (tb.get("value") or {}).items() if not h.run(k)},
+                    "check_from_rollouts": {
+                        k: v
+                        for k, v in (tb.get("check_from_rollouts") or {}).items()
+                        if not h.run(k)
+                    },
+                    "quote": None,
+                }
+            d["ladder"] = ladder
+        if isinstance(d.get("models"), dict) and "cites" in d["models"]:
+            d["models"] = {**d["models"], "cites": _unnamed(d["models"]["cites"], h)}
+        if "design" in d:
+            d["design"] = _unnamed(d["design"], h)
+        out["demo"] = d
     if isinstance(out.get("jig"), dict) and out["jig"]:
         out["jig"] = _jig(out["jig"], h)
     for key in ("timeline", "next_steps"):

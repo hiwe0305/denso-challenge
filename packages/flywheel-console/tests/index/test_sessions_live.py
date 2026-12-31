@@ -65,12 +65,11 @@ def test_eval_watcher_without_a_fresh_beat_is_stale(fw: ConsolePaths) -> None:
 
 def test_serve_and_eval_sessions_of_a_held_run_are_hidden() -> None:
     h = _real_hidden()
-    assert "*serve*c70r1*" in h.held_sessions and "*eval*c70r1*" in h.held_sessions
-    for name in ("da34-serve-c70r1-1", "da34-serve-c70r1-4", "da34-eval-c70r1-x",
+    for name in ("da34-c70r1", "da34-serve-c70r1-1", "da34-serve-c70r1-4", "da34-eval-c70r1-x",
                  "da50-n", "da50-serve-n-1"):  # fmt: skip
         assert h.session(name), name
-    for name in ("da34-c70r1", "da34-b-all", "da48-m", "da48-serve-m-1"):
-        assert not h.session(name), name  # C70_R1's training session is not a result
+    for name in ("da34-b-all", "da48-m", "da48-serve-m-1"):
+        assert not h.session(name), name
     rows = [{"session": "da34-serve-c70r1-1"}, {"session": "da48-m"},
             {"session": "x", "folder": "tray/jig-n/eval"}]  # fmt: skip
     assert hidden.off_sessions(rows, h, "session", "folder") == [{"session": "da48-m"}]

@@ -347,7 +347,7 @@ def test_bodies_name_no_held_or_hidden_run() -> None:
     )
     h = hidden.from_manifest(m)
     held = {str(x) for r in m.rounds for x in r.withhold_eval}
-    assert h and held  # the seed really holds some back, so this test checks something
+    assert h.ids == {"C70_R1", "N"}  # the seed really hides some, so this checks something
     words = held | set(h.stories) | set(h.names)
     for f in sorted(skills.DIR.glob("*.md")):
         text = f.read_text(encoding="utf-8")

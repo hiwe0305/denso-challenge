@@ -7,9 +7,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from typing import Any
 
 import pytest
+import yaml
 from chat_index import make_idx  # noqa: F401
 from flywheel.console.chat import common, llm, providers, registry, tools_round, tools_runs
 from flywheel.console.paths import ConsolePaths
@@ -107,6 +109,13 @@ def _two_rounds(idx: ConsolePaths, jig: bool = True) -> None:
     }  # fmt: skip
     (idx.index / "story.json").write_text(json.dumps(story), encoding="utf-8")
     (idx.index / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
+    if not (idx.repo / "seed" / "tasks.yaml").is_file():
+
+        shutil.copytree(idx.seed, idx.repo / "seed")
+        sdata = yaml.safe_load((idx.repo / "seed" / "tasks.yaml").read_text(encoding="utf-8"))
+        sdata["rounds"][0]["withhold_eval"] = ["C70_R1"]
+        sdata["rounds"][0]["withhold_runs"] = []
+        (idx.repo / "seed" / "tasks.yaml").write_text(yaml.safe_dump(sdata, allow_unicode=True), encoding="utf-8")
 
 
 def ask(q: str, rnd: str, lang: str = "vi", tool: str = "round_report") -> dict[str, Any]:

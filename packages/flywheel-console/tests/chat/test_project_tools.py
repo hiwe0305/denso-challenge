@@ -419,8 +419,8 @@ def test_train_progress_rows_and_holds(idx: ConsolePaths) -> None:
     assert runs == [
         "C_ALL",
         "C_70",
-        "C70_R1",
-    ]  # round order, the held run last; never ranked by loss
+    ]  # round order, the hidden C70_R1 left out; never ranked by loss
+    assert "C70_R1" not in t
     c70 = next(ln for ln in t.splitlines() if "run=C_70 " in ln)
     assert (
         "role=bản gốc" in c70
@@ -435,7 +435,6 @@ def test_train_progress_rows_and_holds(idx: ConsolePaths) -> None:
         and "vm_persist_h=0,06" in c70
     )
     assert "vm_cover=cả run" in c70 and "loss_first=49,20" in c70 and "loss_trend_late=giảm" in c70
-    assert "loss_trend_late=đi ngang" in next(ln for ln in t.splitlines() if "run=C70_R1" in ln)
     m = next(ln for ln in t.splitlines() if "run=M " in ln)
     assert (
         "steps=100000/100000" in m and "vm_cover=một phần run" in m

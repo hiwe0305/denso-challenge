@@ -73,7 +73,8 @@ class ConsolePaths:
 
     @property
     def seed(self) -> Path:
-        return Path(__file__).parent / "seed"
+        local = self.repo / "seed"
+        return local if (local / "tasks.yaml").is_file() else Path(__file__).parent / "seed"
 
     @classmethod
     def from_env(cls, repo: Path | None = None) -> ConsolePaths:

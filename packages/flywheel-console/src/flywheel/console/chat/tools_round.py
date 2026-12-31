@@ -42,6 +42,7 @@ from .common import (
     hidden_runs,
     jload,
     result,
+    seed_manifest,
     story,
     table,
     totals,
@@ -170,7 +171,8 @@ def asks_held(question: Any) -> bool:
 
 def asks_hidden(question: Any) -> bool:
     """The question names a run or story that is not presented (``withhold_runs``): a hidden run
-    as "run N" / "lượt N" / "bản N", one of its session or folder names, or a hidden story id."""
+    as "run N" / "lượt N" / "bản N", one of its session or folder names, a hidden story id, or
+    asks for the result after retraining when every round's ``after_round`` is hidden."""
     q = str(question or "")
     h = hidden_runs()
     if not h:
@@ -178,7 +180,13 @@ def asks_hidden(question: Any) -> bool:
     if h.mentions(q) or any(_word_in(s, q) for s in h.stories):
         return True
     ids = "|".join(re.escape(i) for i in sorted(h.ids))
-    return bool(re.search(rf"(?i:lượt|bản|run|model|policy)\s+(?:{ids})(?![\w])", q))
+    if re.search(rf"(?i:lượt|bản|run|model|policy)\s+(?:{ids})(?![\w])", q):
+        return True
+    if AFTER_RX.search(q) and not held_runs():
+        afters = [str(r.after_round) for r in seed_manifest().rounds if r.after_round]
+        if afters and all(a in h.ids for a in afters):
+            return True
+    return False
 
 
 def focus_of(question: Any) -> str:

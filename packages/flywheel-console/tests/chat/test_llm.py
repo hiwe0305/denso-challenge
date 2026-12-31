@@ -312,7 +312,10 @@ def test_stored_turns_that_name_a_held_run_are_not_listed(idx: ConsolePaths) -> 
              {"turn_id": "t-2", "question": "q", "answer": "C_70 đạt 10/60"}]  # fmt: skip
     (idx.chat / "2026-11-16.jsonl").write_text("\n".join(json.dumps(t) for t in turns) + "\n")
     assert [t["turn_id"] for t in llm.list_traces(10, {"C70_R1"})] == ["t-2"]
-    assert llm.get_trace("t-1", {"C70_R1"}) is None and llm.get_trace("t-1") is not None
+    assert llm.get_trace("t-1", {"C70_R1"}) is None
+    # C70_R1 is in withhold_runs of the seed: left out with no list given either
+    assert [t["turn_id"] for t in llm.list_traces(10)] == ["t-2"]
+    assert llm.get_trace("t-1") is None and llm.get_trace("t-2") is not None
 
 
 def test_stored_turns_that_name_a_hidden_run_are_not_listed(idx: ConsolePaths) -> None:

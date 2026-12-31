@@ -34,7 +34,7 @@ def test_packaged_manifest_is_valid(fw: ConsolePaths) -> None:
     assert {x.role for x in r.runs} == {"baseline", "after_round", "control"}
     assert r.follow is not None and r.max_steps > 0
     assert r.sessions[next(iter(r.sessions))] in r.run_ids
-    assert r.withhold_eval == ("C70_R1",)  # Hiếu, 16/11/2026
+    assert r.withhold_eval == () and r.withhold_runs == ("C70_R1",)
     assert {"story.runs", "story.train_log_tail", "story.vm_phases"} <= set(r.index)
     assert not {"story.runs", "story.jig"} & set(tray.index)
 
@@ -185,9 +185,9 @@ def test_build_never_writes_a_hidden_run(fw: ConsolePaths, tmp_path: Path) -> No
     text = json.dumps(jig, ensure_ascii=False)
     for needle in ('"N"', "da50", "jig-n", "N.tar", "20261126", "jig-n-rules"):
         assert needle not in text, needle
-    pair = _pair_round(doc)  # withhold_eval of tray-r1 is unchanged (Hiếu, 16/11/2026)
-    assert pair["withhold_eval"] == ["C70_R1"] and pair["after_round"] == "C70_R1"
-    assert "C70_R1" in [r["id"] for r in pair["runs"]]
+    pair = _pair_round(doc)  # C70_R1 is hidden too (Hiếu, 1/12/2026)
+    assert pair["withhold_eval"] == [] and pair["after_round"] is None
+    assert "C70_R1" not in [r["id"] for r in pair["runs"]]
 
 
 def test_build_keeps_the_run_without_withhold_runs(fw: ConsolePaths) -> None:

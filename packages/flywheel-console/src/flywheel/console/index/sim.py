@@ -22,7 +22,7 @@ import shutil
 import tarfile
 import zipfile
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 import cv2
@@ -160,9 +160,12 @@ def _sample(eps: list[dict[str, Any]], follow_case: tuple[int, int] | None) -> l
 
 def _cut_run(rnd: tasks.Round) -> str | None:
     """The run whose training cut ``rnd.cut`` is: the run whose ``cut`` record is
-    ``<rnd.cut>.json`` (run M), else the round's after-round run (``C70_R1``). Never a run of
-    ``withhold_runs``."""
+    ``<rnd.cut>.json`` (run M), else the train set the file is named after (``S70.tar``), else
+    the round's after-round run. Never a run of ``withhold_runs``."""
     owner = next((r.id for r in rnd.shown_runs if r.cut and r.cut == f"{rnd.cut}.json"), None)
+    stem = PurePosixPath(rnd.cut or "").stem
+    if owner is None and any(r.train_set == stem for r in rnd.shown_runs):
+        return stem
     return owner or rnd.shown_after_round
 
 
@@ -229,7 +232,7 @@ def _cut(paths: ConsolePaths, media: Path, rnd: tasks.Round) -> dict[str, Any]:
     base = subset.get("base") or {}
     owner = _cut_run(rnd)
     cuts: dict[str, dict[str, str]] = {owner: {"sha256": sha, "of": "tar"}} if owner else {}
-    if base.get("marker_sha256"):
+    if base.get("marker_sha256") and "S70" not in cuts:
         cuts["S70"] = {"sha256": base["marker_sha256"], "of": "marker"}
     if (base.get("from_cut") or {}).get("marker_sha256"):
         cuts["ALL"] = {"sha256": base["from_cut"]["marker_sha256"], "of": "marker"}
