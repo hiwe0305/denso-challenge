@@ -69,6 +69,12 @@ Theo 07 mục 3.1. File story luôn được sửa.
 - Model trả lời lệch theo vị trí lựa chọn (6/13 lần chọn khung đầu, 6/11/2026). Luôn xáo thứ tự.
 - Trên clip khay, luật theo thứ tự bước đã đúng gần hết. Đừng báo độ đúng mà thiếu mốc này.
 - `egocentric.yaml` có `threshold_version` theo mã băm file; đổi file là đổi phiên bản ngưỡng. Vì vậy cấu hình của bước nằm ở `egocentric-steps.yaml`.
+- Chỗ code khác design 31/12/2026, chờ Hiếu xác nhận:
+  - Luật tay theo quãng đường cổ tay của pose E-B (5.1) chưa làm; model tự trả lời trường `hand`. Cần trước khi mở mức nào cho EgoDex, không cần cho clip khay.
+  - Mức `assisted` cũng đòi báo cáo cổng đạt cột `assisted` của 6.2.
+  - Clip của task không có trong danh sách từ thì không chạy, chỉ báo số lượng. Design ghi là chuyển `review`.
+  - Người duyệt phải đánh dấu `seen` cho từng clip đã xem. Bảng chưa đánh dấu thì không được ghi.
+- Phần người đã duyệt nằm ở `step_review.json`; lần chạy sau của model không ghi đè.
 - Kế hoạch: [2026-12-31-DA-59](../../superpowers/plans/2026-12-31-DA-59-egocentric-step-labels.md).
 
 ## Kiểm thử

@@ -59,6 +59,9 @@ def score_labels(answers: Mapping[str, SheetClip], records: Mapping[str, Mapping
     if not answers:
         raise ValueError("no clip to score")
     model_iou, fixed_iou, near = [], [], []
+    second_iou: list[float] = []
+    second_near: list[bool] = []
+    seconds = 0.0
     by_field: dict[str, list[bool]] = {name: [] for name in FIELDS}
     confusion: Counter[str] = Counter()
     accepted: dict[str, list[bool]] = {}
@@ -77,6 +80,12 @@ def score_labels(answers: Mapping[str, SheetClip], records: Mapping[str, Mapping
             if sequence:
                 order_right += [k < len(sequence) and sequence[k] == s.label
                                 for k, s in enumerate(answer.steps)]
+        seconds += record["seconds"]
+        if record["second_starts"]:
+            begins = [0, *record["second_starts"]]
+            second = list(zip(begins, [*begins[1:], clip.frames]))
+            second_iou.append(_mean_iou(second, answer.spans))
+            second_near += _near(second, answer.spans, cfg.gate.within_s * clip.fps)
         near += _near(spans, answer.spans, cfg.gate.within_s * clip.fps)
         accepted[eid] = []
         for i, step in enumerate(record["steps"]):
@@ -101,6 +110,10 @@ def score_labels(answers: Mapping[str, SheetClip], records: Mapping[str, Mapping
         "clips": len(answers), "clip_ids": sorted(answers), "steps": steps,
         "tiou": mean(model_iou), "tiou_fixed": mean(fixed_iou) if fixed_iou else None,
         "within_share": mean(near) if near else None,
+        "second_found": len(second_iou) / len(answers),
+        "second_tiou": mean(second_iou) if second_iou else None,
+        "second_within_share": mean(second_near) if second_near else None,
+        "seconds_per_step": seconds / steps if steps else None,
         "accepted": len(flat), "accepted_right": sum(flat),
         "correct_low": wilson_low(sum(flat), len(flat)),
         "correct_low_by_clip": _bootstrap_low([c for c in accepted.values() if c], seed),

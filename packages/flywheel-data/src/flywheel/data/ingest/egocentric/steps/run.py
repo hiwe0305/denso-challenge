@@ -3,13 +3,15 @@
 Every clip is computed before any file is written, so a model that stops answering half way
 leaves the old files. `segments.parquet` is only read. What a run may do with a label follows
 the task's mode: `shadow` writes the record alone, `assisted` leaves every step to a person
-with the label filled in, `auto` accepts the steps that hold every condition.
+with the label filled in, `auto` accepts the steps that hold every condition. A clip that a
+person settled (`step_review.json`) keeps their steps in every mode.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,11 +28,12 @@ from flywheel.data.ingest.egocentric.files import write_text
 from flywheel.data.ingest.egocentric.pose import load_pose
 from flywheel.data.ingest.egocentric.segments import EgoSegment, read_segment_rows
 from flywheel.data.ingest.egocentric.steps import cut
-from flywheel.data.ingest.egocentric.steps.ask import ask_label, check_label, shown_frames
+from flywheel.data.ingest.egocentric.steps.ask import BEGINS, ask_label, check_label, shown_frames
 from flywheel.data.ingest.egocentric.steps.clips import FramesOf, WorkClips
 from flywheel.data.ingest.egocentric.steps.config import Mode, StepsConfig
 from flywheel.data.ingest.egocentric.steps.route import (
     STEP_LABELS,
+    STEP_REVIEW,
     STEPS,
     Step,
     failed_conditions,
@@ -41,9 +44,7 @@ from flywheel.data.ingest.egocentric.steps.vocab import Vocab, sentence
 from flywheel.data.ingest.egocentric.vlm import VisionModel, parse_index
 from flywheel.data.qa.egocentric import EgoQAInput, run_ego_qa
 
-BEGINS = ("The {n} images are frames of a first-person video, in time order, numbered 1 to {n}."
-          " In which image does this step begin: \"{sentence}\" Answer with only the image"
-          " number.")
+Reference = tuple[str, cut.Features, list[int]]  # clip, its motion, where its steps begin
 
 
 @dataclass(frozen=True)
@@ -51,30 +52,45 @@ class Tuning:
     """What the tuning answers fix: the fractions of each task and the clips to align with."""
 
     fractions: dict[str, tuple[float, ...]]
-    references: dict[str, list[tuple[cut.Features, list[int]]]]  # already scaled
+    references: dict[str, list[Reference]]  # already scaled
     scale: dict[str, cut.Features]  # per task, the spread of each feature
 
 
-def fit(answers: Mapping[str, SheetClip], clips: WorkClips, cfg: StepsConfig) -> Tuning:
-    """`answers` are the agreed ones of the tuning clips, never of the scoring clips."""
-    fractions = cut.fit_fractions(answers.values())
-    references: dict[str, list[tuple[cut.Features, list[int]]]] = {}
-    scale: dict[str, cut.Features] = {}
-    if cfg.cut.evidence == "dtw":
-        for task in fractions:
-            chosen = [a for _, a in sorted(answers.items())
-                      if a.clip.task == task][:cfg.cut.dtw_references]
+def tuning_for(tasks: Collection[str], answers: Mapping[str, SheetClip], clips: WorkClips,
+               vocab: Vocab, cfg: StepsConfig, folder: Path, fingerprint: str) -> Tuning:
+    """What the tuning answers give for the tasks of a run. The clips to align with are read
+    once, where they are, and kept in `folder` under the settings: a work directory of new
+    videos has none of them, and other clips in their place would be another cut than the one
+    the gate scored."""
+    fractions = {t: f for t, f in cut.fit_fractions(answers.values(), vocab.fixed_order).items()
+                 if t in tasks}
+    out = Tuning(fractions, {}, {})
+    if cfg.cut.evidence != "dtw":
+        return out
+    for task in sorted(fractions):
+        chosen = [a for _, a in sorted(answers.items())
+                  if a.clip.task == task][:cfg.cut.dtw_references]
+        path = folder / f"{task}-{fingerprint[:16]}.json"
+        if all(a.clip.episode_id in clips.bundles for a in chosen):
             raw = [cut.features(clips.video(a.clip.episode_id)) for a in chosen]
-            scale[task] = np.concatenate(raw).std(axis=0) + 1e-9
-            references[task] = [(f / scale[task], [s.start for s in a.steps[1:]])
-                                for f, a in zip(raw, chosen)]
-    return Tuning(fractions, references, scale)
+            scale = np.concatenate(raw).std(axis=0) + 1e-9
+            write_text(path, json.dumps({"scale": scale.tolist(), "references": [
+                [a.clip.episode_id, (f / scale).tolist(), [s.start for s in a.steps[1:]]]
+                for f, a in zip(raw, chosen)]}) + "\n")
+        elif not path.is_file():
+            raise ValueError(f"the tuning clips of {task} are not in {clips.work}; run once with"
+                             " these settings on the work directory that has them")
+        kept = json.loads(path.read_text())
+        out.scale[task] = np.array(kept["scale"])
+        out.references[task] = [(eid, np.array(f), starts) for eid, f, starts in kept["references"]]
+    return out
 
 
 def label_clip(clip: Clip, *, mode: Mode, tuning: Tuning, segments: Sequence[EgoSegment],
                video: Path, frames_of: FramesOf, qa_ok: bool, vocab: Vocab, cfg: StepsConfig,
                labeler: VisionModel, checker: VisionModel) -> dict[str, Any]:
     """The record of one clip (`step_labels.json`)."""
+    began = time.perf_counter()
     task = vocab.tasks[clip.task]
     fractions = tuning.fractions.get(clip.task)
     if fractions is None:  # no fixed order: the rules' cut, and nothing to hold it against
@@ -95,12 +111,14 @@ def label_clip(clip: Clip, *, mode: Mode, tuning: Tuning, segments: Sequence[Ego
         verdict = "cannot_tell" if text is None else check_label(
             checker, images[inside[0]:inside[1]], text, task.places, seed)
         failed = failed_conditions(mode=mode, asked=asked, verdict=verdict, gap_s=gap,
-                                   max_gap_s=cfg.cut.max_gap_s, task=task, index=i, qa_ok=qa_ok)
+                                   max_gap_s=cfg.cut.max_gap_s, task=task, index=i, qa_ok=qa_ok,
+                                   objects=clip.objects)
         steps.append({"start": start, "end": end, **asked.to_json(), "sentence": text,
                       "verdict": verdict, "failed": failed})
     return {"episode_id": clip.episode_id, "task": clip.task, "frames": clip.frames,
             "fps": clip.fps, "mode": mode, "second_starts": second,
-            "gap_s": None if gap == float("inf") else gap, "qa_ok": qa_ok, "steps": steps}
+            "gap_s": None if gap == float("inf") else gap, "qa_ok": qa_ok,
+            "seconds": round(time.perf_counter() - began, 3), "steps": steps}
 
 
 def _second(clip: Clip, starts: list[int], tuning: Tuning, segments: Sequence[EgoSegment],
@@ -109,7 +127,9 @@ def _second(clip: Clip, starts: list[int], tuning: Tuning, segments: Sequence[Eg
     evidence = cfg.cut.evidence
     if evidence == "dtw":
         moved = cut.features(video) / tuning.scale[clip.task]
-        return cut.transfer(moved, tuning.references[clip.task], cfg.cut.position_weight)
+        others = [(motion, begins) for eid, motion, begins in tuning.references[clip.task]
+                  if eid != clip.episode_id]  # a clip aligned with itself gives its own answer
+        return cut.transfer(moved, others, cfg.cut.position_weight)
     if evidence == "rule":
         return cut.rule_starts(segments)
     sequence = vocab.tasks[clip.task].sequence
@@ -163,7 +183,11 @@ def label_work(clips: WorkClips, ids: Sequence[str], modes: Mapping[str, Mode], 
     for eid, record in records.items():
         folder = bundle_dir(clips.work, eid)
         write_text(folder / STEP_LABELS, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
-        if record["mode"] != "shadow":
+        if (folder / STEP_REVIEW).exists():
+            continue  # a person settled this clip; only the record of the run is new
+        if record["mode"] == "shadow":
+            (folder / STEPS).unlink(missing_ok=True)  # left by a run in a higher mode
+        else:
             write_steps(folder / STEPS, to_steps(record), record["fps"])
     return records
 
@@ -176,6 +200,6 @@ def to_steps(record: Mapping[str, Any]) -> list[Step]:
 def read_record(work: Path, eid: str) -> dict[str, Any]:
     path = bundle_dir(work, eid) / STEP_LABELS
     if not path.is_file():
-        raise FileNotFoundError(f"{path}: run `fw egocentric steps` first")
+        raise FileNotFoundError(f"{path}: run `fw egocentric steps run` first")
     record: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return record

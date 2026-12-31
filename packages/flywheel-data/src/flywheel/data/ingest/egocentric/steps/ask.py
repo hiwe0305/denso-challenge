@@ -53,6 +53,9 @@ CLOSE = "Answer with one letter only."
 CHECK = ("The images are frames of a first-person video, in time order. Someone wrote this"
          " sentence about what the hands do in them:\n\"{sentence}\"\nLook at the action, the"
          " object, the hand and the places. Is every part of the sentence right?")
+BEGINS = ("The {n} images are frames of a first-person video, in time order, numbered 1 to {n}."
+          " In which image does this step begin: \"{sentence}\" Answer with only the image"
+          " number.")
 PLACES = "Places the sentence may name:"
 CHECK_OPTIONS: dict[Verdict, str] = {
     "correct": "every part of the sentence is right",
@@ -60,7 +63,8 @@ CHECK_OPTIONS: dict[Verdict, str] = {
     "cannot_tell": "the images do not show enough to tell",
 }
 PROMPTS_SHA = hashlib.sha256(
-    repr((INTRO, QUESTIONS, WORDS, CLOSE, CHECK, PLACES, CHECK_OPTIONS, AROUND_GAP_S)).encode()
+    repr((INTRO, QUESTIONS, WORDS, CLOSE, CHECK, PLACES, CHECK_OPTIONS, BEGINS,
+          AROUND_GAP_S)).encode()
 ).hexdigest()
 
 

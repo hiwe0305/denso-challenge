@@ -26,14 +26,15 @@ def clip(eid: str, frames: int, *starts: int, task: str = "two_table") -> SheetC
 
 def test_clips_cut_alike_give_their_marks_back() -> None:
     answers = [clip("a", 100, 20, 80), clip("b", 50, 10, 40), clip("c", 200, 40, 160)]
-    fractions = fit_fractions(answers)
+    fractions = fit_fractions(answers, {"two_table"})
     assert fractions == {"two_table": pytest.approx((0.2, 0.8))}
     assert at_fractions(fractions["two_table"], 70) == [14, 56]
 
 
-def test_a_task_whose_clips_differ_in_steps_has_no_fractions() -> None:
-    assert fit_fractions([clip("a", 100, 20, 80, task="basic_fold"),
-                          clip("b", 100, 20, task="basic_fold")]) == {}
+def test_only_a_task_with_a_fixed_order_and_clips_of_as_many_steps_has_fractions() -> None:
+    assert fit_fractions([clip("a", 100, 20, 80), clip("b", 100, 20)], {"two_table"}) == {}
+    one = [clip("a", 100, 20, 80, task="basic_pick_place")]
+    assert fit_fractions(one, {"two_table"}) == {}
 
 
 def test_starts_stay_inside_a_very_short_clip_and_in_order() -> None:

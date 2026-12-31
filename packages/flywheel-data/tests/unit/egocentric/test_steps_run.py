@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from ego_data import make_videos
 from flywheel.data.annotate.deid.gate import DeidBlocked
@@ -19,11 +20,20 @@ from flywheel.data.ingest.egocentric.steps.clips import WorkClips, open_work
 from flywheel.data.ingest.egocentric.steps.config import Mode, StepsConfig, load_steps_config
 from flywheel.data.ingest.egocentric.steps.route import (
     STEP_LABELS,
+    STEP_REVIEW,
     STEPS,
+    Step,
     failed_conditions,
     read_steps,
+    write_steps,
 )
-from flywheel.data.ingest.egocentric.steps.run import Tuning, checks_before_labels, label_work
+from flywheel.data.ingest.egocentric.steps.run import (
+    Tuning,
+    checks_before_labels,
+    label_work,
+    tuning_for,
+)
+from flywheel.data.ingest.egocentric.steps.sheet import SheetClip, SheetStep
 from flywheel.data.ingest.egocentric.steps.vocab import StepLabel, load_vocab
 from flywheel.data.ingest.egocentric.video_source import register_videos
 
@@ -41,6 +51,8 @@ SURE = Asked(CARRY, {"verb": True, "object": True}, [])
     ({"mode": "assisted"}, ["mode"]),
     ({"asked": Asked(CARRY, {"verb": True, "object": False}, [])}, ["sure"]),
     ({"asked": Asked(replace(CARRY, source="not_visible"), {"verb": True}, [])}, ["sure"]),
+    ({"asked": replace(SURE, label=replace(CARRY, object="banana"))}, ["sure"]),
+    ({"asked": replace(SURE, label=replace(CARRY, object="cup"))}, []),
     ({"verdict": "cannot_tell"}, ["checker"]),
     ({"gap_s": 0.6}, ["boundary"]),
     ({"gap_s": float("inf")}, ["boundary"]),
@@ -52,7 +64,8 @@ def test_each_condition_alone_keeps_a_step_for_a_person(
     change: dict[str, Any], failed: list[str],
 ) -> None:
     held: dict[str, Any] = {"mode": "auto", "asked": SURE, "verdict": "correct", "gap_s": 0.1,
-                            "max_gap_s": 0.5, "task": TRAY, "index": 1, "qa_ok": True}
+                            "max_gap_s": 0.5, "task": TRAY, "index": 1, "qa_ok": True,
+                            "objects": ("cup",)}
     assert failed_conditions(**{**held, **change}) == failed
 
 
@@ -168,3 +181,59 @@ def test_checks_before_labels_do_not_judge_the_segments(clips: WorkClips, cfg: E
         "segments", "segment_count", "segment_ambiguous") else r for k, r in cfg.qa.items()})
     assert set(checks_before_labels(clips, loose).values()) == {True}
     assert set(checks_before_labels(clips, strict).values()) == {False}
+
+
+def test_a_later_run_keeps_what_a_person_settled(clips: WorkClips, cfg: EgoConfig) -> None:
+    folder = bundle_dir(clips.work, next(iter(clips.bundles)))
+    run(clips, cfg, "assisted")
+    (folder / STEP_REVIEW).write_text("{}")
+    write_steps(folder / STEPS, [Step(0, 150, "carry", "Carry it.", "human", "reviewed")], 30.0)
+    before = (folder / STEPS).read_bytes()
+    for mode in ("assisted", "shadow"):
+        run(clips, cfg, mode)  # type: ignore[arg-type]
+        assert (folder / STEPS).read_bytes() == before
+
+
+def test_going_back_to_shadow_takes_the_models_steps_away(
+    clips: WorkClips, cfg: EgoConfig,
+) -> None:
+    folder = bundle_dir(clips.work, next(iter(clips.bundles)))
+    run(clips, cfg, "assisted")
+    assert (folder / STEPS).exists()
+    run(clips, cfg, "shadow")
+    assert not (folder / STEPS).exists()
+
+
+def test_tuning_is_kept_for_a_work_directory_without_the_tuning_clips(
+    clips: WorkClips, tmp_path: Path,
+) -> None:
+    eid = next(iter(clips.bundles))
+    answers = {eid: SheetClip(clips.clip(eid), tuple(
+        SheetStep(s, label) for s, label in zip((0, 38, 112), TRAY.sequence or ())))}
+    elsewhere = replace(clips, bundles={})
+
+    def fit(where: WorkClips, mark: str = "m") -> Tuning:
+        return tuning_for({"two_table"}, answers, where, VOCAB, BASE, tmp_path / "t", mark)
+
+    with pytest.raises(ValueError, match="tuning clips"):
+        fit(elsewhere)
+    here = fit(clips)
+    kept = fit(elsewhere)
+    assert kept.fractions == here.fractions == {"two_table": (38 / 150, 112 / 150)}
+    for a, b in zip(kept.references["two_table"], here.references["two_table"], strict=True):
+        assert a[0] == b[0] == eid and a[2] == b[2] == [38, 112]
+        assert np.allclose(a[1], b[1])
+    with pytest.raises(ValueError, match="tuning clips"):
+        fit(elsewhere, "other settings")
+
+
+def test_a_tuning_clip_is_not_aligned_with_itself(clips: WorkClips, cfg: EgoConfig,
+                                                  tmp_path: Path) -> None:
+    eid = next(iter(clips.bundles))
+    answers = {eid: SheetClip(clips.clip(eid), tuple(
+        SheetStep(s, label) for s, label in zip((0, 38, 112), TRAY.sequence or ())))}
+    tuning = tuning_for({"two_table"}, answers, clips, VOCAB, BASE, tmp_path, "m")
+    record = label_work(clips, [eid], {"two_table": "shadow"}, tuning, VOCAB, BASE, cfg,
+                        Script(VERBS), Script(VERBS), "m")[eid]
+    assert record["second_starts"] is None and record["gap_s"] is None
+    assert record["seconds"] > 0
