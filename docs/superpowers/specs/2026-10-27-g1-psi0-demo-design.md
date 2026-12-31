@@ -1,6 +1,6 @@
 # Design: demo G1 + Ψ₀ trên SIMPLE, thí nghiệm dữ liệu egocentric và data flywheel đầy đủ
 
-_Ngày 27/10/2026. Trạng thái: **đã duyệt hướng** (trưởng nhóm, 27/10/2026, sau buổi gặp DENSO), chưa có code. Tài liệu này là design hiện hành duy nhất. Nó thay ba design cũ (23/10 về pipeline dữ liệu và robot DENSO; 25/10 về MuJoCo và Agent QA/QC; 25/10 về chia làn); phần còn dùng được của ba tài liệu đó đã chép vào đây, phần còn lại bị bỏ (mục 14). Ba file cũ đã xóa khỏi repo; xem lại bằng `git log --all -- docs/superpowers/specs/`. Đã đưa vào spec v10.4, 01 bản 0.5, 02 bản 0.5, 03 bản 0.7, 04 bản 0.7, 07 bản 0.5, RULE, CLAUDE.md, README và file story ngày 27/10/2026. **Sửa cùng ngày** sau khi trưởng nhóm làm rõ: hệ thống có ba loại dữ liệu cố định (egocentric, teleop, synthetic); dataset của tác giả, bàn phím và sinh tự động chỉ là nguồn để test hiện giờ (mục 0 ý 3, mục 1, 2, 5, 6.6, 7.8, 11, 13). Thêm mục 6.7 (model phụ trợ, chép từ design chia làn 25/10/2026 đã xóa) và thông tin đầy đủ của model Agent QA/QC (mục 9.1, 9.4). **Sửa 3/11/2026** [Đã chốt, issue #34]: artifact `AgentReport`, `AgentReview` (mục 9.1); ánh xạ loại lỗi cấy sang mã và chiều action được cấy (mục 9.2); D2, D5, D7 (mục 10); trả lời Q-M, thêm Q-EGO-LIC (mục 14); lịch hoàn thiện 13/11 (mục 11). **Sửa 3/11/2026** [Đã chốt, review PR #53]: tỉ lệ cấy mỗi loại là 3 episode, thay 5–10% (mục 9.2) **Sửa 5/11/2026** [Đã chốt, Hiếu, review DA-13]: R1, R2 theo RTC thật của Ψ₀ và theo chế độ rollout (mục 10). **Sửa 7/11/2026** [Đã chốt, Hiếu, D2 ngày 6/11/2026]: ngoại lệ che danh tính cho mẫu EgoDex công bố (mục 6.6; 03 bản 1.3 mục 4.3)._
+_Ngày 27/10/2026. Trạng thái: **đã duyệt hướng** (trưởng nhóm, 27/10/2026, sau buổi gặp DENSO), chưa có code. Tài liệu này là design hiện hành duy nhất. Nó thay ba design cũ (23/10 về pipeline dữ liệu và robot DENSO; 25/10 về MuJoCo và Agent QA/QC; 25/10 về chia làn); phần còn dùng được của ba tài liệu đó đã chép vào đây, phần còn lại bị bỏ (mục 14). Ba file cũ đã xóa khỏi repo; xem lại bằng `git log --all -- docs/superpowers/specs/`. Đã đưa vào spec v10.4, 01 bản 0.5, 02 bản 0.5, 03 bản 0.7, 04 bản 0.7, 07 bản 0.5, RULE, CLAUDE.md, README và file story ngày 27/10/2026. **Sửa cùng ngày** sau khi trưởng nhóm làm rõ: hệ thống có ba loại dữ liệu cố định (egocentric, teleop, synthetic); dataset của tác giả, bàn phím và sinh tự động chỉ là nguồn để test hiện giờ (mục 0 ý 3, mục 1, 2, 5, 6.6, 7.8, 11, 13). Thêm mục 6.7 (model phụ trợ, chép từ design chia làn 25/10/2026 đã xóa) và thông tin đầy đủ của model Agent QA/QC (mục 9.1, 9.4). **Sửa 3/11/2026** [Đã chốt, issue #34]: artifact `AgentReport`, `AgentReview` (mục 9.1); ánh xạ loại lỗi cấy sang mã và chiều action được cấy (mục 9.2); D2, D5, D7 (mục 10); trả lời Q-M, thêm Q-EGO-LIC (mục 14); lịch hoàn thiện 13/11 (mục 11). **Sửa 3/11/2026** [Đã chốt, review PR #53]: tỉ lệ cấy mỗi loại là 3 episode, thay 5–10% (mục 9.2) **Sửa 5/11/2026** [Đã chốt, Hiếu, review DA-13]: R1, R2 theo RTC thật của Ψ₀ và theo chế độ rollout (mục 10). **Sửa 7/11/2026** [Đã chốt, Hiếu, D2 ngày 6/11/2026]: ngoại lệ che danh tính cho mẫu EgoDex công bố (mục 6.6; 03 bản 1.3 mục 4.3). **Sửa 31/12/2026** [Đã chốt, Hiếu]: gán câu lệnh từng bước và phát lại động lực học của synthetic theo [design 31/12/2026](2026-12-31-data-labeling-design.md) (mục 6.3, 6.6, 6.7.2)._
 
 Quy ước: **[Đã chốt]** là quyết định của trưởng nhóm (Hiếu). **[Đề xuất]** là lựa chọn của người viết, cần duyệt. **[Option]** là nhiều phương án song song. Số liệu của tác giả paper ghi rõ là số tác giả báo; số chưa đo ghi là giả định hoặc ước lượng.
 
@@ -258,7 +258,7 @@ Bảy phép kiểm của spec mục 4.4, ngưỡng hiệu chỉnh từ episode t
 | Động học | Đặt `qpos` theo state đã ghi, từng khung | Sai ánh xạ khớp, sai đơn vị, vượt giới hạn, ảnh lệch thời gian với state | Video ghép cạnh video gốc; danh sách khung lỗi |
 | Động lực học | Từ state đầu, áp action đã ghi qua bộ điều khiển của sim | Action không tái tạo được state (sai tần số, delta hay tuyệt đối, sai dấu), thời điểm đóng mở tay lệch | Sai lệch state theo thời gian và theo nhóm action; kết quả task khi phát lại |
 
-Ngưỡng động lực học lấy phân vị 99 trên episode thành công. Trượt động học thì loại; trượt động lực học thì đánh dấu cho kỹ sư xem. Chỗ cắm là `SimulatorAdapter.replay()` của adapter SIMPLE.
+Ngưỡng động lực học lấy phân vị 99 trên episode thành công. Trượt động học thì loại; trượt động lực học thì đánh dấu cho kỹ sư xem, trừ synthetic: chỉ ghi số đo, không gắn cờ (sửa 31/12/2026, [design 31/12/2026](2026-12-31-data-labeling-design.md) mục 8). Chỗ cắm là `SimulatorAdapter.replay()` của adapter SIMPLE.
 
 Mẫu bị loại vẫn giữ cùng lý do và chi phí; không xóa âm thầm.
 
@@ -295,6 +295,8 @@ Egocentric đi cùng sáu tầng, khác ở tầng 1–4 và đích export:
 | QA riêng | Độ tin của pose, tỉ lệ tay ra khỏi khung, độ rung; so E-A với E-B trên cùng mẫu EgoDex (bỏ dữ liệu tracking) để biết pose ước lượng lệch bao nhiêu |
 | Export | Định dạng stage 1 của Ψ₀ (biến đổi khớp tay cộng mp4, `chunk_size`, `upsample_rate`, delta action như config gốc), stats; contract test bằng loader Ψ₀ |
 
+Từ 31/12/2026, bước và câu lệnh từng bước của egocentric làm theo [design 31/12/2026](2026-12-31-data-labeling-design.md) (nhãn có cấu trúc, model kiểm, cổng tự động hóa), ghi ở `steps.parquet`; mẫu train stage 1 không đổi.
+
 Episode egocentric không có action robot: chỉ vào stage 1, probe P1, P2 và làm mẫu cho bộ sinh; không bao giờ vào stage 3.
 
 ### 6.7 Model phụ trợ cho các pipeline dữ liệu
@@ -325,6 +327,7 @@ Ngoài Ψ₀, mỗi pipeline dùng một số model nhỏ để xử lý dữ li
 |---|---|---|
 | VLM stage 1 của Ψ₀ | Giữ **Qwen3-VL-2B** | Action expert học trên đặc trưng của backbone này; đổi backbone là train lại stage 1 (khoảng 829 giờ video, tác giả báo) và stage 2, ngoài phạm vi 12 tuần. RoboBrain 2.5 cùng họ Qwen3-VL nhưng bản 4B khác kích thước ẩn, không lắp thẳng được |
 | Gợi ý ranh giới bước trong video egocentric (ước tiến độ task) | **RoboBrain 2.5-4B** | Ước tiến độ theo từng khung; chạy cục bộ; thay vai của Cosmos Reason (cần GPU lớn) trong pipeline egocentric |
+| Gán và kiểm câu lệnh từng bước egocentric (thêm 31/12/2026) | Chọn bằng vòng thử của DA-59 | Ứng viên và lý do ở [design 31/12/2026](2026-12-31-data-labeling-design.md) mục 5.3 |
 | Theo dõi tay và vật, chỉ điểm gắp trong video egocentric | **Molmo2-4B** | Chỉ điểm và theo dõi vật trong video |
 | Sinh và kiểm cặp hỏi đáp cho probe P1 | RoboBrain 2.5-4B, có người duyệt | Hiểu không gian; P1 cần đáp án đúng, nên người duyệt mọi câu |
 | Đối chứng cho probe P1 | RoboBrain 2.5-4B hoặc HY-Embodied-0.5 | Cho thấy Qwen3-VL-2B của Ψ₀ yếu hơn mức có thể ở loại câu hỏi nào |

@@ -4,7 +4,7 @@
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Nháp 31/12/2026, chờ Hiếu duyệt cùng design |
+| Trạng thái | Đã duyệt 31/12/2026, chờ DA-56 merge |
 | Người làm | Hiếu, cùng Claude |
 | Làn | Làn Dữ liệu |
 | Nguồn yêu cầu | Hiếu, 31/12/2026: các tuyến còn lại cũng phải tốt hơn |
@@ -71,3 +71,4 @@ Theo 07 mục 3.1. File story luôn được sửa.
 | Ngày | Nội dung | Người |
 |---|---|---|
 | 31/12/2026 | Tạo story | Hiếu (soạn với Claude) |
+| 31/12/2026 | Duyệt cùng design | Hiếu |
