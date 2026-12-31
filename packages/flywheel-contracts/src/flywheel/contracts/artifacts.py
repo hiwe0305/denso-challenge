@@ -11,7 +11,15 @@ class Artifact(BaseModel):
 
 class EpisodeMetadata(Artifact):
     source_detail: (
-        Literal["psi_data", "teleop_keyboard", "teleop_pico", "planner_wbc", "planner_amo"] | None
+        Literal[
+            "psi_data",
+            "teleop_keyboard",
+            "teleop_pico",
+            "planner_wbc",
+            "planner_amo",
+            "robot_teleop",
+        ]
+        | None
     ) = None
     renderer: Literal["mujoco", "isaac"] | None = None
     synthetic_tier: Literal["S1", "S2", "S3", "S4"] | None = None
@@ -72,6 +80,14 @@ class ActionDimension(Artifact):
             "The value never varies in valid data (G1 dim 31: base height 0.74 in psi-data). "
             "A std of 0 here is expected, not a stats defect (design D4); the normalizer "
             "must keep the value unchanged. A masked dim may also be constant."
+        ),
+    )
+    unit: Literal["rad", "m", "rad/s", "m/s", "none"] | None = Field(
+        default=None,
+        description=(
+            "Unit of the recorded value; 'none' is a dimensionless command. Null means not "
+            "declared (layouts written before DA-56). A dim with limits is not an angle by "
+            "that alone: a lift in metres has limits too."
         ),
     )
     limit_low: float | None = None

@@ -48,6 +48,55 @@ def test_action_dimension_constant_defaults_false_and_round_trips() -> None:
     assert [d.constant for d in layout.dimensions] == [False, True, True]
 
 
+@pytest.mark.parametrize("unit", ["rad", "m", "rad/s", "m/s", "none"])
+def test_action_dimension_unit_round_trips(unit: str) -> None:
+    raw = {"dimensions": [{"name": "lift", "group": "lift", "masked": False, "unit": unit}]}
+    layout = artifacts.ActionLayout.model_validate(raw)
+    assert layout.dimensions[0].unit == unit
+    assert artifacts.ActionLayout.model_validate_json(layout.model_dump_json()) == layout
+
+
+def test_action_dimension_refuses_a_unit_outside_the_list() -> None:
+    with pytest.raises(ValidationError) as exc:
+        artifacts.ActionDimension.model_validate(
+            {"name": "arm_0", "group": "arm", "masked": False, "unit": "deg"}
+        )
+    assert exc.value.errors()[0]["loc"] == ("unit",)
+    assert exc.value.errors()[0]["type"] == "literal_error"
+
+
+def test_layout_written_before_unit_existed_reads_as_undeclared() -> None:
+    # Limits do not imply an angle: a lift in metres has limits too.
+    old = (
+        '{"dimensions":[{"name":"arm_0","group":"arm","masked":false,"constant":false,'
+        '"limit_low":-1.0,"limit_high":1.0}]}'
+    )
+    assert artifacts.ActionLayout.model_validate_json(old).dimensions[0].unit is None
+
+
+def test_only_layout_and_embodiment_schemas_carry_the_unit() -> None:
+    # `unit` changes the canonical JSON, so the hash, of these two only. A RunPlan names
+    # its embodiment as `<id>@<version>` and holds no layout: frozen plans keep their id.
+    carriers = {
+        path.stem
+        for path in SCHEMAS.glob("*.json")
+        if "unit" in json.loads(path.read_text(encoding="utf-8"))
+        .get("$defs", {})
+        .get("ActionDimension", {})
+        .get("properties", {})
+    }
+    assert carriers == {"ActionLayout", "EmbodimentConfig"}
+
+
+def test_episode_of_a_real_robot_teleop_source_round_trips() -> None:
+    raw = json.loads((FIXTURES / "Episode.json").read_text(encoding="utf-8"))
+    raw["meta"] = {"source_detail": "robot_teleop"}
+    raw["data_class"] = "internal"
+    episode = artifacts.Episode.model_validate(raw)
+    assert episode.meta.source_detail == "robot_teleop"
+    assert artifacts.Episode.model_validate_json(episode.model_dump_json()) == episode
+
+
 def test_g1_layout_declares_only_base_height_constant() -> None:
     raw = yaml.safe_load((ROOT / "configs/embodiments/g1.yaml").read_text(encoding="utf-8"))
     layout = artifacts.ActionLayout.model_validate(raw["action_layout"])

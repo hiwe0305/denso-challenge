@@ -74,7 +74,7 @@ Hiện trạng, đọc code ngày 31/12/2026 ở `05ace607`:
 - [x] 1. Viết story (file này)
 - [ ] 2. PR hợp đồng, nhánh `DA-56-contract` (AC 1)
   - [ ] 2.1 Mở issue "Contract change: …" nêu hai trường và lý do
-  - [ ] 2.2 `unit`, `source_detail`, schema JSON, file mẫu, test tương thích
+  - [x] 2.2 `unit`, `source_detail`, schema JSON, file mẫu, test tương thích
 - [ ] 3. Pipeline theo cấu hình robot (AC 2–6)
   - [ ] 3.1 `toy_wheeled_hand.yaml`, đơn vị cho `g1.yaml`, bộ sinh dataset mẫu trong test
   - [ ] 3.2 Bộ đọc và ghi LeRobot theo layout và `columns`

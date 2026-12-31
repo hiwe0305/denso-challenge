@@ -11,7 +11,8 @@
                 "teleop_keyboard",
                 "teleop_pico",
                 "planner_wbc",
-                "planner_amo"
+                "planner_amo",
+                "robot_teleop"
               ],
               "type": "string"
             },
