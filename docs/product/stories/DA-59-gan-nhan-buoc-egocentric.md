@@ -39,7 +39,7 @@ Story xong khi **có số đo trên tập đáp án do người gán**, kể c�
   - [x] 1.2 Chọn 100 clip, chia 20 và 80, sinh bảng trống
 - [ ] 2. Hai người gán, chốt chỗ khác nhau, tính đồng thuận (AC 3)
 - [x] 3. Cắt đoạn: tỉ lệ theo task, bằng chứng độc lập, đo lệch (AC 4)
-- [ ] 4. Gán nhãn, kiểm nhãn, chia luồng (AC 2, 9)
+- [x] 4. Gán nhãn, kiểm nhãn, chia luồng (AC 2, 9)
 - [ ] 5. Bộ chấm, nhãn sai cố ý, cổng và lùi tự động (AC 5–8)
 - [ ] 6. Vòng thử model trên 20 clip chỉnh; Hiếu chạy GPU từ RunPlan
 - [ ] 7. Khóa cấu hình, chấm một lần trên 80 clip, viết kết quả (AC 10)
