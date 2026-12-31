@@ -139,7 +139,7 @@ def test_tuning_clips_can_be_scored_without_using_an_attempt(
              "--config", str(config_path)]
     call("run", str(tray_work), *given, "--labeler", "x", "--checker", "x")
     told = call("score", str(tray_work), *given, "--checker", "x", "--part", "tune")
-    assert "tuning clips: opens nothing" in told and "second source" in told
+    assert "tuning clips: opens nothing" in told and "second source, found in 100% of clips" in told
     assert not (store / "labels" / "gate").exists()
 
 

@@ -5,16 +5,16 @@
                        reviewed  a person settled it
                        pending   waits for a person; a reader of the file skips it
     step_labels.json   the record of the run: raw answers, the check, the conditions that failed
-    step_review.json   the steps as a person settled them; while it exists no run writes
-                       steps.parquet
+    step_review.json   the steps as a person settled them; while it exists steps.parquet is
+                       made from it, never from a run
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast, get_args
+from typing import Any, Literal, cast, get_args
 
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
@@ -55,6 +55,12 @@ def failed_conditions(*, mode: Mode, asked: Asked, verdict: Verdict, gap_s: floa
     held = {"mode": mode == "auto", "sure": asked.sure and known, "checker": verdict == "correct",
             "boundary": gap_s <= max_gap_s, "order": in_order, "qa": qa_ok}
     return [name for name in CONDITIONS if not held[name]]
+
+
+def to_steps(record: Mapping[str, Any]) -> list[Step]:
+    """The steps of a run's record."""
+    return [Step(s["start"], s["end"], s["label"]["verb"], s["sentence"] or "unknown step",
+                 "model", "pending" if s["failed"] else "auto") for s in record["steps"]]
 
 
 def write_steps(path: Path, steps: Sequence[Step], fps: float) -> None:

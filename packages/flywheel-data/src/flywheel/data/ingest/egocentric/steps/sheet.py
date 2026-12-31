@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import csv
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import astuple, dataclass
 from pathlib import Path
 
@@ -22,7 +22,8 @@ from flywheel.data.ingest.egocentric.steps.vocab import FIELDS, NOT_APPLICABLE, 
 
 COLUMNS = ("episode_id", "task", "frames", "fps", "objects", "step", "start_frame", *FIELDS,
            "release_frame")
-REVIEW_COLUMNS = ("note", "seen")  # of a review sheet: why a step is open, and the person's mark
+# Of a review sheet: why a step is open, the person's mark, and which export it belongs to.
+REVIEW_COLUMNS = ("note", "seen", "export")
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,8 @@ def choose(ids: Sequence[str], tune: int, score: int, seed: int) -> dict[str, st
 
 
 def write_sheet(path: Path, clips: Sequence[Clip | SheetClip], vocab: Vocab,
-                blank_steps: int, notes: Mapping[str, Sequence[str]] | None = None) -> None:
+                blank_steps: int, notes: Mapping[str, Sequence[str]] | None = None,
+                export: str = "") -> None:
     """`notes` (per clip, one per step) makes it a review sheet with REVIEW_COLUMNS."""
     columns = COLUMNS if notes is None else (*COLUMNS, *REVIEW_COLUMNS)
     rows = []
@@ -75,6 +77,8 @@ def write_sheet(path: Path, clips: Sequence[Clip | SheetClip], vocab: Vocab,
             row = dict.fromkeys(columns, "")
             row.update(episode_id=clip.episode_id, task=clip.task, frames=str(clip.frames),
                        fps=f"{clip.fps:g}", objects="|".join(clip.objects), step=str(i + 1))
+            if notes is not None:
+                row["export"] = export
             if i < len(steps):
                 row.update(zip(FIELDS, astuple(steps[i].label)))
                 row["start_frame"] = str(steps[i].start)
@@ -89,21 +93,24 @@ def write_sheet(path: Path, clips: Sequence[Clip | SheetClip], vocab: Vocab,
         writer.writerows(rows)
 
 
-def seen_clips(path: Path) -> set[str]:
-    """The clips a person marked in `seen`, on any of their rows."""
+def seen_clips(path: Path) -> dict[str, str]:
+    """The clips a person marked in `seen`, on any of their rows, with their export."""
     with path.open(newline="", encoding="utf-8-sig") as handle:
-        return {row["episode_id"].strip() for row in csv.DictReader(handle)
+        return {row["episode_id"].strip(): (row.get("export") or "").strip()
+                for row in csv.DictReader(handle)
                 if (row.get("seen") or "").strip()}
 
 
-def read_sheet(path: Path, vocab: Vocab) -> dict[str, SheetClip]:
-    """Every clip of the sheet. A row with no answer at all is a spare one."""
+def read_sheet(path: Path, vocab: Vocab,
+               only: Collection[str] | None = None) -> dict[str, SheetClip]:
+    """Every clip of the sheet, or those of `only`. A row with no answer at all is a spare one."""
     with path.open(newline="", encoding="utf-8-sig") as handle:
         reader = csv.DictReader(handle)
         if missing := [c for c in COLUMNS if c not in (reader.fieldnames or ())]:
             raise ValueError(f"{path}: no column {', '.join(missing)}")
         rows = [(n, {k: (row[k] or "").strip() for k in COLUMNS})
-                for n, row in enumerate(reader, start=2)]
+                for n, row in enumerate(reader, start=2)
+                if only is None or (row["episode_id"] or "").strip() in only]
     clips: dict[str, Clip] = {}
     steps: dict[str, list[SheetStep]] = {}
     releases: dict[str, int] = {}

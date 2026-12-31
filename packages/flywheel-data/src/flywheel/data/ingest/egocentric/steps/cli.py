@@ -40,6 +40,7 @@ from flywheel.data.ingest.egocentric.steps.gate import (
     next_attempt,
     read_audits,
     read_reports,
+    report_for,
 )
 from flywheel.data.ingest.egocentric.steps.run import label_work, read_record, tuning_for
 from flywheel.data.ingest.egocentric.steps.score import (
@@ -261,8 +262,11 @@ def score(
     say(f"{task}, {title}, {labels['clips']} clips, {labels['steps']} steps")
     say(f"  cut: mean tIoU {labels['tiou']:.3f}, fixed fractions "
         + ("none" if fixed is None else f"{fixed:.3f}"))
-    if labels["second_tiou"] is not None:
-        say(f"  second source: mean tIoU {labels['second_tiou']:.3f},"
+    if labels["second_tiou"] is None:
+        say("  second source: found in no clip, so no step can be accepted")
+    else:
+        say(f"  second source, found in {labels['second_found']:.0%} of clips: mean tIoU"
+            f" {labels['second_tiou']:.3f},"
             f" {labels['second_within_share']:.0%} of its starts within {cfg.gate.within_s:g} s")
     say(f"  {labels['seconds_per_step']:.1f} s per step")
     say(f"  labels: {labels['accepted_right']}/{labels['accepted']} accepted steps right, 95 %"
@@ -295,9 +299,9 @@ def _modes(tasks: set[str], cfg: StepsConfig, mark: str) -> dict[str, Mode]:
     audits = read_audits(_labels() / "audits.jsonl")
     out = {}
     for name in sorted(tasks):
-        reports = read_reports(_labels() / "gate", name)
+        report = report_for(read_reports(_labels() / "gate", name), mark)
         out[name] = allowed_mode(name, cfg.modes.get(name, "shadow"),
-                                 reports[-1] if reports else None, mark, audits, cfg.audit)
+                                 report, mark, audits, cfg.audit)
     return out
 
 

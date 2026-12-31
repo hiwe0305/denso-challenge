@@ -1,8 +1,9 @@
 """When a task may run above `shadow`, and when it falls back (design 5.5, 6.2).
 
 A gate report is bound to a fingerprint of everything that changes an answer: vocabulary,
-prompts, models, the settings of the cut and the questions, the gate values, QA's thresholds
-and the tuning answers. Change one and the report no longer opens anything.
+prompts, models, the settings of the cut and the questions, the gate and audit values, the
+rules of QA and segments, and the tuning answers. Change one and the report no longer
+opens anything.
 """
 
 from __future__ import annotations
@@ -59,6 +60,13 @@ def read_reports(folder: Path, task: str) -> list[GateReport]:
     return sorted((r for r in found if r.task == task), key=lambda r: r.attempt)
 
 
+def report_for(reports: Sequence[GateReport], now: str) -> GateReport | None:
+    """The score of the present settings, else the last one, for the refusal to name why."""
+    same = [r for r in reports if r.fingerprint == now]
+    found = same or reports
+    return found[-1] if found else None
+
+
 def next_attempt(earlier: Sequence[GateReport], clip_ids: Sequence[str], now: str) -> int:
     """One score per locked setting: a second try with the same one would only draw again.
     From the third score on, the scoring clips must hold some no earlier score saw
@@ -88,7 +96,9 @@ def fingerprint(vocab: Vocab, cfg: StepsConfig, ego: EgoConfig, answers_sha: str
              "ask": asdict(cfg.ask), "labeler": asdict(cfg.labeler),
              "checker": asdict(cfg.checker), "max_side": cfg.max_image_side_px,
              "gate": asdict(cfg.gate),
-             "qa": {name: asdict(rule) for name, rule in ego.qa.items()}, "answers": answers_sha}
+             "audit": asdict(cfg.audit),
+             "qa": {name: asdict(rule) for name, rule in ego.qa.items()},
+             "segment": asdict(ego.segment), "answers": answers_sha}
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
