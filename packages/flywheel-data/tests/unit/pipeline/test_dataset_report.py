@@ -11,7 +11,7 @@ from flywheel.data.config import QAConfig
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.qa.checks import run_qa
 from flywheel.data.release.report import DatasetSummary, dataset_report, render_html, summarize
-from qa_data import FPS, clean_frames, episode_of, lineage_of
+from qa_data import FPS, TRAY_TASK, clean_frames, episode_of, lineage_of
 
 Batch = tuple[list[Episode], list[QAReport], dict[str, EpisodeFrames], dict[str, int | None]]
 
@@ -24,6 +24,8 @@ def batch(qa_config: QAConfig) -> Batch:
     jumped = frames["ep_s1"].action.copy()
     jumped[10:, 20] = 0.3
     frames["ep_s1"] = dataclasses.replace(frames["ep_s1"], action=jumped, states=jumped[:, :32])
+    for e in s1:
+        frames[e.episode_id] = dataclasses.replace(frames[e.episode_id], task=TRAY_TASK)
     frames["ep_p2"] = dataclasses.replace(frames["ep_p2"], task="")
     seeds: dict[str, int | None] = {"ep_s0": 5, "ep_s1": 6}
     reports = [
