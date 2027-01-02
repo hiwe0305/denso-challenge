@@ -46,7 +46,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast, get_args
 
 from flywheel.contracts.artifacts import Episode, EpisodeMetadata
-from flywheel.data.config import Embodiment, store_root
+from flywheel.data.config import Embodiment, load_embodiment, store_root
 from flywheel.data.ingest.lerobot import (
     EpisodeFrames,
     IndexFinding,
@@ -373,3 +373,12 @@ def load_source(text: str) -> SourceRecord:
     }
     data["index_findings"] = tuple(IndexFinding(**f) for f in data["index_findings"])
     return SourceRecord(**data)
+
+
+def load_robot(layout: Path, source: SourceRecord) -> Embodiment:
+    """The embodiment file given to a command, if it is the robot the source was ingested as."""
+    robot = load_embodiment(layout)
+    if robot.embodiment_id != source.embodiment_id:
+        raise ValueError(f"{source.source_id} was ingested as {source.embodiment_id}, but {layout}"
+                         f" is {robot.embodiment_id}; give its file with --layout")
+    return robot

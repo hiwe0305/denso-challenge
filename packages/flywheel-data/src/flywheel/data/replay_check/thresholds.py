@@ -36,10 +36,13 @@ from flywheel.data.config import (
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.replay_check.dynamic import ReplayOutcome
 from flywheel.data.replay_check.kinematic import (
+    ANGLE,
+    Joint,
     correlations,
-    joint_dims,
+    joints_of,
     past_limits,
     spread_ratios,
+    tolerance_key,
 )
 
 REPLAY_YAML = Path("configs/data/replay.yaml")
@@ -69,6 +72,8 @@ KINEMATIC_KEYS = (
 )
 DYNAMIC_KEYS = ("quantile", "state_error", "hand_event_offset_steps")
 ARRAYS = ("action", "states")
+# Only a robot with a joint in metres (a lift) has these two.
+METRES = ("action_m", "states_m")
 
 
 @dataclass(frozen=True)
@@ -76,12 +81,12 @@ class ReplayThresholds:
     """What a kinematic or dynamic replay may show before it is an issue.
 
     Kinematic: `timestamp_tolerance_frames` |timestamp * fps - frame_index|;
-    `limit_tolerance[array]` rad past a joint limit of the action layout, per
-    array (action, states); `unit_ratio[group]` std(action) / std(state) of one
-    joint; `mapping_correlation[dim]` the lowest correlation of a joint's action
-    with its state, at most MAPPING_CEILING (a joint without an entry is not
-    checked); `min_std` the spread a joint needs, in both arrays, for the last
-    two to apply.
+    `limit_tolerance[array]` rad past a joint limit of the action layout, per array
+    (action, states), and `[array + "_m"]` metres for a joint in metres;
+    `unit_ratio[group]` std(action) / std(state) of one joint;
+    `mapping_correlation[dim]` the lowest correlation of a joint's action with its
+    state, at most MAPPING_CEILING (a joint without an entry is not checked); `min_std`
+    the spread a joint needs, in both arrays, for the last two to apply.
     Dynamic: `state_error[group]` largest |replayed - recorded| state, rad;
     `hand_event_offset_steps` |replayed - recorded| step of a hand closing.
     """
@@ -109,7 +114,8 @@ def load_thresholds(path: Path = REPLAY_YAML) -> ReplayThresholds:
     _exact_keys(dyn, DYNAMIC_KEYS, "dynamic")
     _text(data["calibration"], "calibration")
     limits = _numbers(kin["limit_tolerance"], "kinematic.limit_tolerance")
-    _exact_keys(dict(limits), ARRAYS, "kinematic.limit_tolerance")
+    metres = METRES if any(k in limits for k in METRES) else ()
+    _exact_keys(dict(limits), (*ARRAYS, *metres), "kinematic.limit_tolerance")
     digest = hashlib.sha256(raw).hexdigest()[:12]
     return ReplayThresholds(
         version=f"{_text(data['version'], 'version')}@{digest}",
@@ -141,23 +147,39 @@ def _quantile(value: Any, where: str) -> float:
     return q
 
 
+def check_fits(
+    th: ReplayThresholds, layout: ActionLayout, state: ActionLayout | None
+) -> None:
+    """Refuse thresholds calibrated on another robot: what they name and this one lacks
+    would go unchecked without a word."""
+    known = {j.name for j in joints_of(layout, state, len(layout.dimensions))}
+    if strange := [n for n in th.mapping_correlation if n not in known]:
+        raise ConfigError(f"thresholds {th.version} name {strange[0]}, not a joint of this robot;"
+                          " calibrate them on this robot")
+
+
 def calibrate(
-    outcomes: Sequence[ReplayOutcome],
+    outcomes: Sequence[ReplayOutcome] | None,
     quantile: float = 0.99,
     *,
     frames: Sequence[EpisodeFrames],
     layout: ActionLayout,
+    state: ActionLayout | None = None,
     kinematic_quantile: float = 1.0,
 ) -> ReplayThresholds:
     """Thresholds from clean episodes: dynamic ones at `quantile` of the outcomes whose
-    replay succeeded, kinematic ones at `kinematic_quantile` of `frames`."""
-    passed = [o for o in outcomes if o.success]
-    if not passed or not frames:
+    replay succeeded, kinematic ones at `kinematic_quantile` of `frames`.
+
+    Without `outcomes` - a robot no simulator replays - the dynamic part stays empty and
+    only kinematic reports can be made with the result.
+    """
+    passed = [o for o in outcomes or () if o.success]
+    if (outcomes is not None and not passed) or not frames:
         raise ValueError("calibration needs successful replays and clean frames")
     groups = sorted({g for o in passed for g in o.state_error_by_group})
     offsets = [abs(o.hand_event_offset_steps) for o in passed
                if o.hand_event_offset_steps is not None]
-    kin = _kinematic(frames, layout, kinematic_quantile)
+    kin = _kinematic(frames, layout, state, kinematic_quantile)
     return ReplayThresholds(
         version=f"{VERSION}@uncommitted",
         kinematic_quantile=kinematic_quantile,
@@ -175,32 +197,38 @@ def calibrate(
 
 
 def _kinematic(
-    frames: Sequence[EpisodeFrames], layout: ActionLayout, q: float
+    frames: Sequence[EpisodeFrames], layout: ActionLayout, state: ActionLayout | None, q: float
 ) -> dict[str, Any]:
-    dims = joint_dims(layout, frames[0].states.shape[1])
-    group = {i: layout.dimensions[i].group for i in dims}
+    joints = joints_of(layout, state, frames[0].states.shape[1])
+    by_unit: dict[str, list[Joint]] = {ANGLE: []}
+    for j in joints:
+        by_unit.setdefault(j.unit, []).append(j)
     limit = {
-        array: max(LIMIT_FLOOR, _q([float(past_limits(getattr(f, array), layout, dims).max())
-                                    for f in frames], q))
+        tolerance_key(array, unit): max(
+            LIMIT_FLOOR,
+            _q([float(past_limits(f, of_unit, array).max(initial=0.0)) for f in frames], q),
+        )
+        for unit, of_unit in by_unit.items()
         for array in ARRAYS
     }
+    group = {j.name: j.group for j in joints}
     ratios: dict[str, list[float]] = {}
-    corr: dict[int, list[float]] = {}
+    corr: dict[str, list[float]] = {}
     for f in frames:
         by_group: dict[str, float] = {}
-        for i, r in spread_ratios(f, dims, MIN_STD).items():
-            by_group[group[i]] = max(by_group.get(group[i], 0.0), r)
+        for name, r in spread_ratios(f, by_unit[ANGLE], MIN_STD).items():
+            by_group[group[name]] = max(by_group.get(group[name], 0.0), r)
         for g, r in by_group.items():
             ratios.setdefault(g, []).append(r)
-        for i, c in correlations(f, dims, MIN_STD).items():
-            corr.setdefault(i, []).append(c)
+        for name, c in correlations(f, joints, MIN_STD).items():
+            corr.setdefault(name, []).append(c)
     return {
         "limit_tolerance": limit,
         "unit_ratio": {g: _q(v, q) for g, v in ratios.items()},
         "mapping_correlation": {
-            layout.dimensions[i].name: min(_q(v, 1.0 - q), MAPPING_CEILING)
-            for i, v in sorted(corr.items())
-            if len(v) >= MIN_EPISODES
+            j.name: min(_q(corr[j.name], 1.0 - q), MAPPING_CEILING)
+            for j in joints
+            if len(corr.get(j.name, ())) >= MIN_EPISODES
         },
     }
 
