@@ -72,7 +72,8 @@ def test_without_thresholds_of_the_robot_every_episode_is_flagged_with_the_reaso
     output, reports = qa(work)
     for report in reports.values():
         assert report["decision"] == "flag" and not check(report)["passed"]
-        reason = next(r for r in report["reasons"] if r.startswith("replay_kinematic"))
+        # No D-code: nothing is known to be wrong, and the benchmark counts codes as defects.
+        reason = next(r for r in report["reasons"] if r.startswith("replay_kinematic: "))
         assert "g1_sonic_dwbc@1" in reason and "toy_wheeled_hand@1" in reason
     assert "replay_kinematic: not run" in output
     assert not (work / "qa" / "replay").exists()
@@ -133,6 +134,32 @@ def test_joints_the_replay_passes_over_are_on_the_page(work: Path) -> None:
     assert check(reports[1])["passed"]  # the flip goes unseen, so the page must say so
     notes = json.loads((work / "qa" / "summary.json").read_text())["notes"]
     assert any("arm_elbow" in n and "not checked" in n for n in notes)
+
+
+def test_groups_without_a_lag_are_on_the_page(store: Path) -> None:
+    still = toy_frames(1)
+    hand = [i for i, d in enumerate(toy().action.dimensions) if d.group == "hand"]
+    action = still.action.copy()
+    action[:, hand] = action[0, hand]
+    dataset = write_toy(store / "toy", [toy_frames(0), dataclasses.replace(still, action=action)])
+    output = invoke("ingest", dataset, "--source-detail", "robot_teleop", "--license",
+                    "internal", "--data-class", "internal", "--layout", TOY_YAML)
+    work = Path(output.split("work: ")[1].split()[0])
+    qa(work, "--replay-config", REPLAY_TOY)
+    notes = json.loads((work / "qa" / "summary.json").read_text())["notes"]
+    assert [n for n in notes if n.startswith("action_state_lag")] == [
+        "action_state_lag: not judged for hand in 1 of 2 episodes (the group hardly moves, its"
+        " state does not follow, or no clean lag is known)"]
+
+
+def test_a_robot_whose_joints_declare_no_unit_is_refused(work: Path) -> None:
+    """A distance in an unknown unit cannot be judged; the embodiment file has to say."""
+    data = yaml.safe_load(TOY_YAML.read_text())
+    for d in data["action_layout"]["dimensions"]:
+        d.pop("unit", None)
+    (work / "robot.yaml").write_text(yaml.safe_dump(data))
+    output, reports = qa(work, "--layout", work / "robot.yaml", code=2)
+    assert "unit" in output and "arm_elbow" in output and not reports
 
 
 def test_an_episode_too_short_to_judge_is_still_reported(store: Path) -> None:

@@ -351,7 +351,8 @@ def _missing_replay(name: str, cfg: QAConfig, why: str = "") -> list[Outcome]:
     if rule.when_missing == "skip":
         return []
     check = QACheck(name=name, value=1, threshold=rule.threshold, passed=False)
-    reason = f"{name} ({rule.code}): no ReplayReport for the episode"
+    # No code: nothing was found wrong, and readers of QAReports count a code as a defect.
+    reason = f"{name}: no ReplayReport for the episode"
     return [Outcome(check, "flag", f"{reason}: {why}" if why else reason)]
 
 

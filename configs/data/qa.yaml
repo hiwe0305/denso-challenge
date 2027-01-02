@@ -32,9 +32,9 @@ checks:
   # Spec 4.4 row 4: action jump above p99.9 of the teleop demos -> flag; thresholds below.
   action_jump: {code: D3, on_fail: flag}
   # DA-56: the state does not keep up with the action (design 10 D2 -> quarantine).
-  # state_frozen counts the steps a joint's state repeats exactly once its action has left;
-  # the threshold is the largest run of the clean demos named in `action_state` (97 of 99
-  # have none, 2 have one step). action_state_lag is judged per group below.
+  # state_frozen counts the steps the states of a whole group repeat exactly once its action
+  # has left. No clean demo named in `action_state` has one, nor do the 94 of psi-data
+  # HugContainer; one step is left as room. action_state_lag is judged per group below.
   state_frozen: {code: D2, threshold: 1, on_fail: quarantine}
   action_state_lag: {code: D2, on_fail: quarantine}
   # Spec 4.4 row 6: lineage incomplete -> quarantine. Design 10 has no lineage code; D6

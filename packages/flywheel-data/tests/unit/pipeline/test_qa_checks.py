@@ -220,14 +220,14 @@ def test_without_a_replay_report_the_config_decides(qa_config: QAConfig) -> None
     assert not {c.name for c in none.checks} & {"replay_dynamic", "replay_success"}  # skip
     # DA-56 AC 10: an episode nobody replayed kinematically does not pass.
     assert none.decision == "flag"
-    assert none.reasons == ["replay_kinematic (D7): no ReplayReport for the episode"]
+    assert none.reasons == ["replay_kinematic: no ReplayReport for the episode"]
 
     rules = dict(qa_config.checks)
     rules["replay_success"] = dataclasses.replace(rules["replay_success"], when_missing="flag")
     strict = dataclasses.replace(qa_config, checks=rules)
     report = qa(clean_frames(), strict, S1)
     assert report.decision == "flag"
-    assert report.reasons == ["replay_success (D8): no ReplayReport for the episode"]
+    assert report.reasons == ["replay_success: no ReplayReport for the episode"]
 
 
 def test_a_replay_report_of_another_episode_is_refused(qa_config: QAConfig) -> None:

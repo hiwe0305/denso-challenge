@@ -25,7 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -154,8 +154,8 @@ def qa(
             for group, value in thresholds.items():
                 _say(f"    {group}: {value:.6g}")
             joints = joints_of(cfg.action, cfg.state, frames[0].states.shape[1])
-            still, joint = max(longest_freeze(f, joints, cfg.min_move) for f in frames)
-            _say(f"# checks.state_frozen.threshold, largest run: {still} {joint}")
+            still, stood = max(longest_freeze(f, joints, cfg.min_move) for f in frames)
+            _say(f"# checks.state_frozen.threshold, largest run: {still} {stood}")
             lag, tolerance = calibrate_lag(
                 frames, joints, tuple(cfg.lag), cfg.max_lag, cfg.min_move, cfg.min_correlation)
             _say("# action_state.lag and lag_tolerance, frames: median and largest distance")
@@ -186,6 +186,8 @@ def qa(
         if "task_listed" in cfg.source_checks[source.source_detail] and len(declared) > 1:
             notes.append(f"{source.source_detail} declares {len(declared)} task sentences; two"
                          " of them swapped between episodes would not be found")
+        if "action_state_lag" in cfg.source_checks[source.source_detail]:
+            notes += _lag_notes(reports, tuple(cfg.lag))
         summary = summarize(
             source.source_id, episodes, reports,
             {e.episode_id: by_index[indices[e.episode_id]] for e in episodes},
@@ -353,6 +355,15 @@ def _replay_the_rest(
         replays[episode_id].append(report)
         (kept / f"{episode_id}.kinematic.json").write_text(report.model_dump_json())
     return passed_over, why
+
+
+def _lag_notes(reports: list[QAReport], groups: tuple[str, ...]) -> list[str]:
+    """Where action_state_lag judged nothing: a group missing from a report is not a good one."""
+    judged = Counter(c.name for r in reports for c in r.checks)
+    left = {g: len(reports) - judged[f"action_state_lag.{g}"] for g in groups}
+    where = ", ".join(f"{g} in {n} of {len(reports)} episodes" for g, n in left.items() if n)
+    return [f"action_state_lag: not judged for {where} (the group hardly moves, its state does"
+            " not follow, or no clean lag is known)"] if where else []
 
 
 def _read_replays(directory: Path | None) -> dict[str, list[ReplayReport]]:
