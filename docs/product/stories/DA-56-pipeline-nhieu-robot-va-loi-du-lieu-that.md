@@ -98,11 +98,11 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
 ## Nhiệm vụ
 
 - [x] 1. Viết story (file này)
-- [ ] 2. PR hợp đồng, nhánh `DA-56-contract` (AC 1)
+- [x] 2. PR hợp đồng, nhánh `DA-56-contract` (AC 1): #314, merge 2/1/2027
   - [x] 2.1 Mở issue "Contract change: …" nêu hai trường và lý do (#315)
   - [x] 2.2 `unit`, `source_detail`, schema JSON, file mẫu, test tương thích
 - [ ] 3. Pipeline theo cấu hình robot (AC 2–6)
-  - [ ] 3.1 `toy_wheeled_hand.yaml`, đơn vị cho `g1.yaml`, bộ sinh dataset mẫu trong test
+  - [x] 3.1 `toy_wheeled_hand.yaml`, đơn vị cho `g1.yaml`, bộ sinh dataset mẫu trong test
   - [ ] 3.2 Bộ đọc và ghi LeRobot theo layout và `columns`
   - [ ] 3.3 Đăng ký nguồn và `embodiment_id` theo cấu hình (AC 9)
   - [ ] 3.4 Kiểm động học theo tên và đơn vị

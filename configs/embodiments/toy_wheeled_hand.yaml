@@ -1,0 +1,49 @@
+# A robot made up for tests (DA-56): wheeled base, lift, one arm, one many-fingered hand.
+# No number here comes from a real robot. It is built to break what only holds for G1:
+# 16 action dims instead of 36, a lift in metres that has limits like a joint, and states
+# that hold the hand before the arm, so that pairing action and state by index is wrong.
+# docs/g0/data-new-robot.md (DA-56 task 6) lists what a real robot's file needs.
+
+embodiment: toy_wheeled_hand
+controller: joint_position
+embodiment_id: toy_wheeled_hand@1
+
+action_layout:
+  dimensions:
+    - {name: base.vx, group: base_velocity, masked: false, unit: m/s}
+    - {name: base.vy, group: base_velocity, masked: false, unit: m/s}
+    - {name: base.vyaw, group: base_turn, masked: false, unit: rad/s}
+    - {name: lift, group: lift, masked: false, unit: m, limit_low: 0.0, limit_high: 0.4}
+    - {name: arm_base_yaw, group: arm, masked: false, unit: rad, limit_low: -3.1, limit_high: 3.1}
+    - {name: arm_shoulder, group: arm, masked: false, unit: rad, limit_low: -1.9, limit_high: 1.9}
+    - {name: arm_elbow, group: arm, masked: false, unit: rad, limit_low: -2.4, limit_high: 2.4}
+    - {name: arm_wrist_1, group: arm, masked: false, unit: rad, limit_low: -3.1, limit_high: 3.1}
+    - {name: arm_wrist_2, group: arm, masked: false, unit: rad, limit_low: -1.8, limit_high: 1.8}
+    - {name: arm_wrist_3, group: arm, masked: false, unit: rad, limit_low: -3.1, limit_high: 3.1}
+    - {name: hand_thumb_rotate, group: hand, masked: false, unit: rad, limit_low: 0.0, limit_high: 1.6}
+    - {name: hand_thumb_bend, group: hand, masked: false, unit: rad, limit_low: 0.0, limit_high: 1.6}
+    - {name: hand_index, group: hand, masked: false, unit: rad, limit_low: 0.0, limit_high: 1.6}
+    - {name: hand_middle, group: hand, masked: false, unit: rad, limit_low: 0.0, limit_high: 1.6}
+    - {name: hand_ring, group: hand, masked: false, unit: rad, limit_low: 0.0, limit_high: 1.6}
+    - {name: hand_little, group: hand, masked: false, unit: rad, limit_low: 0.0, limit_high: 1.6}
+
+state_layout:
+  dimensions:
+    - {name: base.x, group: base_pose, masked: false, unit: m}
+    - {name: base.y, group: base_pose, masked: false, unit: m}
+    - {name: base.yaw, group: base_pose, masked: false, unit: rad}
+    - {name: lift, group: lift, masked: false, unit: m}
+    - {name: hand_thumb_rotate, group: hand, masked: false, unit: rad}
+    - {name: hand_thumb_bend, group: hand, masked: false, unit: rad}
+    - {name: hand_index, group: hand, masked: false, unit: rad}
+    - {name: hand_middle, group: hand, masked: false, unit: rad}
+    - {name: hand_ring, group: hand, masked: false, unit: rad}
+    - {name: hand_little, group: hand, masked: false, unit: rad}
+    - {name: arm_base_yaw, group: arm, masked: false, unit: rad}
+    - {name: arm_shoulder, group: arm, masked: false, unit: rad}
+    - {name: arm_elbow, group: arm, masked: false, unit: rad}
+    - {name: arm_wrist_1, group: arm, masked: false, unit: rad}
+    - {name: arm_wrist_2, group: arm, masked: false, unit: rad}
+    - {name: arm_wrist_3, group: arm, masked: false, unit: rad}
+
+columns: {states: observation.state, action: action}
