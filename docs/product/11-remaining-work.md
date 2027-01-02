@@ -88,9 +88,9 @@ Chưa có story. Hiếu quyết việc nào đáng làm.
 - [x] **F1. Merge các nhánh còn mở**: #319 (DA-56 nhiệm vụ 4) và #320 (story DA-57, DA-58).
 - [x] **F2. Sửa `check_links`** báo nhầm hai liên kết trong prompt của Console.
 - [x] **F3. Sửa test Console chập chờn** khi máy tải nặng.
-- [ ] **F4. Quyết nhánh `chore-console-chat-sandbox-wip`**: làm tiếp hay bỏ. Nhánh chưa merge được: import hỏng, 27 lỗi mypy, chưa có test.
-- [ ] **F5. Xóa nhánh và worktree đã merge**, sau khi Hiếu đồng ý danh sách.
-- [ ] **F6. Tách mã dùng chung ra khỏi `conftest.py`.** 17 file test của Console và làn Đánh giá import thẳng từ `conftest`, nên chạy chung hai thư mục có thể lỗi import (ví dụ `unit/diagnosis` với `unit/scorer`). Chạy cả bộ trên CI vẫn qua.
+- [x] **F4. Quyết nhánh `chore-console-chat-sandbox-wip`**: Hiếu chốt ngày 2/1/2027 là để nguyên, chưa làm tiếp và không xóa. Nhánh chưa merge được: import hỏng, 27 lỗi mypy, chưa có test.
+- [x] **F5. Xóa nhánh và worktree đã merge** (2/1/2027): 5 worktree và 142 nhánh. Gói khôi phục nằm ở `fwdata/repo-cleanup-2027-01-02/` trên máy chạy, không có trong git.
+- [x] **F6. Tách mã dùng chung ra khỏi `conftest.py`.** 17 file test của Console và làn Đánh giá nay lấy từ `helpers_*.py`; `unit/diagnosis` và `unit/scorer` chạy chung được. `tests/repo/test_no_conftest_import.py` chặn việc import từ `conftest` quay lại.
 
 ## Thứ tự đề xuất
 
