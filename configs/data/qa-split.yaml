@@ -4,6 +4,8 @@
 # confirmed by Hiếu the same day. The scoring half is opened once, after the thresholds are
 # committed; no threshold changes after that.
 version: qa-split-1
+# The thresholds the scoring half is judged by, committed before it was opened.
+locked: {qa.yaml: qa-2@0a7a3aa6e59b, replay.yaml: replay-2@090c51d4e921}
 repo: USC-PSI-Lab/psi-data
 revision: e78fb93cc28912a3031a10b8656d32d7f0a2b867
 # Seen before the rule was written (thresholds tuned or results read on them): tuning only.
@@ -16,9 +18,14 @@ order: sha256("<task>/<episode_index>")
 # The authors' data holds episodes whose states and action equal another's to the last bit.
 # A scoring episode goes when its twin is in the tuning half, or earlier in the scoring one.
 drop_twins: true
-# Three episodes of each of the 13 kinds per task, 30 of a kind in all; the seed of
+# Three episodes of each of the 13 kinds per task, 30 of a kind at most; the seed of
 # configs/data/inject.yaml is replaced by the one of the task, the rest of it stays.
+# A task left with fewer than `small_task` episodes takes two of a kind: 39 defects and the
+# untouched originals of the duplicates do not fit (found on the tuning half, where BendPick
+# keeps 41; added before the scoring half was opened).
 episodes_per_kind: 3
+small_task: 45
+episodes_per_kind_small: 2
 tasks:  # sha256 of simple/<task>.zip; inject_seed of the scoring half
   G1WholebodyBendHandoverTeleop-v0: {sha256: a630c8475899a9b369666fc58a4543dc1e84667d858c13e9adb69b5667b63fed, inject_seed: 5601}
   G1WholebodyBendPickAndPlaceTeleop-v0: {sha256: cbd7f323339bb7d5ac51ab4e06730a83d27e41462abfb620c603726e487ff320, inject_seed: 5602}
