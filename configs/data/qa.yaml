@@ -46,6 +46,9 @@ checks:
   # Spec 4.4 row 8: condition seed outside train. build_release refuses the whole
   # release as well; QA marks the episode so the report shows which one.
   split_seed: {code: D5, threshold: 0, on_fail: reject}
+  # Design 10 D5, DA-56: states and action equal, to the last bit, to an earlier episode of
+  # the source -> reject the later one. Near copies are not looked for.
+  duplicate_episode: {code: D5, threshold: 0, on_fail: reject}
   # Design 6.3, psi-data: video frames equal rows; every episode has its task sentence.
   video_rows_match: {code: D2, threshold: 0, on_fail: reject}
   task_instruction: {code: D6, threshold: 0, on_fail: flag}

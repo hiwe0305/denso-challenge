@@ -17,6 +17,7 @@ checks:
   replay_kinematic: {code: D7, threshold: 0, on_fail: reject, when_missing: skip}
   replay_dynamic: {code: D7, threshold: 0, on_fail: flag, when_missing: skip}
   split_seed: {code: D5, threshold: 0, on_fail: reject}
+  duplicate_episode: {code: D5, threshold: 0, on_fail: reject}
   video_rows_match: {code: D2, threshold: 0, on_fail: reject}
   task_instruction: {code: D6, threshold: 0, on_fail: flag}
   task_success: {code: D6, threshold: 0, on_fail: flag, when_missing: skip}
