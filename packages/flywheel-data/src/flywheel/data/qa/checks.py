@@ -38,7 +38,8 @@ lineage is what the episode's metadata says about itself.
 The decision is the worst action of the failed checks: reject over quarantine over
 flag over pass. Each failed check gives a reason with its code, value and
 threshold. A replay check without a ReplayReport does what its `when_missing`
-says: `skip` leaves it out of the report, `flag` fails it. An episode of fewer
+says: `skip` leaves it out of the report, `flag` fails it. `fw data qa` runs the
+kinematic replay itself, so only a robot without thresholds misses it. An episode of fewer
 than `min_frames` frames is rejected with that reason and no other check runs;
 nothing raises on data. Checks that need finite numbers are left out when
 `finite_values` has already rejected the episode.
@@ -123,11 +124,13 @@ def run_qa(
     fps: float,
     lineage: EpisodeLineage | None = None,
     first: Mapping[int, int] | None = None,
+    no_replay: str = "",
 ) -> QAReport:
     """The QAReport of one episode. `fps` is the dataset's (meta/info.json); `lineage`
     is what ingest read from the episode's flywheel block (SourceRecord.lineage); `first`
     is `first_of_each` over the episodes of the source, and without it the report holds no
-    `duplicate_episode`, since one episode cannot tell."""
+    `duplicate_episode`, since one episode cannot tell. `no_replay` says why there is no
+    kinematic replay, for the reason of the episode it flags."""
     reports = [replay] if isinstance(replay, ReplayReport) else list(replay or [])
     for report in reports:
         if report.episode_id != episode.episode_id:
@@ -142,7 +145,7 @@ def run_qa(
     source = episode.meta.source_detail or episode.source_kind
     if source not in cfg.source_checks:
         raise ValueError(f"qa.yaml has no source_checks for {source!r}")
-    outcomes = _common(frames, episode, reports, cfg, fps, lineage, source)
+    outcomes = _common(frames, episode, reports, cfg, fps, lineage, source, no_replay)
     if first is not None:
         original = first[frames.episode_index]
         outcomes.append(_judge("duplicate_episode", int(original != frames.episode_index), cfg,
@@ -257,6 +260,7 @@ def _common(
     fps: float,
     lineage: EpisodeLineage | None,
     source: str,
+    no_replay: str,
 ) -> list[Outcome]:
     rows = len(frames.timestamp)
     arrays = (frames.timestamp, frames.states, frames.action)
@@ -293,7 +297,7 @@ def _common(
             codes = sorted({i.code for r in of_mode for i in r.issues})
             outcomes.append(_judge(name, issues, cfg, detail=", ".join(codes)))
         else:
-            outcomes += _missing_replay(name, cfg)
+            outcomes += _missing_replay(name, cfg, no_replay if mode == "kinematic" else "")
     if lineage is not None and lineage.seed is not None:
         start, stop = cfg.train_seeds
         outside = not start <= lineage.seed < stop
@@ -342,12 +346,13 @@ def _lag_checks(frames: EpisodeFrames, cfg: QAConfig) -> list[Outcome]:
     return outcomes
 
 
-def _missing_replay(name: str, cfg: QAConfig) -> list[Outcome]:
+def _missing_replay(name: str, cfg: QAConfig, why: str = "") -> list[Outcome]:
     rule = cfg.checks[name]
     if rule.when_missing == "skip":
         return []
     check = QACheck(name=name, value=1, threshold=rule.threshold, passed=False)
-    return [Outcome(check, "flag", f"{name} ({rule.code}): no ReplayReport for the episode")]
+    reason = f"{name} ({rule.code}): no ReplayReport for the episode"
+    return [Outcome(check, "flag", f"{reason}: {why}" if why else reason)]
 
 
 def _judge(

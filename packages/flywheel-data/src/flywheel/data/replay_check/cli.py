@@ -9,7 +9,8 @@
                configs/data/replay.yaml (AC 3) and prints its version@hash.
     reports    one ReplayReport per episode and mode of a source `fw data ingest`
                registered: <out>/<episode_id>.kinematic.json, and .dynamic.json when
-               --outcomes is given. `fw data qa <work> --replay <out>` reads them
+               --outcomes is given. `fw data qa <work> --replay <out>` reads them, and
+               runs the kinematic ones it is not given
                (AC 4): a kinematic issue rejects, a dynamic one flags (qa.yaml).
 
 Every command is one job with its estimated and measured LedgerEntry
@@ -31,7 +32,7 @@ from flywheel.data.ingest.lerobot import iter_episodes, read_info
 from flywheel.data.ingest.sources import load_robot, load_source
 from flywheel.data.ledger import job_ledger
 from flywheel.data.replay_check.dynamic import read_outcomes, report_from_outcome
-from flywheel.data.replay_check.kinematic import check_kinematic, unchecked
+from flywheel.data.replay_check.run import kinematic_reports
 from flywheel.data.replay_check.thresholds import (
     REPLAY_YAML,
     check_fits,
@@ -181,22 +182,19 @@ def reports(
             job.notes.append(f"refused: {error}")
             _refuse(str(error))
         fps = float(read_info(dataset)["fps"])
-        passed_over: dict[str, dict[str, None]] = {}  # reason -> names, in order
         by_index = read_outcomes(outcomes) if outcomes else {}
         ids = {index: episode_id for episode_id, index in indices.items()}
         out.mkdir(parents=True, exist_ok=True)
+        kinematic, passed_over = kinematic_reports(
+            ((ids[f.episode_index], f) for f in iter_episodes(dataset, robot)), robot, th, fps=fps)
         codes: Counter[str] = Counter()
         flagged = {"kinematic": 0, "dynamic": 0}
         unreplayed = 0
-        for frames in iter_episodes(dataset, robot):
-            episode_id = ids[frames.episode_index]
-            for reason, names in unchecked(robot.action, robot.state, frames.states.shape[1],
-                                           th).items():
-                passed_over.setdefault(reason, {}).update(dict.fromkeys(names))
-            built = [check_kinematic(frames, robot.action, th, episode_id=episode_id, fps=fps,
-                                     state=robot.state)]
-            if frames.episode_index in by_index:
-                built.append(report_from_outcome(episode_id, by_index[frames.episode_index], th))
+        for episode_id, report in kinematic.items():
+            built = [report]
+            index = indices[episode_id]
+            if index in by_index:
+                built.append(report_from_outcome(episode_id, by_index[index], th))
             elif outcomes:
                 unreplayed += 1
             for report in built:
@@ -205,8 +203,7 @@ def reports(
                 codes.update(f"{report.mode}:{i.code}" for i in report.issues)
         summary = (f"{len(ids)} episodes, thresholds {th.version}; with issues: kinematic"
                    f" {flagged['kinematic']}, dynamic {flagged['dynamic']}; {dict(codes)}")
-        for reason, over in passed_over.items():
-            summary += f"; {reason} {', '.join(over)}: not checked"
+        summary = "; ".join([summary, *passed_over])
         job.notes.append(summary + (f"; {unreplayed} without an outcome" if unreplayed else ""))
     typer.echo(summary)
     if unreplayed:

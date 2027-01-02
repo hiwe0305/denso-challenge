@@ -21,7 +21,15 @@ from flywheel.data.qa.checks import (
     run_qa,
 )
 from numpy.typing import NDArray
-from qa_data import FPS, TASK, TRAY_TASK, clean_frames, episode_of, lineage_of
+from qa_data import (
+    FPS,
+    TASK,
+    TRAY_TASK,
+    clean_frames,
+    clean_replay,
+    episode_of,
+    lineage_of,
+)
 
 S1 = "planner_wbc"
 
@@ -29,7 +37,7 @@ S1 = "planner_wbc"
 def qa(frames: EpisodeFrames, cfg: QAConfig, source: str = "psi_data", **kw: object) -> QAReport:
     episode = episode_of(source)
     lineage = kw.pop("lineage", lineage_of() if source != "psi_data" else None)
-    replay = kw.pop("replay", None)
+    replay = kw.pop("replay", clean_replay())
     if source != "psi_data" and frames.task == TASK:
         frames = dataclasses.replace(frames, task=TRAY_TASK)
     report = run_qa(frames, episode, replay, cfg, fps=FPS, lineage=lineage)  # type: ignore[arg-type]
@@ -199,16 +207,20 @@ def test_replay_kinematic_off_rejects_dynamic_off_flags(qa_config: QAConfig) -> 
 
 def test_a_failed_dynamic_replay_only_flags(qa_config: QAConfig) -> None:
     # DA-17 AC 3, PO 4/11/2026: open-loop replay success is no quality label.
-    teleop = qa(clean_frames(), qa_config, replay=replay("dynamic", success=False))
+    failing = [clean_replay(), replay("dynamic", success=False)]
+    teleop = qa(clean_frames(), qa_config, replay=failing)
     assert (teleop.decision, failed(teleop)) == ("flag", {"task_success"})
-    generated = qa(clean_frames(), qa_config, S1, replay=replay("dynamic", success=False))
+    generated = qa(clean_frames(), qa_config, S1, replay=failing)
     assert (generated.decision, failed(generated)) == ("flag", {"replay_success"})
     assert generated.reasons[0].startswith("replay_success (D8)")
 
 
 def test_without_a_replay_report_the_config_decides(qa_config: QAConfig) -> None:
-    names = {c.name for c in qa(clean_frames(), qa_config, S1).checks}
-    assert not names & {"replay_kinematic", "replay_dynamic", "replay_success"}  # skip
+    none = qa(clean_frames(), qa_config, S1, replay=None)
+    assert not {c.name for c in none.checks} & {"replay_dynamic", "replay_success"}  # skip
+    # DA-56 AC 10: an episode nobody replayed kinematically does not pass.
+    assert none.decision == "flag"
+    assert none.reasons == ["replay_kinematic (D7): no ReplayReport for the episode"]
 
     rules = dict(qa_config.checks)
     rules["replay_success"] = dataclasses.replace(rules["replay_success"], when_missing="flag")

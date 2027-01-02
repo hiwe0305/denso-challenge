@@ -14,6 +14,7 @@ from toy_data import G1_YAML, REPO, SPLITS, TOY_YAML, toy, toy_frames, write_toy
 from typer.testing import CliRunner
 
 QA_TOY = REPO / "configs" / "data" / "qa-toy_wheeled_hand.yaml"
+REPLAY_TOY = QA_TOY.with_name("replay-toy_wheeled_hand.yaml")
 TELEOP = ["--source-detail", "robot_teleop", "--license", "internal"]
 
 
@@ -68,7 +69,7 @@ def test_the_four_commands_on_another_robot(dataset: Path, store: Path) -> None:
     work = Path(output.split("work: ")[1].split()[0])
     config = ["--config", QA_TOY, "--split-plan", SPLITS]
     assert "{'pass': 3, 'flag': 0, 'quarantine': 0, 'reject': 0}" in run(
-        "qa", work, *config, "--layout", TOY_YAML)
+        "qa", work, *config, "--layout", TOY_YAML, "--replay-config", REPLAY_TOY)
     run("release", work, "--name", "toy", "--split-plan", SPLITS)
     release = json.loads((store / "releases" / "toy" / "release.json").read_text())
     assert release["embodiment_id"] == "toy_wheeled_hand@1"

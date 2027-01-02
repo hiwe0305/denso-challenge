@@ -15,6 +15,7 @@ from toy_data import REPO, SPLITS, TOY_YAML, toy_frames, write_toy
 from typer.testing import CliRunner
 
 QA_TOY = REPO / "configs" / "data" / "qa-toy_wheeled_hand.yaml"
+REPLAY_TOY = QA_TOY.with_name("replay-toy_wheeled_hand.yaml")
 
 
 def copy_as(frames: EpisodeFrames, index: int, **changes: object) -> EpisodeFrames:
@@ -71,7 +72,8 @@ def test_qa_keeps_the_first_and_rejects_the_copy(store: Path) -> None:
     output = run("ingest", dataset, "--source-detail", "robot_teleop", "--license", "internal",
                  "--data-class", "internal", "--layout", TOY_YAML)
     work = Path(output.split("work: ")[1].split()[0])
-    run("qa", work, "--config", QA_TOY, "--layout", TOY_YAML, "--split-plan", SPLITS)
+    run("qa", work, "--config", QA_TOY, "--layout", TOY_YAML, "--split-plan", SPLITS,
+        "--replay-config", REPLAY_TOY)
     ids = {i: e for e, i in json.loads((work / "episode_index.json").read_text()).items()}
     reports = {r["episode_id"]: r for r in map(
         json.loads, (work / "qa" / "reports.jsonl").read_text().splitlines())}

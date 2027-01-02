@@ -41,7 +41,9 @@ checks:
   # (wrong labels) is the nearest. Fields per source in lineage_required.
   lineage: {code: D6, threshold: 0, on_fail: quarantine}
   # Spec 4.4 row 7 (v10.4), design 6.3: kinematic replay off -> reject, dynamic -> flag.
-  replay_kinematic: {code: D7, threshold: 0, on_fail: reject, when_missing: skip}
+  # DA-56: `fw data qa` runs the kinematic one itself; when it cannot, the episode is
+  # flagged with the reason. The dynamic one needs a simulator and stays optional.
+  replay_kinematic: {code: D7, threshold: 0, on_fail: reject, when_missing: flag}
   replay_dynamic: {code: D7, threshold: 0, on_fail: flag, when_missing: skip}
   # Spec 4.4 row 8: condition seed outside train. build_release refuses the whole
   # release as well; QA marks the episode so the report shows which one.

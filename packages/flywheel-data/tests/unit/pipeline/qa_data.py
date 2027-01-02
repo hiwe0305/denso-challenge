@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 
 import numpy as np
-from flywheel.contracts.artifacts import Episode
+from flywheel.contracts.artifacts import Episode, ReplayReport
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.ingest.sources import EpisodeLineage
 
@@ -116,6 +116,11 @@ def episode_of(
         fields["parent_id"] = "ep_parent"
     fields.update(update)
     return Episode.model_validate({**base.model_dump(), **fields, "meta": fields["meta"]})
+
+
+def clean_replay(episode_id: str = "ep_1") -> ReplayReport:
+    """The kinematic ReplayReport `fw data qa` makes of an episode with nothing off."""
+    return ReplayReport(episode_id=episode_id, mode="kinematic", issues=[])
 
 
 def lineage_of(seed: int | None = 7, version: str | None = "p-1") -> EpisodeLineage:
