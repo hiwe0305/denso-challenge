@@ -12,11 +12,14 @@ import pytest
 import yaml
 from flywheel.contracts.artifacts import ActionLayout, DefectManifest
 from flywheel.data.inject.applied import defect_applied
-from flywheel.data.inject.data_defects import ANGLE_ACTION_DIMS, JOINT_ACTION_DIMS, EpisodeData
+from flywheel.data.inject.data_defects import EpisodeData
 from flywheel.data.inject.dataset import create_defect_dataset
 
 REPO = Path(__file__).resolve().parents[5]
 G1_YAML = REPO / "configs/embodiments/g1.yaml"
+# Design 9.2, in numbers: the G1 action dims that are joints, and those that are angles.
+JOINT_ACTION_DIMS = tuple(range(31))
+ANGLE_ACTION_DIMS = (*JOINT_ACTION_DIMS, 35)
 
 
 @pytest.fixture(scope="module")

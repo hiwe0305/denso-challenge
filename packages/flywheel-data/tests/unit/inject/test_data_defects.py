@@ -10,14 +10,15 @@ from flywheel.contracts.artifacts import ActionDimension, ActionLayout
 from flywheel.data.inject.applied import defect_applied
 from flywheel.data.inject.config import DataDefectConfig, InjectConfig, load_inject_config
 from flywheel.data.inject.data_defects import (
-    ANGLE_ACTION_DIMS,
-    JOINT_ACTION_DIMS,
     DataDefectInjector,
     EpisodeData,
     NotApplicable,
 )
 
 REPO = Path(__file__).resolve().parents[5]
+# Design 9.2, in numbers: the G1 action dims that are joints, and those that are angles.
+JOINT_ACTION_DIMS = tuple(range(31))
+ANGLE_ACTION_DIMS = (*JOINT_ACTION_DIMS, 35)
 
 
 def _make_dummy_episode() -> EpisodeData:
@@ -257,6 +258,7 @@ def _layout() -> ActionLayout:
                 name=f"a{d}",
                 group="arm" if 14 <= d <= 27 else "other",
                 masked=14 <= d <= 20,
+                unit="rad" if limited else "none",
                 limit_low=-2.0 if limited else None,
                 limit_high=2.0 if limited else None,
             )

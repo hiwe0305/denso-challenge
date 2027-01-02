@@ -243,6 +243,7 @@ def test_dataset_passes_the_layout_to_the_injector() -> None:
                 name=f"a{d}",
                 group="g",
                 masked=d < 25,
+                unit="rad" if d < 31 else "none",
                 limit_low=-1.0 if d < 31 else None,
                 limit_high=1.0 if d < 31 else None,
             )
