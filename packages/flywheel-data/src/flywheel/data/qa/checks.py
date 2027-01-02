@@ -16,7 +16,10 @@ failure belongs to, and every threshold and every action on failure comes from
     state_frozen            D2  most steps in a row a joint's state repeats exactly once
                                 its action has left (flywheel.data.qa.action_state)
     lineage                 D6  lineage fields the source needs that the episode lacks
-    replay_kinematic        D7  issues of a kinematic ReplayReport (DA-17)
+    replay_kinematic.<issue>    issues of that kind in a kinematic ReplayReport (DA-17), under
+                                the code of their cause (`codes` of qa.yaml): D2 for
+                                timestamp_offset, D3 for joint_limit and unit_deg_rad, D7
+                                for joint_mapping
     replay_dynamic          D7  issues of a dynamic ReplayReport
     split_seed              D5  1 when the condition seed lies outside the train range
     duplicate_episode       D5  1 when an earlier episode of the source has the same states
@@ -57,6 +60,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -292,7 +296,9 @@ def _common(
     for mode in ("kinematic", "dynamic"):
         name = f"replay_{mode}"
         of_mode = [r for r in reports if r.mode == mode]
-        if of_mode:
+        if of_mode and mode == "kinematic":
+            outcomes += _kinematic_checks(of_mode, cfg)
+        elif of_mode:
             issues = sum(len(r.issues) for r in of_mode)
             codes = sorted({i.code for r in of_mode for i in r.issues})
             outcomes.append(_judge(name, issues, cfg, detail=", ".join(codes)))
@@ -304,6 +310,16 @@ def _common(
         detail = f"seed {lineage.seed}, train [{start}, {stop})"
         outcomes.append(_judge("split_seed", int(outside), cfg, detail=detail))
     return outcomes
+
+
+def _kinematic_checks(reports: list[ReplayReport], cfg: QAConfig) -> list[Outcome]:
+    name = "replay_kinematic"
+    found = Counter(i.code for r in reports for i in r.issues)
+    codes = cfg.checks[name].codes
+    if unknown := [issue for issue in found if issue not in codes]:
+        raise ValueError(f"issue {unknown[0]!r} of a ReplayReport has no code in checks.{name}")
+    return [_judge(name, found[issue], cfg, f"{name}.{issue}", code=code)
+            for issue, code in codes.items()]
 
 
 def _source_check(
@@ -364,6 +380,7 @@ def _judge(
     threshold: float | None = None,
     detail: str = "",
     unit: str = "",
+    code: str | None = None,
 ) -> Outcome:
     rule = cfg.checks[rule_name]
     limit = rule.threshold if threshold is None else threshold
@@ -371,7 +388,7 @@ def _judge(
     if check.passed:
         return Outcome(check, "pass", None)
     what = DESCRIBE[rule_name].format(unit=unit)
-    reason = f"{check.name} ({rule.code}): {what} = {value:g} > {limit:g}"
+    reason = f"{check.name} ({code or rule.code}): {what} = {value:g} > {limit:g}"
     return Outcome(check, rule.on_fail, f"{reason} ({detail})" if detail else reason)
 
 

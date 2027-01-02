@@ -63,7 +63,7 @@ def test_a_clean_episode_passes_every_check(qa_config: QAConfig, source: str) ->
     assert "action_jump.arm" in names
     assert ("split_seed" in names) == (source != "psi_data")  # psi-data records no seed
     assert ("video_rows_match" in names) == (source == "psi_data")
-    assert report.threshold_version.startswith("qa-1@")
+    assert report.threshold_version.startswith("qa-2@")
     assert report == qa(clean_frames(), qa_config, source)  # same input, same report_id
 
 
@@ -95,7 +95,7 @@ def broken(name: str) -> EpisodeFrames:
         action[:, 17] = 2.1  # left_elbow_joint limit_high 2.0944
         return with_(frames, action=action)
     if name == "action_jump.arm":
-        action[8:, 20] = 0.2  # one step of 0.2 rad on left_wrist_yaw; p99.9 is 0.087
+        action[8:, 20] = 0.5  # one step of 0.5 rad on left_wrist_yaw; p99.9 is 0.413
         return with_(frames, action=action, states=action[:, :32])
     if name == "task_instruction":
         return with_(frames, task=" ")
@@ -193,16 +193,38 @@ def test_a_seed_outside_the_train_range_is_rejected(
     assert ("split_seed" in failed(report)) == (decision == "reject")
 
 
-def replay(mode: str, issues: int = 0, success: bool | None = None) -> ReplayReport:
-    found = [ReplayIssue(code="state_off", frames=[3], detail="joint 17") for _ in range(issues)]
+def replay(
+    mode: str, issues: int = 0, success: bool | None = None, code: str = "state_error"
+) -> ReplayReport:
+    found = [ReplayIssue(code=code, frames=[3], detail="joint 17") for _ in range(issues)]
     return ReplayReport(episode_id="ep_1", mode=mode, issues=found, sim_success=success)  # type: ignore[arg-type]
 
 
 def test_replay_kinematic_off_rejects_dynamic_off_flags(qa_config: QAConfig) -> None:
-    kinematic = qa(clean_frames(), qa_config, replay=replay("kinematic", 1))
-    assert (kinematic.decision, failed(kinematic)) == ("reject", {"replay_kinematic"})
+    kinematic = qa(clean_frames(), qa_config, replay=replay("kinematic", 1, code="joint_limit"))
+    assert (kinematic.decision, failed(kinematic)) == ("reject", {"replay_kinematic.joint_limit"})
     dynamic = qa(clean_frames(), qa_config, replay=[replay("kinematic"), replay("dynamic", 2)])
     assert (dynamic.decision, failed(dynamic)) == ("flag", {"replay_dynamic"})
+
+
+@pytest.mark.parametrize(("issue", "code"), [
+    ("timestamp_offset", "D2"), ("joint_limit", "D3"), ("unit_deg_rad", "D3"),
+    ("joint_mapping", "D7")])
+def test_a_kinematic_issue_carries_the_code_of_its_cause(
+    qa_config: QAConfig, issue: str, code: str
+) -> None:
+    """Design 10, decided 2/1/2027: an offset clock is D2, not a replay that is off."""
+    report = qa(clean_frames(), qa_config, replay=replay("kinematic", 2, code=issue))
+    assert report.decision == "reject"
+    assert report.reasons == [
+        f"replay_kinematic.{issue} ({code}): kinematic replay issues = 2 > 0"]
+    clean = qa(clean_frames(), qa_config, replay=replay("kinematic"))
+    assert f"replay_kinematic.{issue}" in {c.name for c in clean.checks if c.passed}
+
+
+def test_an_issue_the_config_gives_no_code_is_refused(qa_config: QAConfig) -> None:
+    with pytest.raises(ValueError, match="state_off.*replay_kinematic"):
+        qa(clean_frames(), qa_config, replay=replay("kinematic", 1, code="state_off"))
 
 
 def test_a_failed_dynamic_replay_only_flags(qa_config: QAConfig) -> None:

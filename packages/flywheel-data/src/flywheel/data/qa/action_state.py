@@ -22,8 +22,7 @@ from collections.abc import Sequence
 
 import numpy as np
 from flywheel.data.ingest.lerobot import EpisodeFrames
-from flywheel.data.replay_check.kinematic import Joint
-from numpy.typing import NDArray
+from flywheel.data.replay_check.kinematic import Joint, lag_correlations, moving
 
 
 def longest_freeze(
@@ -70,20 +69,11 @@ def group_lags(
     rows = len(frames.action)
     if rows <= 2 * max_lag + 1:
         return {}
-    moved = [
-        j for j in joints
-        if min(np.ptp(frames.action[:, j.action]), np.ptp(frames.states[:, j.state]))
-        > min_move * (j.high - j.low)
-    ]
+    moved = moving(frames, joints, min_move)
     if not moved:
         return {}
-    action = frames.action[:, [j.action for j in moved]].astype(np.float64)
-    state = frames.states[:, [j.state for j in moved]].astype(np.float64)
     shifts = range(-max_lag, max_lag + 1)
-    r = np.array([
-        _correlation(action[max(0, -k):rows - max(0, k)], state[max(0, k):rows - max(0, -k)])
-        for k in shifts
-    ])
+    r = lag_correlations(frames, moved, shifts)
     best = r.argmax(axis=0)
     lags: dict[str, list[int]] = {}
     for column, j in enumerate(moved):
@@ -99,9 +89,11 @@ def calibrate_lag(
     max_lag: int,
     min_move: float,
     min_correlation: float,
+    quantile: float,
 ) -> tuple[dict[str, float | None], dict[str, float | None]]:
     """`lag` and `lag_tolerance` of qa.yaml over clean episodes: the median of each group's
-    lag and the largest distance from it. None for a group that never moved enough."""
+    lag and the `quantile` of the distances from it, which a few odd episodes do not move.
+    None for a group that never moved enough."""
     per_episode = [group_lags(f, joints, max_lag, min_move, min_correlation) for f in episodes]
     lag: dict[str, float | None] = {}
     tolerance: dict[str, float | None] = {}
@@ -109,15 +101,7 @@ def calibrate_lag(
         found = [lags[group] for lags in per_episode if group in lags]
         lag[group] = float(np.median(found)) if found else None
         tolerance[group] = (
-            float(np.abs(np.array(found) - np.median(found)).max()) if found else None
+            float(np.quantile(np.abs(np.array(found) - np.median(found)), quantile))
+            if found else None
         )
     return lag, tolerance
-
-
-def _correlation(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Column by column; -1 where a column does not move in this window."""
-    x, y = x - x.mean(axis=0), y - y.mean(axis=0)
-    spread = np.sqrt((x * x).sum(axis=0) * (y * y).sum(axis=0))
-    r: NDArray[np.float64] = np.divide(
-        (x * y).sum(axis=0), spread, out=np.full(x.shape[1], -1.0), where=spread > 1e-12)
-    return r

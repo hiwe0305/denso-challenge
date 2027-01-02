@@ -130,7 +130,11 @@ def summarize(
         fps=fps,
         threshold_version=cfg.threshold_version,
         train_seeds=cfg.train_seeds,
-        codes={name: rule.code for name, rule in cfg.checks.items()},
+        codes={
+            **{name: rule.code for name, rule in cfg.checks.items() if rule.code},
+            **{f"{name}.{issue}": code for name, rule in cfg.checks.items()
+               for issue, code in rule.codes.items()},
+        },
         sources=dict(sorted(sources.items())),
         dataset_checks=[
             {"name": f.check.name, "code": f.code, "value": f.check.value,
@@ -214,7 +218,8 @@ def _checks_table(report: DatasetReport, summary: DatasetSummary | None) -> str:
     names = sorted({n for counts in report.failed_checks_by_source.values() for n in counts})
     rows: list[list[object]] = []
     for name in names:
-        code = summary.codes.get(name.split(".")[0], "") if summary else ""
+        codes = summary.codes if summary else {}
+        code = codes.get(name) or codes.get(name.split(".")[0], "")
         counts = [report.failed_checks_by_source.get(s, {}).get(name, 0) for s in sources]
         rows.append([name, code, *[_mark(c, c > 0) for c in counts]])
     if not rows:

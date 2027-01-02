@@ -115,7 +115,7 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
   - [x] 4.4 Phát lại động học bắt buộc trong `fw data qa`
 - [ ] 5. Chỉnh ngưỡng trên tập chỉnh, khóa, chấm một lần trên tập chấm (AC 8)
   - [x] 5.1 Luật chia tập chỉnh và tập chấm (`configs/data/qa-split.yaml`); mã lỗi của phát lại động học ở design mục 10
-  - [ ] 5.2 Phát lại động học: mã theo nguyên nhân, bù độ trễ, bỏ khớp gần như đứng yên
+  - [x] 5.2 Phát lại động học: mã theo nguyên nhân, bù độ trễ, bỏ khớp gần như đứng yên
   - [ ] 5.3 Hiệu chỉnh trên cả tập chỉnh rồi khóa ngưỡng; liệt kê episode hai bàn đổi quyết định
   - [ ] 5.4 Chấm một lần trên tập chấm, ghi số thật
 - [ ] 6. Tài liệu và kiểm tra đủ (AC 11)

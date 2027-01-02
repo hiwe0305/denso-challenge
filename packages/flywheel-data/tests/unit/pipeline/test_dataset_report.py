@@ -22,7 +22,7 @@ def batch(qa_config: QAConfig) -> Batch:
     s1 = [episode_of("planner_wbc", f"ep_s{i}") for i in range(2)]
     frames = {e.episode_id: clean_frames(length=20 + i) for i, e in enumerate(psi + s1)}
     jumped = frames["ep_s1"].action.copy()
-    jumped[10:, 20] = 0.3
+    jumped[10:, 20] = 0.5
     frames["ep_s1"] = dataclasses.replace(frames["ep_s1"], action=jumped, states=jumped[:, :32])
     for e in s1:
         frames[e.episode_id] = dataclasses.replace(frames[e.episode_id], task=TRAY_TASK)
@@ -66,7 +66,7 @@ def test_the_page_shows_what_design_6_5_asks(
     assert s1.decisions == {"pass": 1, "flag": 1} and s1.seeds == {"in_train": 2}
     assert summary.sources["psi_data"].seeds == {"unknown": 3}
     assert "replay_success" in s1.not_run and "split_seed" not in s1.not_run
-    assert s1.action["arm"]["max"] == pytest.approx(0.3)
+    assert s1.action["arm"]["max"] == pytest.approx(0.5)
     assert s1.frames == [23, 24]
 
     page = render_html(report, tmp_path / "report" / "index.html", summary=summary).read_text()

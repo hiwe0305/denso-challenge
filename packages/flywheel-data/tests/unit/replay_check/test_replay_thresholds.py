@@ -70,7 +70,7 @@ def test_dump_reads_back_with_a_hash(tmp_path: Path) -> None:
     path = tmp_path / "replay.yaml"
     path.write_text(dump_thresholds(th, "test set"))
     loaded = load_thresholds(path)
-    assert loaded.version.startswith("replay-1@") and len(loaded.version) == len("replay-1@") + 12
+    assert loaded.version.startswith("replay-2@") and len(loaded.version) == len("replay-2@") + 12
     for name in ("unit_ratio", "state_error", "limit_tolerance"):
         for key, value in getattr(th, name).items():
             assert value <= getattr(loaded, name)[key] <= value * (1 + 1e-5)
@@ -84,10 +84,16 @@ def test_rounding_goes_away_from_the_clean_data(value: float) -> None:
     assert math.isclose(_round(value, up=True), value, rel_tol=1e-5)
 
 
+@pytest.mark.parametrize("value", [0.752395, 0.0754931, 0.217242, -0.530635, 21.0978])
+def test_a_rounded_value_is_not_rounded_again(value: float) -> None:
+    assert _round(value, up=True) == value == _round(value, up=False)
+
+
 def test_the_committed_thresholds_load() -> None:
     th = load_thresholds(REPLAY_YAML)
-    assert th.version.startswith("replay-1@") and th.dynamic_quantile == 0.99
+    assert th.version.startswith("replay-2@") and th.dynamic_quantile == 0.99
     assert set(th.state_error) == {"hand", "arm", "torso_rpy"}
+    assert (th.min_move, th.max_lag) == (0.02, 15)
 
 
 def test_calibrate_command_writes_the_file_and_a_ledger_pair(tmp_path: Path, store: Path) -> None:
@@ -114,3 +120,35 @@ def test_calibrate_command_refuses_an_episode_without_outcome(tmp_path: Path) ->
             "--calibration", "x"]
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 2 and "no outcome for episodes [1]" in result.output
+
+
+def run_calibrate(*args: object, code: int = 0) -> str:
+    result = CliRunner().invoke(app, ["calibrate", *map(str, args), "--calibration", "x"])
+    assert result.exit_code == code, result.output
+    return result.output
+
+
+def test_calibrate_over_several_datasets_keeps_the_dynamic_part(tmp_path: Path) -> None:
+    """Most clean datasets were never replayed in a simulator; the one that was keeps its say."""
+    both = [clean_frames(i) for i in range(12)]
+    one, two = write_dataset(tmp_path / "one", both[:5]), write_dataset(tmp_path / "two", both[5:])
+    whole = write_dataset(tmp_path / "whole", both)
+    lines = tmp_path / "replay_outcomes.jsonl"
+    lines.write_text("".join(outcome_line(i) + "\n" for i in range(12)))
+    first, pooled = tmp_path / "first.yaml", tmp_path / "pooled.yaml"
+    run_calibrate(whole, "--outcomes", lines, "--out", first)
+    told = run_calibrate(one, two, "--dynamic-from", first, "--out", pooled)
+    assert "12 episodes of 2 datasets" in told
+    assert pooled.read_text() == first.read_text()
+
+
+def test_calibrate_refuses_outcomes_it_could_not_match(tmp_path: Path) -> None:
+    one = write_dataset(tmp_path / "one", [clean_frames(0)])
+    two = write_dataset(tmp_path / "two", [clean_frames(0)])
+    lines = tmp_path / "replay_outcomes.jsonl"
+    lines.write_text(outcome_line(0) + "\n")
+    told = run_calibrate(one, two, "--outcomes", lines, "--out", tmp_path / "r.yaml", code=2)
+    assert "one dataset" in told
+    told = run_calibrate(one, "--outcomes", lines, "--dynamic-from", REPLAY_YAML,
+                         "--out", tmp_path / "r.yaml", code=2)
+    assert "--dynamic-from" in told and not (tmp_path / "r.yaml").exists()

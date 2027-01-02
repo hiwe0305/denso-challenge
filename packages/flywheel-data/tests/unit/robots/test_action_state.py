@@ -152,9 +152,18 @@ def test_not_a_number_is_left_to_finite_values(judge) -> None:  # type: ignore[n
 
 def test_calibration_gives_the_middle_and_the_largest_distance() -> None:
     frames = [late(toy_frames(i), i % 3) for i in range(9)]
-    lag, tolerance = calibrate_lag(frames, JOINTS, ("lift", "arm", "hand", "other"), 15, 0.01, 0.9)
+    lag, tolerance = calibrate_lag(frames, JOINTS, ("lift", "arm", "hand", "other"), 15, 0.01, 0.9,
+                                   1.0)
     assert lag == {"lift": LEAD + 1, "arm": LEAD + 1, "hand": LEAD + 1, "other": None}
     assert tolerance == {"lift": 1, "arm": 1, "hand": 1, "other": None}
+
+
+def test_the_tolerance_sits_at_the_quantile_asked_for() -> None:
+    """One odd episode among the clean ones does not set what every other may do."""
+    frames = [late(toy_frames(i), 6 if i == 0 else i % 2) for i in range(11)]
+    for quantile, tolerance in ((1.0, 5), (0.9, 1)):
+        found = calibrate_lag(frames, JOINTS, ("arm",), 15, 0.01, 0.9, quantile)
+        assert found == ({"arm": LEAD + 1}, {"arm": tolerance})
 
 
 @pytest.mark.parametrize("length", [0, 1])
@@ -162,7 +171,7 @@ def test_calibration_passes_over_an_episode_with_nothing_in_it(length: int) -> N
     empty = dataclasses.replace(toy_frames(0), action=toy_frames(0).action[:length],
                                 states=toy_frames(0).states[:length])
     assert longest_freeze(empty, JOINTS, 0.01) == (0, "")
-    lag, _ = calibrate_lag([empty, toy_frames(0)], JOINTS, ("arm",), 15, 0.01, 0.9)
+    lag, _ = calibrate_lag([empty, toy_frames(0)], JOINTS, ("arm",), 15, 0.01, 0.9, 1.0)
     assert lag == {"arm": LEAD}
 
 
@@ -179,6 +188,7 @@ def test_a_group_without_a_calibrated_lag_is_left_out(  # type: ignore[no-untype
     lambda a: a["lag"].update(base_velocity=1),  # no joint of this group has limits
     lambda a: a["lag"].update(arm=None),  # its tolerance is still there
     lambda a: a.pop("max_lag"),
+    lambda a: a.pop("lag_quantile"),
 ])
 def test_the_section_names_every_group_of_joints(tmp_path: Path, edit) -> None:  # type: ignore[no-untyped-def]
     data = yaml.safe_load(QA_TOY.read_text())
