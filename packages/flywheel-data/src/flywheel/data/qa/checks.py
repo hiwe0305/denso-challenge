@@ -53,7 +53,7 @@ from typing import Any
 
 import numpy as np
 from flywheel.contracts.artifacts import Episode, QACheck, QAReport, ReplayReport
-from flywheel.data.config import QAConfig, QADecision
+from flywheel.data.config import Embodiment, QAConfig, QADecision, default_embodiment
 from flywheel.data.export.checklist import PRECISIONS
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.ingest.sources import EpisodeLineage
@@ -169,28 +169,36 @@ class DatasetFinding:
 
 
 def dataset_checks(
-    root: Path, episodes: Sequence[EpisodeFrames], cfg: QAConfig
+    root: Path,
+    episodes: Sequence[EpisodeFrames],
+    cfg: QAConfig,
+    *,
+    robot: Embodiment | None = None,
 ) -> list[DatasetFinding]:
     """The stats files the dataset at root ships, against stats of its own frames (D4).
 
-    One finding per file and feature: `stats_json.states` and `stats_json.action`
-    over all frames, `episodes_stats.action` and `episodes_stats.timestamp` over
-    the episodes (the worst one named). Mean, std, min and max only, since
-    quantiles depend on the method. Each statistic is recomputed with SIMPLE's
-    `stats_block` in float32 and in float64 and compared with the nearer one, since
-    SIMPLE accumulates `states` in float64 and `action` in float32; the detail names
+    One finding per file and feature, under the column names of `robot` (G1 without one):
+    `stats_json.states` and `stats_json.action` over all frames, `episodes_stats.action`
+    and `episodes_stats.timestamp` over the episodes (the worst one named). Mean, std, min
+    and max only, since quantiles depend on the method. Each statistic is recomputed with
+    SIMPLE's `stats_block` in float32 and in float64 and compared with the nearer one,
+    since SIMPLE accumulates `states` in float64 and `action` in float32; the detail names
     the precision of the worst gap. A file the dataset does not ship, or a feature it
     leaves out, is not checked.
     """
+    robot = robot or default_embodiment()
     findings: list[DatasetFinding] = []
     if not episodes:
         return findings
     stats_path = root / "meta" / "stats.json"
     if stats_path.is_file():
         shipped = json.loads(stats_path.read_text())
-        for feature in ("states", "action"):
+        for feature, arrays in (
+            (robot.states_column, [f.states for f in episodes]),
+            (robot.action_column, [f.action for f in episodes]),
+        ):
             if isinstance(shipped.get(feature), dict):
-                values = np.concatenate([getattr(f, feature) for f in episodes])
+                values = np.concatenate(arrays)
                 findings.append(
                     _stats_finding("stats_json", feature, {"": (shipped[feature], values)}, cfg)
                 )
@@ -201,9 +209,9 @@ def dataset_checks(
             for r in (json.loads(line) for line in rows_path.read_text().splitlines()
                       if line.strip())
         }
-        for feature in ("action", "timestamp"):
+        for feature, array in ((robot.action_column, "action"), ("timestamp", "timestamp")):
             pairs = {
-                f"episode {f.episode_index} ": (rows[f.episode_index][feature], getattr(f, feature))
+                f"episode {f.episode_index} ": (rows[f.episode_index][feature], getattr(f, array))
                 for f in episodes
                 if isinstance(rows.get(f.episode_index, {}).get(feature), dict)
             }

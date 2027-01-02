@@ -29,12 +29,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from flywheel.data.config import Embodiment, default_embodiment
 from flywheel.data.ingest.lerobot import check_index, iter_episodes, read_episode_rows
 from numpy.typing import NDArray
 
+# After the robot's two columns.
 DATASET_COLUMNS = (
-    "states",
-    "action",
     "timestamp",
     "frame_index",
     "episode_index",
@@ -72,8 +72,11 @@ def stats_block_f64(arr: NDArray[Any]) -> dict[str, list[float]]:
     return stats_block(np.asarray(arr, dtype=np.float64))
 
 
-def compute_stats(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def compute_stats(
+    root: Path, robot: Embodiment | None = None
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Per-episode rows and dataset stats of the numeric features, from the data at root."""
+    robot = robot or default_embodiment()
     meta = root / "meta"
     tasks = {
         json.loads(line)["task"]: int(json.loads(line)["task_index"])
@@ -88,15 +91,17 @@ def compute_stats(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     for finding in check_index(root):
         if finding.found_first is not None:
             starts[finding.episode_index] = finding.found_first
-    columns: dict[str, list[NDArray[Any]]] = {name: [] for name in DATASET_COLUMNS}
+    columns: dict[str, list[NDArray[Any]]] = {
+        name: [] for name in (robot.states_column, robot.action_column, *DATASET_COLUMNS)
+    }
     rows: list[dict[str, Any]] = []
-    for frames in iter_episodes(root):
+    for frames in iter_episodes(root, robot):
         n = len(frames.timestamp)
         rows.append(
             {
                 "episode_index": frames.episode_index,
                 "stats": {
-                    "action": {**stats_block_f64(frames.action), "count": [n]},
+                    robot.action_column: {**stats_block_f64(frames.action), "count": [n]},
                     "timestamp": {**stats_block_f64(frames.timestamp), "count": [n]},
                 },
             }
@@ -105,8 +110,8 @@ def compute_stats(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         done[-1] = True
         start = starts[frames.episode_index]
         for name, values in (
-            ("states", frames.states),
-            ("action", frames.action),
+            (robot.states_column, frames.states),
+            (robot.action_column, frames.action),
             ("timestamp", frames.timestamp),
             ("frame_index", frames.frame_index),
             ("episode_index", np.full(n, frames.episode_index, dtype=np.int64)),
@@ -121,7 +126,10 @@ def compute_stats(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
 
 def write_stats(
-    root: Path, source: Path | None = None, owners: dict[int, int] | None = None
+    root: Path,
+    source: Path | None = None,
+    owners: dict[int, int] | None = None,
+    robot: Embodiment | None = None,
 ) -> None:
     """Write the four stats files of the LeRobot dataset at root from its data.
 
@@ -131,7 +139,7 @@ def write_stats(
     feature order; recomputed features take their place in it.
     """
     meta = root / "meta"
-    rows, dataset = compute_stats(root)
+    rows, dataset = compute_stats(root, robot)
     shipped_rows: dict[int, dict[str, Any]] = {}
     shipped: dict[str, Any] = {}
     if source is not None and (source / "meta" / "episodes_stats.jsonl").is_file():
