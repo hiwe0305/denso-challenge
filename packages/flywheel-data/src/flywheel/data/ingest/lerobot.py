@@ -1,6 +1,8 @@
-"""Read and write LeRobot v2.1 datasets in the layout Psi0 and SIMPLE write (DA-03 AC 1).
+"""Read and write LeRobot v2.1 datasets of any robot with an embodiment file (DA-03, DA-56).
 
-The three robot sources before the 17/11 demo - psi-data of the two-table task,
+`robot` names the two columns of the robot and how wide they are; without one the
+dataset is G1's (`default_embodiment`), in the layout Psi0 and SIMPLE write. The three
+robot sources before the 17/11 demo - psi-data of the two-table task,
 tray S1 (DA-33) and tray S2 (DA-35) - all leave SIMPLE's
 `postprocess_psi0_sonic.py` in the same shape:
 
@@ -43,19 +45,14 @@ import numpy as np
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.compute as pc  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
+from flywheel.data.config import Embodiment, default_embodiment
 from numpy.typing import NDArray
 
 CODEBASE_VERSION = "v2.1"
-STATE_DIM = 32
-ACTION_DIM = 36
-# Columns write_episode builds from EpisodeFrames; any other non-video feature is
-# carried over from the parquet already at the target path.
 # Append-only record, next to the dataset's meta, of every value the writer changed
 # that the frames did not ask it to (03: lineage is append-only).
 LINEAGE = "flywheel_lineage.jsonl"
 INDEX_RULE = "LeRobot v2.1: index = dataset_from_index + row"
-OWNED = ("states", "action", "timestamp", "frame_index", "episode_index", "index",
-         "next.done", "task_index")
 
 
 class LeRobotFormatError(ValueError):
@@ -68,8 +65,8 @@ class EpisodeFrames:
     task: str
     timestamp: NDArray[np.float64]  # (T,)
     frame_index: NDArray[np.int64]  # (T,)
-    states: NDArray[np.float32]  # (T, 32)
-    action: NDArray[np.float32]  # (T, 36)
+    states: NDArray[np.float32]  # (T, state dims of the robot)
+    action: NDArray[np.float32]  # (T, action dims of the robot)
     video_frames: dict[str, int]  # camera -> frame count from the mp4 (stsz), 0 if missing
 
 
@@ -87,8 +84,9 @@ def read_info(root: Path) -> dict[str, Any]:
     return info
 
 
-def iter_episodes(root: Path) -> Iterator[EpisodeFrames]:
+def iter_episodes(root: Path, robot: Embodiment | None = None) -> Iterator[EpisodeFrames]:
     """Every episode of `meta/episodes.jsonl`, in episode_index order."""
+    robot = robot or default_embodiment()
     info = read_info(root)
     tasks = _read_tasks(root)
     cameras = _cameras(info)
@@ -104,13 +102,13 @@ def iter_episodes(root: Path) -> Iterator[EpisodeFrames]:
             task=_task_of(table, row, tasks, path),
             timestamp=_scalar(table, path, "timestamp", np.float64),
             frame_index=_scalar(table, path, "frame_index", np.int64),
-            states=_vector(table, path, "states", STATE_DIM),
-            action=_vector(table, path, "action", ACTION_DIM),
+            states=_states(table, path, robot),
+            action=_vector(table, path, robot.action_column, len(robot.action.dimensions)),
             video_frames=_video_frames(root, info, cameras, row),
         )
 
 
-def write_episode(root: Path, frames: EpisodeFrames) -> None:
+def write_episode(root: Path, frames: EpisodeFrames, robot: Embodiment | None = None) -> None:
     """Write one episode into the dataset at root, in the layout `iter_episodes` reads.
 
     The dataset's `meta/info.json` must exist already: fps, features and path
@@ -141,9 +139,10 @@ def write_episode(root: Path, frames: EpisodeFrames) -> None:
     number of rows changed, and `check_index` reports the
     source's own mismatches at ingest.
     """
+    robot = robot or default_embodiment()
     info = read_info(root)
     path = root / _episode_path(info, "data_path", frames.episode_index)
-    length = _check_frames(frames, path)
+    length = _check_frames(frames, path, robot)
     rows = {int(r["episode_index"]): r for r in _read_episode_rows(root, missing_ok=True)}
     task_rows = _read_task_rows(root)
     tasks = {int(r["task_index"]): str(r["task"]) for r in task_rows}
@@ -159,9 +158,11 @@ def write_episode(root: Path, frames: EpisodeFrames) -> None:
     offset = sum(int(r["length"]) for i, r in rows.items() if i < frames.episode_index)
 
     old = pq.read_table(path) if path.is_file() else None
+    # Built from EpisodeFrames; any other non-video feature is carried over from the
+    # parquet already at the target path.
     owned: dict[str, pa.Array] = {
-        "states": _list_array(frames.states),
-        "action": _list_array(frames.action),
+        robot.states_column: _list_array(frames.states),
+        robot.action_column: _list_array(frames.action),
         "timestamp": pa.array(frames.timestamp, pa.float64()),
         "frame_index": pa.array(frames.frame_index, pa.int64()),
         "episode_index": pa.array(np.full(length, frames.episode_index), pa.int64()),
@@ -182,7 +183,7 @@ def write_episode(root: Path, frames: EpisodeFrames) -> None:
         columns[name] = old.column(name).take(_rows_by_frame(old, frames.frame_index, path))
     order = old.column_names if old is not None else list(features)
     names = [n for n in order if n in owned or n in columns]
-    names += [n for n in [*OWNED, *columns] if n not in names]
+    names += [n for n in [*owned, *columns] if n not in names]
     table = pa.table({n: owned.get(n, columns.get(n)) for n in names})
     if old is not None:
         table = _cast_like(table, old)
@@ -315,6 +316,23 @@ def _vector(table: pa.Table, path: Path, name: str, width: int) -> NDArray[np.fl
         )
     values = _exact(column.flatten().to_numpy(zero_copy_only=False), np.float32, path, name)
     return values.reshape(-1, width)
+
+
+def _states(table: pa.Table, path: Path, robot: Embodiment) -> NDArray[np.float32]:
+    """The states: as wide as the robot's state layout, or as the data if it names none."""
+    column = robot.states_column
+    if robot.state is not None:
+        return _vector(table, path, column, len(robot.state.dimensions))
+    most = len(robot.action.dimensions)
+    values = _column(table, path, column)
+    lengths = pc.list_value_length(values).to_pylist() if pa.types.is_nested(values.type) else []
+    width = int(lengths[0]) if lengths else most
+    if width > most:
+        raise LeRobotFormatError(
+            f"{path}: column {column!r} has width {width}, wider than the {most} action dims it"
+            " is paired with by index; name its dims in the state_layout of the robot's file"
+        )
+    return _vector(table, path, column, width)
 
 
 def _scalar(table: pa.Table, path: Path, name: str, dtype: type[Any]) -> NDArray[Any]:
@@ -450,16 +468,17 @@ def _descend(
     return current
 
 
-def _check_frames(frames: EpisodeFrames, path: Path) -> int:
+def _check_frames(frames: EpisodeFrames, path: Path, robot: Embodiment) -> int:
     length = len(frames.timestamp)
-    expected = {
-        "timestamp": (length,),
-        "frame_index": (length,),
-        "states": (length, STATE_DIM),
-        "action": (length, ACTION_DIM),
+    wide = frames.states.shape[-1] if robot.state is None else len(robot.state.dimensions)
+    expected: dict[str, tuple[NDArray[Any], tuple[int, ...]]] = {
+        "timestamp": (frames.timestamp, (length,)),
+        "frame_index": (frames.frame_index, (length,)),
+        robot.states_column: (frames.states, (length, wide)),
+        robot.action_column: (frames.action, (length, len(robot.action.dimensions))),
     }
-    for name, shape in expected.items():
-        found = getattr(frames, name).shape
+    for name, (values, shape) in expected.items():
+        found = values.shape
         if found != shape:
             raise LeRobotFormatError(
                 f"{path}: column {name!r} of episode {frames.episode_index} has shape"
