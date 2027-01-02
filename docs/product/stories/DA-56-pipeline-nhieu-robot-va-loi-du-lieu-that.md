@@ -101,13 +101,13 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
 - [x] 2. PR hợp đồng, nhánh `DA-56-contract` (AC 1): #314, merge 2/1/2027
   - [x] 2.1 Mở issue "Contract change: …" nêu hai trường và lý do (#315)
   - [x] 2.2 `unit`, `source_detail`, schema JSON, file mẫu, test tương thích
-- [ ] 3. Pipeline theo cấu hình robot (AC 2–6)
+- [x] 3. Pipeline theo cấu hình robot (AC 2–6)
   - [x] 3.1 `toy_wheeled_hand.yaml`, đơn vị cho `g1.yaml`, bộ sinh dataset mẫu trong test
   - [x] 3.2 Bộ đọc và ghi LeRobot theo layout và `columns`
   - [x] 3.3 Đăng ký nguồn và `embodiment_id` theo cấu hình (AC 9)
   - [x] 3.4 Kiểm động học theo tên và đơn vị
   - [x] 3.5 Cấy lỗi theo đơn vị của layout
-  - [ ] 3.6 So kết quả G1 trước và sau
+  - [x] 3.6 So kết quả G1 trước và sau
 - [ ] 4. Phép kiểm mới (AC 7, 10)
   - [ ] 4.1 `state_frozen`, `action_state_lag`: cấy, kiểm, test
   - [ ] 4.2 Kiểm trùng episode bằng băm nội dung
