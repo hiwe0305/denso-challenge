@@ -118,9 +118,9 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
   - [x] 5.2 Phát lại động học: mã theo nguyên nhân, bù độ trễ, bỏ khớp gần như đứng yên
   - [x] 5.3 Hiệu chỉnh trên cả tập chỉnh rồi khóa ngưỡng; liệt kê episode hai bàn đổi quyết định
   - [x] 5.4 Chấm một lần trên tập chấm, ghi số thật
-- [ ] 6. Tài liệu và kiểm tra đủ (AC 11)
+- [x] 6. Tài liệu và kiểm tra đủ (AC 11)
   - [x] 6.1 `fw data ingest` từ chối bằng một dòng khi không đọc được dataset
-  - [ ] 6.2 `docs/g0/data-new-robot.md`, làm thử đủ các bước với một robot ngoài repo
+  - [x] 6.2 `docs/g0/data-new-robot.md`, làm thử đủ các bước với một robot ngoài repo
 
 ## Phạm vi file
 
