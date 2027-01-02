@@ -32,9 +32,10 @@ from typing import Annotated, Any
 
 import typer
 from flywheel.contracts.artifacts import Episode, QAReport, ReplayReport
-from flywheel.data.config import load_layout, load_qa_config, store_root
+from flywheel.data.config import Embodiment, load_embodiment, load_qa_config, store_root
 from flywheel.data.ingest.lerobot import iter_episodes, read_info
 from flywheel.data.ingest.sources import (
+    PROFILES,
     SourceRecord,
     dump_source,
     load_source,
@@ -68,9 +69,12 @@ def root() -> None:
 @app.command()
 def ingest(
     dataset: Annotated[Path, typer.Argument(help="LeRobot v2.1 dataset under $FW_ROOT")],
-    source_detail: Annotated[str, typer.Option(help="psi_data, planner_wbc or teleop_pico")],
+    source_detail: Annotated[str, typer.Option(help="; ".join(PROFILES))],
     license: Annotated[str, typer.Option(help="licence of the data; 'unknown' if not known")],
     data_class: Annotated[str, typer.Option(help="public, internal or restricted")],
+    layout: Annotated[
+        Path | None, typer.Option(help="embodiment file of the robot; only G1 sources default")
+    ] = None,
     split: Annotated[str, typer.Option(help="train or dev")] = "train",
     work: Annotated[Path | None, typer.Option(help="default $FW_ROOT/pipeline/<source_id>")] = None,
     run_plan_id: RunPlan = None,
@@ -78,10 +82,11 @@ def ingest(
     """Register a dataset as a source and write its Episodes (tier 1)."""
     frames = _total_frames(dataset)
     with _refusals(), _job("ingest", frames, run_plan_id) as job:
-        source = register_source(dataset, source_detail, license, data_class)  # type: ignore[arg-type]
+        robot = load_embodiment(layout) if layout else None
+        source = register_source(dataset, source_detail, license, data_class, robot=robot)  # type: ignore[arg-type]
         indices = {}
         episodes = []
-        for f in iter_episodes(dataset):
+        for f in iter_episodes(dataset, robot):
             episode = mark_copy_episode(to_episode(f, source, split), dataset)
             indices[episode.episode_id] = f.episode_index
             episodes.append(episode)
@@ -122,10 +127,11 @@ def qa(
     source, episodes, indices = _read_work(work)
     dataset = store_root() / source.store_path
     with _refusals(), _job("qa", _total_frames(dataset), run_plan_id) as job:
-        cfg = load_qa_config(config, load_layout(layout), split_plan)
+        robot = load_robot(layout, source)
+        cfg = load_qa_config(config, robot.action, split_plan)
         _check_unchanged(source, dataset)
         fps = float(read_info(dataset)["fps"])
-        frames = list(iter_episodes(dataset))
+        frames = list(iter_episodes(dataset, robot))
         if calibrate:
             thresholds = calibrate_action_jump(
                 frames, cfg.groups, cfg.action_jump_quantile, cfg.action_jump_wrapped
@@ -143,7 +149,7 @@ def qa(
                    lineage=source.lineage[indices[e.episode_id]])
             for e in episodes
         ]
-        findings = dataset_checks(dataset, frames, cfg)
+        findings = dataset_checks(dataset, frames, cfg, robot=robot)
         seeds = _seeds(source, indices)
         notes = []
         if source.index_findings:
@@ -212,6 +218,15 @@ def report(
 
 class Refused(Exception):
     """A command that cannot do what was asked; the message says why."""
+
+
+def load_robot(layout: Path, source: SourceRecord) -> Embodiment:
+    """The embodiment file given to a command, if it is the robot the source was ingested as."""
+    robot = load_embodiment(layout)
+    if robot.embodiment_id != source.embodiment_id:
+        raise ValueError(f"{source.source_id} was ingested as {source.embodiment_id}, but {layout}"
+                         f" is {robot.embodiment_id}; give its file with --layout")
+    return robot
 
 
 @contextmanager

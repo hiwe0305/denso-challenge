@@ -6,6 +6,11 @@ before the demo, all already in Psi0's LeRobot v2.1 layout (DA-03 AC 2):
     psi_data      the authors' two-table teleop   teleop     measured  -
     planner_wbc   tray S1 of DA-33                synthetic  planned   S1
     teleop_pico   tray S2 of DA-35                synthetic  planned   S2
+    robot_teleop  a real robot's teleop (DA-56)   teleop     measured  -
+
+The first three are G1's. `robot_teleop` is any robot with an embodiment file, and its
+Episodes carry the `embodiment_id` of that file. Its data class is never assumed: whoever
+ingests it says public, internal or restricted.
 
 `teleop_pico` is DA-35's virtual teleop and its S2 variants, which go through
 SIMPLE's PICO teleop pipe; DA-35 records them as synthetic, never as teleop,
@@ -41,7 +46,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast, get_args
 
 from flywheel.contracts.artifacts import Episode, EpisodeMetadata
-from flywheel.data.config import store_root
+from flywheel.data.config import Embodiment, store_root
 from flywheel.data.ingest.lerobot import (
     EpisodeFrames,
     IndexFinding,
@@ -54,7 +59,7 @@ DataClass = Literal["public", "internal", "restricted"]
 SourceKind = Literal["teleop", "synthetic", "egocentric"]
 ActionQuality = Literal["measured", "planned", "retargeted", "pseudo", "none"]
 EpisodeKind = Literal["teleop_demo", "variant", "sim_rollout"]
-SourceDetail = Literal["psi_data", "planner_wbc", "teleop_pico"]
+SourceDetail = Literal["psi_data", "planner_wbc", "teleop_pico", "robot_teleop"]
 Renderer = Literal["mujoco", "isaac"]
 Tier = Literal["S1", "S2"]
 
@@ -79,7 +84,7 @@ class SourceProfile:
     synthetic_tier: Tier | None
     kind: EpisodeKind
     human: bool
-    embodiment_id: str
+    embodiment_id: str | None  # None: the robot is named when the source is registered
     renderer: Renderer | None  # None: not recorded with the data
 
 
@@ -89,6 +94,7 @@ PROFILES: dict[str, SourceProfile] = {
         "synthetic", "planned", "S1", "sim_rollout", False, DWBC, "mujoco"
     ),
     "teleop_pico": SourceProfile("synthetic", "planned", "S2", "variant", False, DWBC, "mujoco"),
+    "robot_teleop": SourceProfile("teleop", "measured", None, "teleop_demo", True, None, None),
 }
 
 
@@ -119,6 +125,7 @@ class SourceRecord:
     data_path: str  # info.json template of the episode parquet
     chunks_size: int
     lineage: dict[int, EpisodeLineage]  # episode_index -> lineage from its meta row
+    embodiment_id: str  # the robot of every episode
     # Episodes whose parquet `index` breaks LeRobot v2.1's numbering, as registered;
     # the ingest report shows them (psi-data e78fb93: 95 of 99, review #69 point 1).
     index_findings: tuple[IndexFinding, ...] = ()
@@ -131,14 +138,18 @@ def register_source(
     data_class: Literal["public", "internal", "restricted"],
     *,
     store: Path | None = None,
+    robot: Embodiment | None = None,
 ) -> SourceRecord:
     """Hash every file of the LeRobot dataset at root and record where it came from.
 
     The dataset must sit under the store root (`store`, else $FW_ROOT, else
     ./fwdata): Episodes point at it relative to that root, so a store copied to
     another machine keeps working (Q6, decided by the PO 3/11/2026).
+
+    `robot` is the embodiment file of the robot that recorded it; only the G1 sources
+    may leave it out.
     """
-    _profile(source_detail)
+    embodiment_id = _embodiment_id(source_detail, robot)
     if data_class not in get_args(DataClass):
         raise ValueError(f"data_class {data_class!r} is not one of {get_args(DataClass)}")
     if not license.strip():
@@ -170,6 +181,7 @@ def register_source(
         data_path=str(info["data_path"]),
         chunks_size=int(info["chunks_size"]),
         lineage={int(r["episode_index"]): _lineage(r) for r in read_episode_rows(root)},
+        embodiment_id=embodiment_id,
         index_findings=tuple(check_index(root)),
     )
 
@@ -221,7 +233,7 @@ def to_episode(frames: EpisodeFrames, source: SourceRecord, split: str) -> Episo
         source_kind=profile.source_kind,
         action_quality=profile.action_quality,
         deid_status="raw",  # nothing blurred; only egocentric raw is gated (Q4)
-        embodiment_id=profile.embodiment_id,
+        embodiment_id=source.embodiment_id,
         meta=EpisodeMetadata(
             source_detail=cast(SourceDetail, source.source_detail),
             renderer=renderer,
@@ -279,7 +291,7 @@ def _check_labels(
         "source_detail": source.source_detail,
         "synthetic_tier": profile.synthetic_tier,
         "action_quality": profile.action_quality,
-        "embodiment_id": profile.embodiment_id,
+        "embodiment_id": source.embodiment_id,
         "renderer": profile.renderer,
         "data_class": source.data_class,
     }
@@ -315,6 +327,18 @@ def _condition_id(lineage: EpisodeLineage, key: str) -> str:
     return f"cond_{hashlib.sha256(scene.encode()).hexdigest()[:16]}"
 
 
+def _embodiment_id(source_detail: str, robot: Embodiment | None) -> str:
+    """The robot of a source: its profile's, or the one named for it; they may not differ."""
+    fixed = _profile(source_detail).embodiment_id
+    if robot is None:
+        if fixed is None:
+            raise ValueError(f"source {source_detail!r} can be any robot; give its embodiment file")
+        return fixed
+    if fixed not in (None, robot.embodiment_id):
+        raise ValueError(f"source {source_detail!r} is always {fixed}, not {robot.embodiment_id}")
+    return robot.embodiment_id
+
+
 def _profile(source_detail: str) -> SourceProfile:
     if source_detail not in PROFILES:
         raise ValueError(
@@ -341,6 +365,8 @@ def dump_source(record: SourceRecord) -> str:
 def load_source(text: str) -> SourceRecord:
     """The SourceRecord `dump_source` wrote."""
     data = json.loads(text)
+    # Records written before DA-56 name no robot: their source_detail fixes it.
+    data.setdefault("embodiment_id", _profile(data["source_detail"]).embodiment_id)
     data["lineage"] = {
         int(k): EpisodeLineage(**{**v, "labels": tuple(tuple(p) for p in v["labels"])})
         for k, v in data["lineage"].items()

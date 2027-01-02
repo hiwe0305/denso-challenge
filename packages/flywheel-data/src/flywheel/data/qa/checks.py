@@ -10,7 +10,8 @@ failure belongs to, and every threshold and every action on failure comes from
     frame_index_contiguous  D2  rows whose frame_index is not 0, 1, ..., T-1
     image_state_sync        D2  largest |video frames - rows| over the cameras
     finite_values           D1  NaN or Inf values in timestamp, states, action
-    joint_limits            D3  largest step past a joint limit of the action layout (rad)
+    joint_limits            D3  largest step past a joint limit of the action layout
+                                (rad, or m for a linear joint)
     action_jump.<group>     D3  largest |a[t+1] - a[t]| of the group, against a clean demo
     lineage                 D6  lineage fields the source needs that the episode lacks
     replay_kinematic        D7  issues of a kinematic ReplayReport (DA-17)
@@ -68,7 +69,7 @@ DESCRIBE = {
     "frame_index_contiguous": "rows whose frame_index is not 0..T-1",
     "image_state_sync": "largest |video frames - rows|",
     "finite_values": "NaN or Inf values",
-    "joint_limits": "largest step past a joint limit (rad)",
+    "joint_limits": "largest step past a joint limit ({unit})",
     "action_jump": "largest |a[t+1] - a[t]|",
     "lineage": "missing lineage fields",
     "replay_kinematic": "kinematic replay issues",
@@ -243,7 +244,8 @@ def _common(
         gap = max(abs(count - rows) for count in frames.video_frames.values())
         outcomes.append(_judge("image_state_sync", gap, cfg))
     if np.isfinite(frames.action).all():
-        outcomes.append(_judge("joint_limits", _past_limits(frames.action, cfg), cfg))
+        past, unit = _past_limits(frames.action, cfg)
+        outcomes.append(_judge("joint_limits", past, cfg, unit=unit))
         jumps = episode_action_jumps(frames, cfg.groups, cfg.action_jump_wrapped)
         for group, value in jumps.items():
             outcomes.append(
@@ -300,25 +302,30 @@ def _judge(
     name: str | None = None,
     threshold: float | None = None,
     detail: str = "",
+    unit: str = "",
 ) -> Outcome:
     rule = cfg.checks[rule_name]
     limit = rule.threshold if threshold is None else threshold
     check = QACheck(name=name or rule_name, value=value, threshold=limit, passed=value <= limit)
     if check.passed:
         return Outcome(check, "pass", None)
-    reason = f"{check.name} ({rule.code}): {DESCRIBE[rule_name]} = {value:g} > {limit:g}"
+    what = DESCRIBE[rule_name].format(unit=unit)
+    reason = f"{check.name} ({rule.code}): {what} = {value:g} > {limit:g}"
     return Outcome(check, rule.on_fail, f"{reason} ({detail})" if detail else reason)
 
 
-def _past_limits(action: NDArray[np.float32], cfg: QAConfig) -> float:
-    worst = 0.0
+def _past_limits(action: NDArray[np.float32], cfg: QAConfig) -> tuple[float, str]:
+    """The largest step past a limit, and the unit of the dimension that takes it."""
+    worst, unit = 0.0, "rad"
     for dim, limit in enumerate(cfg.limits):
         if limit is None:
             continue
         low, high = limit
         values = action[:, dim].astype(np.float64)
-        worst = max(worst, float(np.max(low - values)), float(np.max(values - high)))
-    return worst
+        past = max(float(np.max(low - values)), float(np.max(values - high)))
+        if past > worst:
+            worst, unit = past, cfg.units[dim] or "unit not declared"
+    return worst, unit
 
 
 def _missing_lineage(
