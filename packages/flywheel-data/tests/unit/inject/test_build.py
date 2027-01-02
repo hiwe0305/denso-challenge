@@ -21,7 +21,7 @@ from lerobot_data import make_dataset, tree_hashes
 def built(tmp_path_factory: pytest.TempPathFactory):  # type: ignore[no-untyped-def]
     base = tmp_path_factory.mktemp("bench")
     src = base / "psi"
-    make_dataset(src, count=40, length=8)
+    make_dataset(src, count=45, length=8)
     before = tree_hashes(src)
     result = build_benchmark(src, base / "inject", store=base / "store")
     assert tree_hashes(src) == before
@@ -50,7 +50,7 @@ def test_clean_copy_is_the_source_data_of_the_same_size(built) -> None:  # type:
 
 def test_answers_are_sealed_outside_both_copies(built) -> None:  # type: ignore[no-untyped-def]
     _, out, result = built
-    for copy, defects in ((result.defect, 33), (result.clean, 0)):
+    for copy, defects in ((result.defect, 39), (result.clean, 0)):
         path = copy.manifest_path
         assert path.is_relative_to(out / "answers") and path.name == "defect_manifest.json"
         assert ManifestLock(path).verify_integrity()
@@ -80,7 +80,7 @@ def test_job_writes_an_estimate_and_a_measurement_to_the_store(built) -> None:  
 
 def test_cli_prints_the_handoff(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     src = tmp_path / "psi"
-    make_dataset(src, count=40, length=6)
+    make_dataset(src, count=45, length=6)
     store = tmp_path / "store"
     args = ["--source", str(src), "--out", str(tmp_path / "inject"), "--store", str(store)]
     assert main(args) == 0

@@ -23,7 +23,7 @@ def batch(qa_config: QAConfig) -> Batch:
     frames = {e.episode_id: clean_frames(length=20 + i) for i, e in enumerate(psi + s1)}
     jumped = frames["ep_s1"].action.copy()
     jumped[10:, 20] = 0.3
-    frames["ep_s1"] = dataclasses.replace(frames["ep_s1"], action=jumped)
+    frames["ep_s1"] = dataclasses.replace(frames["ep_s1"], action=jumped, states=jumped[:, :32])
     frames["ep_p2"] = dataclasses.replace(frames["ep_p2"], task="")
     seeds: dict[str, int | None] = {"ep_s0": 5, "ep_s1": 6}
     reports = [

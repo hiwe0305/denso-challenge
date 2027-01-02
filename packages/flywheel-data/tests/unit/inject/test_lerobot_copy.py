@@ -60,8 +60,8 @@ def test_copy_holds_three_episodes_per_kind(built: tuple[Path, Path, DefectManif
     assert Counter(d.parameters["kind"] for d in manifest.defects) == {
         kind: 3 for kind in DATA_DEFECT_CODES
     }
-    assert len({d.target_ref for d in manifest.defects}) == 33
-    assert len(list(iter_episodes(out))) == 40
+    assert len({d.target_ref for d in manifest.defects}) == 39
+    assert len(list(iter_episodes(out))) == 45
 
 
 def test_every_defect_is_in_the_files_written(built: tuple[Path, Path, DefectManifest]) -> None:
@@ -85,7 +85,7 @@ def test_untouched_episodes_keep_their_data(built: tuple[Path, Path, DefectManif
     targets = {d.target_ref for d in manifest.defects}
     before, after = _episodes(src), _episodes(out)
     untouched = [ref for ref in before if ref not in targets]
-    assert len(untouched) == 7
+    assert len(untouched) == 6
     for ref in untouched:
         a, b = before[ref], after[ref]
         assert a.task == b.task
@@ -150,7 +150,7 @@ def test_every_episode_is_rewritten_so_none_stands_out(
 
 def test_refuses_to_overwrite_an_existing_copy(tmp_path: Path) -> None:
     src = tmp_path / "psi"
-    make_dataset(src, count=40, length=6)
+    make_dataset(src, count=45, length=6)
     out = tmp_path / "copy"
     out.mkdir()
     with pytest.raises(FileExistsError):

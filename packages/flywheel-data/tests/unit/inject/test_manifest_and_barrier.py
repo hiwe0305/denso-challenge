@@ -31,7 +31,7 @@ def _make_episodes(n: int = 15) -> list[EpisodeData]:
             episode_id=f"ep_{i:03d}",
             timestamps_state=[0.0, 0.05, 0.10],
             timestamps_image=[0.0, 0.05, 0.10],
-            states=[[0.1, 0.2] for _ in range(3)],
+            states=[[0.0] * 14 + [0.05 * j + 0.001 * i] * 18 for j in range(3)],
             # 36-D G1 action; hands (0-13) at zero, the rest moves.
             actions=[[0.0] * 14 + [0.05 * (j + 1) + 0.001 * i] * 22 for j in range(3)],
             images=["f0.jpg", "f1.jpg", "f2.jpg"],
@@ -70,7 +70,7 @@ def test_create_defect_and_clean_dataset() -> None:
     injected, manifest = create_defect_dataset(episodes, config=cfg)
 
     assert len(injected) == 20
-    assert len(manifest.defects) == 11
+    assert len(manifest.defects) == 13
 
     # Clean dataset is a fresh copy of the originals, same size, no defect metadata
     clean, clean_manifest = create_clean_dataset(episodes)
@@ -82,7 +82,7 @@ def test_create_defect_and_clean_dataset() -> None:
 
 
 def test_release_barrier_blocks_every_benchmark_copy_episode() -> None:
-    episodes = _make_episodes(40)
+    episodes = _make_episodes(45)
     injected, manifest = create_defect_dataset(episodes)
     targets = {d.target_ref for d in manifest.defects}
     clean, _ = create_clean_dataset(episodes)
@@ -94,7 +94,7 @@ def test_release_barrier_blocks_every_benchmark_copy_episode() -> None:
             verify_release_barrier(candidate)
 
     # The originals carry no marker and pass
-    assert len(verify_release_barrier(episodes)) == 40
+    assert len(verify_release_barrier(episodes)) == 45
 
 
 def test_dataset_ref_handoff() -> None:
@@ -106,13 +106,13 @@ def test_dataset_ref_handoff() -> None:
 
 def test_every_data_defect_fits_the_contract() -> None:
     _, manifest = create_defect_dataset(_make_episodes(99))
-    assert len({d.parameters["kind"] for d in manifest.defects}) == 11
+    assert len({d.parameters["kind"] for d in manifest.defects}) == 13
     assert {d.code for d in manifest.defects} == {"D1", "D2", "D3", "D5", "D6", "D7"}
     assert DefectManifest.model_validate(manifest.model_dump()) == manifest
 
 
 def test_every_copy_episode_carries_only_the_copy_marker() -> None:
-    injected, manifest = create_defect_dataset(_make_episodes(40))
+    injected, manifest = create_defect_dataset(_make_episodes(45))
     # Same metadata on defective and clean episodes, so it reveals no answer
     assert {ep.meta for ep in injected} == {EpisodeMetadata(benchmark_copy_id=manifest.dataset_id)}
 
@@ -125,14 +125,14 @@ def test_config_loader() -> None:
 
 
 def test_three_distinct_episodes_per_kind() -> None:
-    # PO decision 3/11/2026: 3 episodes per kind, 33 of 99, one defect per episode at most.
+    # PO decision 3/11/2026: 3 episodes per kind, 39 of 99 since DA-56, one defect each.
     injected, manifest = create_defect_dataset(_make_episodes(99))
     assert len(injected) == 99
     assert Counter(d.parameters["kind"] for d in manifest.defects) == {
         kind: 3 for kind in DATA_DEFECT_CODES
     }
     targets = {d.target_ref for d in manifest.defects}
-    assert len(targets) == 33
+    assert len(targets) == 39
     changed = {
         new.episode_id
         for new, old in zip(injected, _make_episodes(99))
@@ -169,8 +169,8 @@ def test_duplicate_copies_a_clean_episode_and_keeps_the_original() -> None:
 
 
 def test_too_few_episodes_is_rejected() -> None:
-    with pytest.raises(ValueError, match="needs more than 33 episodes"):
-        create_defect_dataset(_make_episodes(33))
+    with pytest.raises(ValueError, match="needs more than 39 episodes"):
+        create_defect_dataset(_make_episodes(39))
 
 
 def test_every_manifest_entry_was_applied() -> None:
@@ -217,7 +217,7 @@ def test_copy_ids_are_neutral_and_share_one_format() -> None:
 
 def test_only_the_manifests_tell_the_copies_apart() -> None:
     # The agent sees dataset ids; only the scorer reads which manifest has defects.
-    episodes = _make_episodes(40)
+    episodes = _make_episodes(45)
     _, defect_manifest = create_defect_dataset(episodes)
     _, clean_manifest = create_clean_dataset(episodes)
     assert {defect_manifest.dataset_id, clean_manifest.dataset_id} == set(copy_ids(42))
@@ -226,7 +226,7 @@ def test_only_the_manifests_tell_the_copies_apart() -> None:
 
 
 def test_revealing_dataset_ids_are_rejected() -> None:
-    episodes = _make_episodes(40)
+    episodes = _make_episodes(45)
     for name in ("ds_psi_data_injected", "bench-Defect-1"):
         with pytest.raises(ValueError, match="reveals"):
             create_defect_dataset(episodes, dataset_id=name)

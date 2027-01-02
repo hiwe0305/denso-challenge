@@ -52,7 +52,7 @@ def _episodes(layout: ActionLayout, n: int = 99, steps: int = 20) -> list[Episod
                 episode_id=f"ep_{i:03d}",
                 timestamps_state=stamps,
                 timestamps_image=list(stamps),
-                states=[[0.0] * 32 for _ in range(steps)],
+                states=[a[:32] for a in actions],
                 actions=actions,
                 images=[f"f{t}.jpg" for t in range(steps)],
                 seed=1000 + i,
@@ -87,7 +87,7 @@ def test_every_manifest_entry_is_applied(
     episodes, injected, manifest = run
     before = {ep.episode_id: ep for ep in episodes}
     after = {ep.episode_id: ep for ep in injected}
-    assert len(manifest.defects) == 33
+    assert len(manifest.defects) == 39
     for d in manifest.defects:
         source = before.get(str(d.parameters.get("original_id", "")))
         assert defect_applied(before[d.target_ref], after[d.target_ref], d, source), d

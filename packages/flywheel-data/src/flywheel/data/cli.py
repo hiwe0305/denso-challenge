@@ -45,9 +45,11 @@ from flywheel.data.ingest.sources import (
 )
 from flywheel.data.inject.api import mark_copy_episode
 from flywheel.data.ledger import job_ledger
+from flywheel.data.qa.action_state import calibrate_lag, longest_freeze
 from flywheel.data.qa.checks import calibrate_action_jump, dataset_checks, run_qa
 from flywheel.data.release.build import build_release
 from flywheel.data.release.report import DatasetSummary, dataset_report, render_html, summarize
+from flywheel.data.replay_check.kinematic import joints_of
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -129,7 +131,7 @@ def qa(
     dataset = store_root() / source.store_path
     with _refusals(), _job("qa", _total_frames(dataset), run_plan_id) as job:
         robot = load_robot(layout, source)
-        cfg = load_qa_config(config, robot.action, split_plan)
+        cfg = load_qa_config(config, robot.action, split_plan, robot.state)
         _check_unchanged(source, dataset)
         fps = float(read_info(dataset)["fps"])
         frames = list(iter_episodes(dataset, robot))
@@ -142,6 +144,16 @@ def qa(
                  f" episodes of {source.source_id}")
             for group, value in thresholds.items():
                 _say(f"    {group}: {value:.6g}")
+            joints = joints_of(cfg.action, cfg.state, frames[0].states.shape[1])
+            still, joint = max(longest_freeze(f, joints, cfg.min_move) for f in frames)
+            _say(f"# checks.state_frozen.threshold, largest run: {still} {joint}")
+            lag, tolerance = calibrate_lag(
+                frames, joints, tuple(cfg.lag), cfg.max_lag, cfg.min_move, cfg.min_correlation)
+            _say("# action_state.lag and lag_tolerance, frames: median and largest distance")
+            for title, values in (("lag", lag), ("lag_tolerance", tolerance)):
+                _say(f"  {title}:")
+                for group, frames_late in values.items():
+                    _say(f"    {group}: {'null' if frames_late is None else f'{frames_late:g}'}")
             return
         by_index = {f.episode_index: f for f in frames}
         replays = _read_replays(replay)

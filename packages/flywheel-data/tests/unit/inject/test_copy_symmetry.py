@@ -43,7 +43,7 @@ def stats_block(arr: np.ndarray) -> dict[str, list[float]]:
 @pytest.fixture(scope="module")
 def copies(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Path]]:
     base = tmp_path_factory.mktemp("sym")
-    make_dataset(base / "psi", count=40, length=8)
+    make_dataset(base / "psi", count=45, length=8)
     result = build_benchmark(base / "psi", base / "inject", store=base / "store")
     roots = {"defect": Path(result.defect.ref.uri), "clean": Path(result.clean.ref.uri)}
     return base / "inject", roots
@@ -188,7 +188,7 @@ def test_untouched_episodes_have_the_same_stats_in_both_copies(
 
     defect, clean = rows(roots["defect"]), rows(roots["clean"])
     untouched = [i for i in clean if i not in targets]
-    assert len(untouched) == 7
+    assert len(untouched) == 6
     assert all(defect[i] == clean[i] for i in untouched)
 
 
@@ -196,16 +196,16 @@ def test_stats_the_lane_cannot_recompute_follow_the_episode_video(tmp_path: Path
     # Image stats need decoded video, which the lane never decodes: they are carried
     # from the episode whose video the copy now holds, the source's for a duplicate.
     src = tmp_path / "psi"
-    make_dataset(src, count=40, length=8)
+    make_dataset(src, count=45, length=8)
     meta = src / "meta"
-    image = {f"ep{i}": {"mean": [[[float(i)]]], "count": [8]} for i in range(40)}
+    image = {f"ep{i}": {"mean": [[[float(i)]]], "count": [8]} for i in range(45)}
     meta.joinpath("episodes_stats.jsonl").write_text(
         "".join(
             json.dumps(
                 {"episode_index": i, "stats": {"observation.images.egocentric": image[f"ep{i}"]}}
             )
             + "\n"
-            for i in range(40)
+            for i in range(45)
         )
     )
     meta.joinpath("stats.json").write_text(

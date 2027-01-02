@@ -86,7 +86,7 @@ def broken(name: str) -> EpisodeFrames:
         return with_(frames, action=action)
     if name == "action_jump.arm":
         action[8:, 20] = 0.2  # one step of 0.2 rad on left_wrist_yaw; p99.9 is 0.087
-        return with_(frames, action=action)
+        return with_(frames, action=action, states=action[:, :32])
     if name == "task_instruction":
         return with_(frames, task=" ")
     raise AssertionError(name)

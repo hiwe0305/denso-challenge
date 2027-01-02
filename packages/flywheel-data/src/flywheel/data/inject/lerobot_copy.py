@@ -146,7 +146,8 @@ def inject_copy(
     frames, originals = _load(src_root, cfg, robot)
     if layout is None and robot is not None:
         layout = robot.action
-    injected, manifest = create_defect_dataset(originals, config=cfg, layout=layout)
+    injected, manifest = create_defect_dataset(originals, config=cfg, layout=layout,
+                                               state_layout=robot.state if robot else None)
     duplicates = {
         d.target_ref: str(d.parameters["original_id"])
         for d in manifest.defects

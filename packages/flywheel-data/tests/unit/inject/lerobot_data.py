@@ -59,7 +59,7 @@ def video_path(root: Path, index: int) -> Path:
     return root / "videos" / "chunk-000" / "egocentric" / f"episode_{index:06d}.mp4"
 
 
-def make_dataset(root: Path, count: int = 40, length: int = 20) -> None:
+def make_dataset(root: Path, count: int = 45, length: int = 20) -> None:
     """`count` episodes of 36-D actions: hands at zero, the other dims moving."""
     (root / "meta").mkdir(parents=True)
     (root / "meta" / "info.json").write_text(json.dumps(info(), indent=4))

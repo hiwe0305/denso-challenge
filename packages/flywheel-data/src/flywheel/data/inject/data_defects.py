@@ -11,6 +11,7 @@ from flywheel.contracts.artifacts import ActionLayout, Defect, EpisodeMetadata
 from flywheel.data.config import default_embodiment
 from flywheel.data.inject.codes import DATA_DEFECT_CODES
 from flywheel.data.inject.config import DataDefectConfig
+from flywheel.data.replay_check.kinematic import Joint, joints_of
 
 Parameters = dict[str, bool | float | int | str]
 
@@ -29,6 +30,11 @@ def turning_joints(layout: ActionLayout) -> tuple[int, ...]:
     """Joints that turn: a `joint_jump` is so many rad, which means nothing on a lift."""
     angles = set(angle_dims(layout))
     return tuple(i for i in limited_dims(layout) if i in angles)
+
+
+# A joint is told to move when its action covers this share of its range: under it, a state
+# that stands still or comes late is no fault anyone could see.
+MOVE = 0.01
 
 
 class NotApplicable(ValueError):
@@ -76,7 +82,7 @@ def _defect(ep: EpisodeData, kind: str, parameters: Parameters) -> Defect:
 
 
 class DataDefectInjector:
-    """Injects 11 standardized data defects into episodes.
+    """Injects the 13 data defects of DATA_DEFECT_CODES into episodes.
 
     An injector raises NotApplicable instead of listing a defect it cannot apply.
     """
@@ -86,6 +92,7 @@ class DataDefectInjector:
         config: DataDefectConfig | None = None,
         rng_seed: int = 42,
         layout: ActionLayout | None = None,
+        state_layout: ActionLayout | None = None,
     ):
         self.config = config or DataDefectConfig()
         self.rng = random.Random(rng_seed)
@@ -93,6 +100,8 @@ class DataDefectInjector:
         self.layout = layout
         # Which dims are joints or angles comes from a layout in any case: G1's without one.
         self.dims = layout or default_embodiment().action
+        # Names the state columns; without one they stand under the index of their action.
+        self.state_layout = state_layout
 
     def _limits(self, dim: int) -> tuple[float, float] | None:
         """Joint limits of an action dim: from the layout, else +-pi without a layout."""
@@ -285,3 +294,53 @@ class DataDefectInjector:
             "holdout_seed_leak",
             {"leaked_seed": leaked_seed, "holdout_low": low, "holdout_high": high},
         )
+
+    def _joints(self, ep: EpisodeData) -> list[Joint]:
+        width = len(ep.states[0]) if ep.states else 0
+        return joints_of(self.dims, self.state_layout, width)
+
+    def inject_state_frozen(self, ep: EpisodeData) -> tuple[EpisodeData, Defect]:
+        # A driver repeats its last reading: the states of one group hold for a while and
+        # the action goes on. The window is one in which that group was told to move.
+        rows = len(ep.states)
+        if rows < 3:
+            raise NotApplicable("state_frozen: episode too short")
+        step = statistics.median(
+            b - a for a, b in zip(ep.timestamps_state, ep.timestamps_state[1:], strict=False))
+        frames = round(self.config.state_frozen_seconds / step) if step > 0 else rows
+        frames = min(max(2, frames), rows)
+        groups: dict[str, list[Joint]] = {}
+        for j in self._joints(ep):
+            groups.setdefault(j.group, []).append(j)
+        windows = [
+            (group, start)
+            for group, joints in groups.items()
+            for start in range(0, rows - frames + 1, max(1, frames // 4))
+            if any(_covers(ep.actions, j.action, start, frames) > MOVE * (j.high - j.low)
+                   and _covers(ep.states, j.state, start, frames) > 0 for j in joints)
+        ]
+        if not windows:
+            raise NotApplicable("state_frozen: no group is told to move for long enough")
+        group, start = self.rng.choice(windows)
+        new_ep = copy.deepcopy(ep)
+        for row in new_ep.states[start + 1:start + frames]:
+            for j in groups[group]:
+                row[j.state] = ep.states[start][j.state]
+        return new_ep, _defect(
+            new_ep, "state_frozen", {"group": group, "start": start, "frames": frames})
+
+    def inject_action_state_lag(self, ep: EpisodeData) -> tuple[EpisodeData, Defect]:
+        # Every state is stamped some frames late; the first reading stands until then.
+        low, high = self.config.state_lag_frames
+        by, rows = self.rng.randint(low, high), len(ep.states)
+        if not any(min(_covers(ep.actions, j.action, 0, rows), _covers(ep.states, j.state, 0, rows))
+                   > MOVE * (j.high - j.low) for j in self._joints(ep)):
+            raise NotApplicable("action_state_lag: no joint moves")
+        new_ep = copy.deepcopy(ep)
+        new_ep.states = [list(ep.states[max(0, i - by)]) for i in range(rows)]
+        return new_ep, _defect(new_ep, "action_state_lag", {"lag_frames": by})
+
+
+def _covers(rows: list[list[float]], dim: int, start: int, count: int) -> float:
+    column = [row[dim] for row in rows[start:start + count]]
+    return max(column) - min(column)

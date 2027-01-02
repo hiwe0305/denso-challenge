@@ -43,12 +43,16 @@ COMMON_CHECKS = (
     "finite_values",
     "joint_limits",
     "action_jump",
+    "state_frozen",
     "lineage",
     "replay_kinematic",
     "replay_dynamic",
     "split_seed",
 )
-SOURCE_CHECKS = ("video_rows_match", "task_instruction", "task_success", "replay_success")
+SOURCE_CHECKS = ("video_rows_match", "task_instruction", "task_success", "replay_success",
+                 "action_state_lag")
+# Checks with one threshold per action group, each in a section of its own.
+GROUP_CHECKS = ("action_jump", "action_state_lag")
 REPLAY_CHECKS = ("replay_kinematic", "replay_dynamic", "task_success", "replay_success")
 DATASET_CHECKS = ("stats_json", "episodes_stats")
 
@@ -60,7 +64,7 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class CheckRule:
     code: str  # design 10 D-code
-    threshold: float  # fails when the measured value is above it; unused by action_jump
+    threshold: float  # fails when the measured value is above it; unused by GROUP_CHECKS
     on_fail: QADecision
     when_missing: str | None = None  # replay checks: "skip" or "flag" without a ReplayReport
 
@@ -75,25 +79,35 @@ class QAConfig:
     action_jump_quantile: float
     action_jump_calibration: str  # where the action_jump thresholds were measured
     action_jump_wrapped: tuple[str, ...]  # groups that are angles: jumps go the short way
+    min_move: float  # share of its range a joint must move to be compared with its state
+    max_lag: int  # largest lag looked for, frames
+    min_correlation: float  # a joint under it at every lag has none
+    lag: dict[str, float | None]  # group of joints -> frames of a clean demo, None: unknown
+    lag_tolerance: dict[str, float | None]
     source_checks: dict[str, tuple[str, ...]]  # source_detail -> extra checks
     lineage_required: dict[str, tuple[str, ...]]  # source_detail -> fields an episode needs
     groups: tuple[str, ...]  # action group of each dim, from the ActionLayout
     limits: tuple[tuple[float, float] | None, ...]  # per dim, None: the layout has none
     units: tuple[str | None, ...]  # per dim, as the layout declares them
     train_seeds: tuple[int, int]  # [start, stop) of the train range of the SplitPlan
+    action: ActionLayout
+    state: ActionLayout | None  # None: states are paired with the action by index
 
     @property
     def threshold_version(self) -> str:
         return f"{self.version}@{self.sha256[:12]}"
 
 
-def load_qa_config(path: Path, layout: ActionLayout, split_plan: Path) -> QAConfig:
-    """Read qa.yaml; the action layout gives groups and joint limits, the SplitPlan the
-    train seed range (configs/splits/default.yaml)."""
+def load_qa_config(
+    path: Path, layout: ActionLayout, split_plan: Path, state: ActionLayout | None = None
+) -> QAConfig:
+    """Read qa.yaml; the action layout gives groups and joint limits, the state layout which
+    state measures which joint, the SplitPlan the train seed range
+    (configs/splits/default.yaml)."""
     raw = _read(path)
     data = _mapping(_parse(raw, path), str(path))
-    _exact_keys(data, ("version", "min_frames", "checks", "action_jump", "source_checks",
-                       "lineage_required"), str(path))
+    _exact_keys(data, ("version", "min_frames", "checks", "action_jump", "action_state",
+                       "source_checks", "lineage_required"), str(path))
     checks_raw = _mapping(data["checks"], "checks")
     _exact_keys(checks_raw, (*COMMON_CHECKS, *SOURCE_CHECKS, *DATASET_CHECKS), "checks")
     checks = {name: _rule(name, value) for name, value in checks_raw.items()}
@@ -102,6 +116,16 @@ def load_qa_config(path: Path, layout: ActionLayout, split_plan: Path) -> QAConf
     groups = tuple(dim.group for dim in layout.dimensions)
     thresholds = _mapping(jump["thresholds"], "action_jump.thresholds")
     _exact_keys(thresholds, tuple(dict.fromkeys(groups)), "action_jump.thresholds")
+    follow = _mapping(data["action_state"], "action_state")
+    _exact_keys(follow, ("calibration", "min_move", "max_lag", "min_correlation", "lag",
+                         "lag_tolerance"), "action_state")
+    _text(follow["calibration"], "action_state.calibration")
+    jointed = tuple(dict.fromkeys(d.group for d in layout.dimensions
+                                  if d.limit_low is not None and not d.masked))
+    lag, tolerance = (_lags(follow[k], jointed, f"action_state.{k}")
+                      for k in ("lag", "lag_tolerance"))
+    if odd := [g for g in jointed if (lag[g] is None) != (tolerance[g] is None)]:
+        raise ConfigError(f"action_state: {odd[0]} has a lag or a lag_tolerance, not both")
     sources = _mapping(data["source_checks"], "source_checks")
     lineage = _mapping(data["lineage_required"], "lineage_required")
     _exact_keys(lineage, tuple(sources), "lineage_required")
@@ -114,6 +138,11 @@ def load_qa_config(path: Path, layout: ActionLayout, split_plan: Path) -> QAConf
         action_jump_quantile=_number(jump["quantile"], "action_jump.quantile"),
         action_jump_calibration=_text(jump["calibration"], "action_jump.calibration"),
         action_jump_wrapped=_names(jump["wrapped"], groups, "action_jump.wrapped"),
+        min_move=_number(follow["min_move"], "action_state.min_move"),
+        max_lag=_integer(follow["max_lag"], "action_state.max_lag"),
+        min_correlation=_number(follow["min_correlation"], "action_state.min_correlation"),
+        lag=lag,
+        lag_tolerance=tolerance,
         source_checks={s: _names(v, SOURCE_CHECKS, f"source_checks.{s}")
                        for s, v in sources.items()},
         lineage_required={s: _names(v, LINEAGE_FIELDS, f"lineage_required.{s}")
@@ -125,6 +154,8 @@ def load_qa_config(path: Path, layout: ActionLayout, split_plan: Path) -> QAConf
         ),
         units=tuple(d.unit for d in layout.dimensions),
         train_seeds=load_train_seeds(split_plan),
+        action=layout,
+        state=state,
     )
 
 
@@ -243,8 +274,8 @@ def _exact_keys(data: dict[str, Any], expected: tuple[str, ...], where: str) -> 
 
 def _rule(name: str, value: Any) -> CheckRule:
     rule = _mapping(value, f"checks.{name}")
-    # action_jump has one threshold per action group, in the action_jump section.
-    keys = ("code", "on_fail") + (() if name == "action_jump" else ("threshold",))
+    by_group = name in GROUP_CHECKS
+    keys = ("code", "on_fail") + (() if by_group else ("threshold",))
     keys += ("when_missing",) if name in REPLAY_CHECKS else ()
     _exact_keys(rule, keys, f"checks.{name}")
     code = _text(rule["code"], f"checks.{name}.code")
@@ -257,7 +288,7 @@ def _rule(name: str, value: Any) -> CheckRule:
     if name in REPLAY_CHECKS and missing not in WHEN_MISSING:
         raise ConfigError(f"checks.{name}.when_missing {missing!r} is not one of {WHEN_MISSING}")
     where = f"checks.{name}.threshold"
-    threshold = 0.0 if name == "action_jump" else _number(rule["threshold"], where)
+    threshold = 0.0 if by_group else _number(rule["threshold"], where)
     return CheckRule(code, threshold, cast(QADecision, action), missing)
 
 
@@ -268,6 +299,13 @@ def _names(value: Any, allowed: tuple[str, ...], where: str) -> tuple[str, ...]:
     if unknown:
         raise ConfigError(f"{where}: {unknown} not among {allowed}")
     return tuple(value)
+
+
+def _lags(value: Any, groups: tuple[str, ...], where: str) -> dict[str, float | None]:
+    """Frames per group of joints; null where the clean episodes did not show any."""
+    mapping = _mapping(value, where)
+    _exact_keys(mapping, groups, where)
+    return {g: None if v is None else _number(v, f"{where}.{g}") for g, v in mapping.items()}
 
 
 def _text(value: Any, where: str) -> str:

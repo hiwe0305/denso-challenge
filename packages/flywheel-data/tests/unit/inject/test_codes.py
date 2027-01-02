@@ -5,6 +5,7 @@ from flywheel.data.inject.codes import DATA_DEFECT_CODES, LOG_DEFECT_CODES
 
 
 def test_data_codes_follow_design_table() -> None:
+    """Design 9.2, and the two faults of a real recorder DA-56 adds under D2."""
     assert DATA_DEFECT_CODES == {
         "nan_values": "D1",
         "timestamp_sync_offset": "D2",
@@ -17,6 +18,8 @@ def test_data_codes_follow_design_table() -> None:
         "corrupted_success_label": "D6",
         "wrong_task_instruction": "D6",
         "action_sign_flip": "D7",
+        "state_frozen": "D2",
+        "action_state_lag": "D2",
     }
 
 

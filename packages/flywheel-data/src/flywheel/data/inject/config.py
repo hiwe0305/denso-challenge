@@ -1,6 +1,6 @@
 """Configuration for defect injection, loaded from configs/data/inject.yaml."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,8 @@ class DataDefectConfig:
     # Inclusive train seeds of the split plan ([0, 1000000)), for scaffold condition seeds.
     scaffold_seed_range: tuple[int, int] = (0, 999_999)
     success_label_keep_fraction: float = 0.5
+    state_frozen_seconds: float = 1.0
+    state_lag_frames: tuple[int, int] = (3, 5)  # inclusive
 
 
 @dataclass(frozen=True)
@@ -142,6 +144,13 @@ def load_inject_config(path: Path | None = None) -> InjectConfig:
                 "holdout_seed_range", [2_000_000, 2_000_999]
             )
         ),  # type: ignore[arg-type]
+    )
+
+    lag = dd_data.get("action_state_lag", {}).get("lag_frames", [3, 5])
+    data_cfg = replace(
+        data_cfg,
+        state_frozen_seconds=float(dd_data.get("state_frozen", {}).get("seconds", 1.0)),
+        state_lag_frames=(int(lag[0]), int(lag[1])),
     )
 
     return InjectConfig(

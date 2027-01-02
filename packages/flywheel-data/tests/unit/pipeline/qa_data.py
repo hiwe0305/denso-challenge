@@ -95,7 +95,7 @@ def clean_frames(index: int = 0, length: int = 20, task: str = TASK) -> EpisodeF
         task=task,
         timestamp=np.arange(length, dtype=np.float64) / FPS,
         frame_index=np.arange(length, dtype=np.int64),
-        states=np.zeros((length, 32), dtype=np.float32),
+        states=action[:, :32].copy(),
         action=action,
         video_frames={CAMERA: length},
     )

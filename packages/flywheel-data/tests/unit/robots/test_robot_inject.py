@@ -60,10 +60,10 @@ def test_g1_keeps_the_dims_of_design_9_2() -> None:
 
 
 def test_both_copies_of_another_robots_dataset(tmp_path: Path) -> None:
-    source = write_toy(tmp_path / "toy", [toy_frames(i, length=30) for i in range(40)])
+    source = write_toy(tmp_path / "toy", [toy_frames(i, length=30) for i in range(45)])
     manifest = inject_copy(source, tmp_path / "a", robot=toy())
     clean_copy(source, tmp_path / "b", robot=toy())
-    assert len(manifest.defects) == 33
+    assert len(manifest.defects) == 39
     before = {f.episode_index: f for f in iter_episodes(source, toy())}
     bad = {int(d.target_ref.removeprefix("episode_")) for d in manifest.defects}
     for after in iter_episodes(tmp_path / "a", toy()):
@@ -74,10 +74,10 @@ def test_both_copies_of_another_robots_dataset(tmp_path: Path) -> None:
 
 
 def test_the_build_command_takes_the_robots_file(tmp_path: Path) -> None:
-    source = write_toy(tmp_path / "toy", [toy_frames(i, length=30) for i in range(40)])
+    source = write_toy(tmp_path / "toy", [toy_frames(i, length=30) for i in range(45)])
     assert main(["--source", str(source), "--out", str(tmp_path / "bench"),
                  "--layout", str(TOY_YAML), "--store", str(tmp_path)]) == 0
     copies = sorted((tmp_path / "bench" / "copies").iterdir())
     assert len(copies) == 2
-    assert all(len(list(iter_episodes(c, toy()))) == 40 for c in copies)
+    assert all(len(list(iter_episodes(c, toy()))) == 45 for c in copies)
     assert yaml.safe_load(TOY_YAML.read_text())["embodiment_id"] == toy().embodiment_id
