@@ -104,7 +104,7 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
 - [ ] 3. Pipeline theo cấu hình robot (AC 2–6)
   - [x] 3.1 `toy_wheeled_hand.yaml`, đơn vị cho `g1.yaml`, bộ sinh dataset mẫu trong test
   - [x] 3.2 Bộ đọc và ghi LeRobot theo layout và `columns`
-  - [ ] 3.3 Đăng ký nguồn và `embodiment_id` theo cấu hình (AC 9)
+  - [x] 3.3 Đăng ký nguồn và `embodiment_id` theo cấu hình (AC 9)
   - [ ] 3.4 Kiểm động học theo tên và đơn vị
   - [ ] 3.5 Cấy lỗi theo đơn vị của layout
   - [ ] 3.6 So kết quả G1 trước và sau

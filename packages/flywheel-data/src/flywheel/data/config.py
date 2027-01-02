@@ -79,6 +79,7 @@ class QAConfig:
     lineage_required: dict[str, tuple[str, ...]]  # source_detail -> fields an episode needs
     groups: tuple[str, ...]  # action group of each dim, from the ActionLayout
     limits: tuple[tuple[float, float] | None, ...]  # per dim, None: the layout has none
+    units: tuple[str | None, ...]  # per dim, as the layout declares them
     train_seeds: tuple[int, int]  # [start, stop) of the train range of the SplitPlan
 
     @property
@@ -122,6 +123,7 @@ def load_qa_config(path: Path, layout: ActionLayout, split_plan: Path) -> QAConf
             None if d.limit_low is None or d.limit_high is None else (d.limit_low, d.limit_high)
             for d in layout.dimensions
         ),
+        units=tuple(d.unit for d in layout.dimensions),
         train_seeds=load_train_seeds(split_plan),
     )
 
