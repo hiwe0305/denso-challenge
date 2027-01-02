@@ -4,7 +4,7 @@
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Đang làm từ 31/12/2026 |
+| Trạng thái | Xong các nhiệm vụ 2/1/2027, chờ duyệt PR cuối |
 | Người làm | Hiếu, làm cùng Claude (Hiếu chốt 31/12/2026) |
 | Làn | Làn Dữ liệu (`flywheel.data`); một PR hợp đồng nhỏ ở nhân (`flywheel-contracts`) |
 | Nguồn yêu cầu | Hiếu, 31/12/2026: phát triển chắc từng core trước. Core 1 là Data và QA/QC |
@@ -118,7 +118,9 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
   - [x] 5.2 Phát lại động học: mã theo nguyên nhân, bù độ trễ, bỏ khớp gần như đứng yên
   - [x] 5.3 Hiệu chỉnh trên cả tập chỉnh rồi khóa ngưỡng; liệt kê episode hai bàn đổi quyết định
   - [x] 5.4 Chấm một lần trên tập chấm, ghi số thật
-- [ ] 6. Tài liệu và kiểm tra đủ (AC 11)
+- [x] 6. Tài liệu và kiểm tra đủ (AC 11)
+  - [x] 6.1 `fw data ingest` từ chối bằng một dòng khi không đọc được dataset
+  - [x] 6.2 `docs/g0/data-new-robot.md`, làm thử đủ các bước với một robot ngoài repo
 
 ## Phạm vi file
 
@@ -181,3 +183,4 @@ Trong `packages/flywheel-data/`, không sửa `ingest/egocentric/`, `annotate/de
 | 31/12/2026 | Đổi phạm vi theo số đo trên psi-data: bỏ `clock_drift`, thêm kiểm trùng episode và kiểm câu lệnh, bắt buộc phát lại động học trong `fw data qa`; AC 6, 7, 8 sửa, AC 10 mới (AC 10 cũ thành 11) | Hiếu (soạn với Claude) |
 | 2/1/2027 | AC 8 đạt: recall gộp 0,874, precision gộp 0,909, báo nhầm trên bản sạch 9,0 % ([số đo](../../g0/data-new-robot.md)) | Hiếu (soạn với Claude) |
 | 2/1/2027 | Chốt tập sạch cho AC 8, ba điểm sửa phát lại động học và mã lỗi theo nguyên nhân; thêm design mục 10 và checklist vào phạm vi file; tách nhiệm vụ 5 | Hiếu (soạn với Claude) |
+| 2/1/2027 | Xong nhiệm vụ 6. Làm thử thấy hai giới hạn mới, ghi ở checklist E9 và E10: action delta lọt QA, hiệu chỉnh không cảnh báo khi ghép sai khớp | Hiếu (soạn với Claude) |

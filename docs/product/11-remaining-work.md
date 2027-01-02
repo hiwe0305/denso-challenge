@@ -8,7 +8,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 | Core | Story | Tình trạng | Đang chờ |
 |---|---|---|---|
-| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–5 trên 6; AC 8 đạt | PR của nhiệm vụ 5, rồi viết tài liệu (B4) |
+| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong cả 6 nhiệm vụ; AC 8 đạt | Hiếu duyệt PR cuối |
 | 1 · Dữ liệu và QA | [DA-59](stories/DA-59-gan-nhan-buoc-egocentric.md) | Mã xong, chưa có số đo | Người gán đáp án, GPU |
 | 1 · Dữ liệu và QA | [DA-60](stories/DA-60-buoc-teleop-va-synthetic.md) | Chưa bắt đầu | DA-56 xong |
 | 2 · FluxVLA | [DA-57](stories/DA-57-adapter-fluxvla-smolvla.md) | Story nháp | Hiếu duyệt story |
@@ -32,7 +32,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 - [x] **B2a. Sửa phát lại động học** theo ba điểm Hiếu chốt 2/1/2027: bù độ trễ, bỏ khớp gần như đứng yên, mã lỗi theo nguyên nhân. Hai bàn: chỉ episode 80 và 84 đổi, `flag` sang `pass`. HugContainer: 92 `reject` trước đây, nay cả 94 `pass`.
 - [x] **B2. Chỉnh ngưỡng trên tập chỉnh rồi khóa.** Khóa 2/1/2027: `qa-2@0a7a3aa6e59b`, `replay-2@090c51d4e921`.
 - [x] **B3. Chấm một lần trên tập chấm.** Đạt 2/1/2027: recall gộp 0,874 (mốc 0,80), precision gộp 0,909 (mốc 0,90), 28 lỗi mỗi loại, báo nhầm 41/458 episode sạch. Chi tiết và giới hạn ở [data-new-robot.md](../g0/data-new-robot.md).
-- [ ] **B4. Viết `docs/g0/data-new-robot.md`**: cách thêm một robot, thông tin cần xin. Bảng số của B3 đã có trong file.
+- [x] **B4. Viết [data-new-robot.md](../g0/data-new-robot.md)**: cách thêm một robot, thông tin cần xin. Đã làm thử đủ các bước với một robot không có trong repo, 2/1/2027.
 
 ### DA-59 · Gán câu lệnh cho từng bước egocentric
 
@@ -83,6 +83,9 @@ Chưa có story. Hiếu quyết việc nào đáng làm.
 - [ ] **E7. Ngưỡng nhảy khớp của cánh tay nay khá rộng**: 0,413 rad mỗi khung, trước là 0,087. Spec mục 4.4 đặt ở p99,9 nên hai episode lạ trong 680 quyết định con số này. Siết lại thì phải đổi spec và chấm lại trên tập khác.
 - [ ] **E8. Đảo dấu action còn sót 10/28**, gồm 3 lỗi ở chiều cao và lệnh đế, nơi không có khớp để so.
 
+- [ ] **E9. Action dạng delta đi qua QA mà không bị báo** (3/3 `pass` khi thử), chỉ để lại một dòng ghi chú. Nên chặn trước khi nhận dữ liệu từ robot lạ.
+- [ ] **E10. Lệnh hiệu chỉnh không cảnh báo khi khớp ghép sai.** Khai sai thứ tự hai khớp thì ngưỡng ra âm (−0,90 và −0,76), và phép kiểm hai khớp đó mất tác dụng. Hiện người phải tự đọc.
+
 ## F. Dọn kho mã
 
 - [x] **F1. Merge các nhánh còn mở**: #319 (DA-56 nhiệm vụ 4) và #320 (story DA-57, DA-58).
@@ -94,7 +97,7 @@ Chưa có story. Hiếu quyết việc nào đáng làm.
 
 ## Thứ tự đề xuất
 
-1. A1, rồi B1 đến B4 để đóng DA-56.
+1. Duyệt PR cuối của DA-56 (B4) để đóng story.
 2. Song song: A2 và A3, vì gán đáp án tốn công người nhất.
 3. A6 và A7, để hai phiên khác bắt đầu core 2 và core 3.
 4. DA-60 sau khi DA-56 đóng.
