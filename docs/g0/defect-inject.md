@@ -15,6 +15,8 @@ Tài liệu kỹ thuật theo [design 27/10/2026](../superpowers/specs/2026-10-2
 
 ## 2. Danh mục 11 loại lỗi dữ liệu (F-DATA)
 
+> **Từ 2/1/2027 (DA-56):** bộ cấy có 13 loại, thêm `state_frozen` và `action_state_lag` (đều mã D2). Bản cấy mới của 99 episode mang 39 lỗi, không còn 33. Bảng và các số đo dưới đây thuộc bản 11 loại của DA-27, giữ nguyên làm hồ sơ; cấu hình hiện hành là `configs/data/inject.yaml`. Xem [story DA-56](../product/stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md).
+
 Cấu hình tại `configs/data/inject.yaml`. Mã lỗi theo bảng ánh xạ của design mục 9.2 (sửa 3/11/2026, issue #34): `Defect.code` ghi mã mục 10, `parameters["kind"]` ghi tên loại. Recall của DA-31 tính theo loại, precision tính theo mã.
 
 Số episode cấy (quyết định PO 3/11/2026): mỗi loại đúng 3 episode khác nhau (`episodes_per_kind: 3`), tổng 33 trên 99; mỗi episode mang tối đa một lỗi. Với `duplicate_episode`, chỗ được chọn bị ghi đè bằng bản sao của một episode không cấy; bản gốc giữ nguyên, chỉ bản sao tính là episode cấy. Cùng `seed` cho cùng manifest.
