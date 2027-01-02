@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -737,18 +738,22 @@ def test_the_round_report_names_the_baseline_run_and_says_w5_only_when_asked(idx
 
 
 def test_an_answer_streaming_past_the_turn_cap_is_not_cut(idx: ConsolePaths, monkeypatch: pytest.MonkeyPatch) -> None:
-    import time
-
     _two_rounds(idx)
     _hosted(monkeypatch)
-    monkeypatch.setattr(llm, "TURN_CAP_S", 0.3)
-    monkeypatch.setattr(llm, "STREAM_GRACE_S", 5.0)
+    # a clock of its own: with a real one, a loaded machine spent the cap before the first token
+    now = [1_000_000.0]
+
+    def clock() -> float:
+        now[0] += 0.001
+        return now[0]
+
+    monkeypatch.setattr(llm, "time", SimpleNamespace(time=clock))
 
     def gen(msgs: Any, schemas: Any, deadline: float, *a: Any) -> Any:
         # like providers.generate: the deadline is checked on every chunk
         yield "tok", "Vòng r1: C_70 10/60. "
-        time.sleep(0.5)  # past the cap, while streaming
-        if time.time() > deadline:
+        now[0] += llm.TURN_CAP_S + 1  # past the cap, while streaming
+        if clock() > deadline:
             raise TimeoutError("turn cap reached")
         yield "tok", "Vòng jig-r1: run M 136/180."
         yield "end", ("Vòng r1: C_70 10/60. Vòng jig-r1: run M 136/180.", [], 1, 1)
