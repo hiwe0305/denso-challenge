@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from click import unstyle
 from flywheel.data.cli import app
 from flywheel.data.ingest.lerobot import iter_episodes
 from flywheel.data.ingest.sources import dump_source, load_source, register_source, to_episode
@@ -24,7 +25,7 @@ def dataset(store: Path) -> Path:
 def run(*args: object, code: int = 0) -> str:
     result = CliRunner().invoke(app, [str(a) for a in args])
     assert result.exit_code == code, result.output
-    return result.output
+    return unstyle(result.output)  # CI colours the usage errors
 
 
 def test_an_episode_carries_the_robot_and_the_class_it_was_given(dataset: Path) -> None:
