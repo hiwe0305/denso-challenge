@@ -48,6 +48,7 @@ COMMON_CHECKS = (
     "replay_kinematic",
     "replay_dynamic",
     "split_seed",
+    "duplicate_episode",
 )
 SOURCE_CHECKS = ("video_rows_match", "task_instruction", "task_success", "replay_success",
                  "action_state_lag")

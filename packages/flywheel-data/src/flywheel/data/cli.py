@@ -47,6 +47,7 @@ from flywheel.data.inject.api import mark_copy_episode
 from flywheel.data.ledger import job_ledger
 from flywheel.data.qa.action_state import calibrate_lag, longest_freeze
 from flywheel.data.qa.checks import calibrate_action_jump, dataset_checks, run_qa
+from flywheel.data.qa.duplicates import first_of_each
 from flywheel.data.release.build import build_release
 from flywheel.data.release.report import DatasetSummary, dataset_report, render_html, summarize
 from flywheel.data.replay_check.kinematic import joints_of
@@ -157,9 +158,10 @@ def qa(
             return
         by_index = {f.episode_index: f for f in frames}
         replays = _read_replays(replay)
+        first = first_of_each(frames)
         reports = [
             run_qa(by_index[indices[e.episode_id]], e, replays.get(e.episode_id), cfg, fps=fps,
-                   lineage=source.lineage[indices[e.episode_id]])
+                   lineage=source.lineage[indices[e.episode_id]], first=first)
             for e in episodes
         ]
         findings = dataset_checks(dataset, frames, cfg, robot=robot)

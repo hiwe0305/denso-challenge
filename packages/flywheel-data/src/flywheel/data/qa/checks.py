@@ -19,6 +19,8 @@ failure belongs to, and every threshold and every action on failure comes from
     replay_kinematic        D7  issues of a kinematic ReplayReport (DA-17)
     replay_dynamic          D7  issues of a dynamic ReplayReport
     split_seed              D5  1 when the condition seed lies outside the train range
+    duplicate_episode       D5  1 when an earlier episode of the source has the same states
+                                and action (flywheel.data.qa.duplicates)
   by source (`source_checks` of qa.yaml):
     video_rows_match        D2  psi-data: largest |video frames - rows|, exactly 0
     task_instruction        D6  psi-data: 1 when the episode has no task sentence
@@ -51,7 +53,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -83,6 +85,7 @@ DESCRIBE = {
     "replay_kinematic": "kinematic replay issues",
     "replay_dynamic": "dynamic replay issues",
     "split_seed": "condition seed outside the train range",
+    "duplicate_episode": "same states and action as an earlier episode",
     "video_rows_match": "largest |video frames - rows|",
     "task_instruction": "episode without a task sentence",
     "task_success": "replay of the episode failed",
@@ -109,9 +112,12 @@ def run_qa(
     *,
     fps: float,
     lineage: EpisodeLineage | None = None,
+    first: Mapping[int, int] | None = None,
 ) -> QAReport:
     """The QAReport of one episode. `fps` is the dataset's (meta/info.json); `lineage`
-    is what ingest read from the episode's flywheel block (SourceRecord.lineage)."""
+    is what ingest read from the episode's flywheel block (SourceRecord.lineage); `first`
+    is `first_of_each` over the episodes of the source, and without it the report holds no
+    `duplicate_episode`, since one episode cannot tell."""
     reports = [replay] if isinstance(replay, ReplayReport) else list(replay or [])
     for report in reports:
         if report.episode_id != episode.episode_id:
@@ -127,6 +133,10 @@ def run_qa(
     if source not in cfg.source_checks:
         raise ValueError(f"qa.yaml has no source_checks for {source!r}")
     outcomes = _common(frames, episode, reports, cfg, fps, lineage, source)
+    if first is not None:
+        original = first[frames.episode_index]
+        outcomes.append(_judge("duplicate_episode", int(original != frames.episode_index), cfg,
+                               detail=f"episode {original}"))
     for name in cfg.source_checks[source]:
         outcomes += _source_check(name, frames, reports, cfg)
     return _report(episode, cfg, outcomes)
