@@ -8,6 +8,7 @@ The four commands share one work directory per registered source, by default
     episode_index.json  episode_id -> episode_index of the dataset
     ingest.json         counts and the source's own index findings (Q7)
     qa/reports.jsonl    one QAReport per episode
+    qa/replay/          kinematic ReplayReports `qa` made itself (--replay gave none)
     qa/summary.json     what the dataset page shows beyond the DatasetReport
     report/dataset_report.json, report/index.html
 
@@ -32,8 +33,8 @@ from typing import Annotated, Any
 
 import typer
 from flywheel.contracts.artifacts import Episode, QAReport, ReplayReport
-from flywheel.data.config import load_embodiment, load_qa_config, store_root
-from flywheel.data.ingest.lerobot import iter_episodes, read_info
+from flywheel.data.config import Embodiment, load_embodiment, load_qa_config, store_root
+from flywheel.data.ingest.lerobot import EpisodeFrames, iter_episodes, read_info
 from flywheel.data.ingest.sources import (
     PROFILES,
     SourceRecord,
@@ -51,6 +52,8 @@ from flywheel.data.qa.duplicates import first_of_each
 from flywheel.data.release.build import build_release
 from flywheel.data.release.report import DatasetSummary, dataset_report, render_html, summarize
 from flywheel.data.replay_check.kinematic import joints_of
+from flywheel.data.replay_check.run import kinematic_reports
+from flywheel.data.replay_check.thresholds import REPLAY_YAML, check_fits, load_thresholds
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -124,6 +127,11 @@ def qa(
     layout: Annotated[Path, typer.Option(help="embodiment with the action_layout")] = LAYOUT,
     split_plan: Annotated[Path, typer.Option(help="SplitPlan")] = SPLIT_PLAN,
     replay: Annotated[Path | None, typer.Option(help="dir of ReplayReport .json files")] = None,
+    replay_config: Annotated[
+        Path | None,
+        typer.Option(help="replay thresholds of the robot, for the kinematic replay of the"
+                          f" episodes --replay has none of; default {REPLAY_YAML}"),
+    ] = None,
     calibrate: Annotated[bool, typer.Option(help="print action_jump thresholds only")] = False,
     run_plan_id: RunPlan = None,
 ) -> None:
@@ -158,15 +166,17 @@ def qa(
             return
         by_index = {f.episode_index: f for f in frames}
         replays = _read_replays(replay)
+        notes, why = _replay_the_rest(
+            work, [(e.episode_id, by_index[indices[e.episode_id]]) for e in episodes], replays,
+            robot, replay_config, fps, given=replay)
         first = first_of_each(frames)
         reports = [
             run_qa(by_index[indices[e.episode_id]], e, replays.get(e.episode_id), cfg, fps=fps,
-                   lineage=source.lineage[indices[e.episode_id]], first=first)
+                   lineage=source.lineage[indices[e.episode_id]], first=first, no_replay=why)
             for e in episodes
         ]
         findings = dataset_checks(dataset, frames, cfg, robot=robot)
         seeds = _seeds(source, indices)
-        notes = []
         if source.index_findings:
             notes.append(
                 f"index column off LeRobot v2.1 in {len(source.index_findings)} of"
@@ -188,6 +198,8 @@ def qa(
                                                                     "quarantine", "reject")}
         job.notes.append(f"{len(reports)} reports {counts}")
     _say(f"{source.source_id}: {len(reports)} QAReports ({cfg.threshold_version}): {counts}")
+    if why:
+        _say(f"  replay_kinematic: not run, {why}")
     for finding in findings:
         verdict = "ok" if finding.check.passed else f"FAIL ({finding.code})"
         _say(f"  {finding.check.name}: {verdict}, {finding.detail}")
@@ -295,6 +307,52 @@ def _read_reports(path: Path) -> list[QAReport]:
     if not path.is_file():
         raise Refused(f"{path}: no QA reports; run `fw data qa` first")
     return [QAReport.model_validate_json(line) for line in path.read_text().splitlines() if line]
+
+
+def _replay_the_rest(
+    work: Path,
+    episodes: list[tuple[str, EpisodeFrames]],
+    replays: dict[str, list[ReplayReport]],
+    robot: Embodiment,
+    config: Path | None,
+    fps: float,
+    *,
+    given: Path | None,
+) -> tuple[list[str], str]:
+    """Add a kinematic ReplayReport to `replays` for each episode without one, and keep those
+    under <work>/qa/replay/. Returns notes for the page and why none could be made, if so.
+
+    Thresholds named by the caller must work; the default ones may be another robot's, and
+    then every episode is flagged with that reason instead (qa.yaml `when_missing`).
+    """
+    kept = work / "qa" / "replay"
+    left = [(episode_id, frames) for episode_id, frames in episodes
+            if not any(r.mode == "kinematic" for r in replays.get(episode_id, ()))]
+    made: dict[str, ReplayReport] = {}
+    passed_over: list[str] = []
+    why = ""
+    if left:
+        try:
+            th = load_thresholds(config or REPLAY_YAML)
+            check_fits(th, robot)
+        except (ValueError, OSError) as error:
+            if config is not None:
+                raise
+            why = str(error)
+        else:
+            made, passed_over = kinematic_reports(left, robot, th, fps=fps)
+            passed_over = [f"kinematic replay, {th.version}: {line}" for line in passed_over]
+    if given is None or given.resolve() != kept.resolve():
+        for path in kept.glob("*.kinematic.json"):  # of an earlier run
+            path.unlink()
+    if made:
+        kept.mkdir(parents=True, exist_ok=True)
+    elif kept.is_dir() and not any(kept.iterdir()):
+        kept.rmdir()
+    for episode_id, report in made.items():
+        replays[episode_id].append(report)
+        (kept / f"{episode_id}.kinematic.json").write_text(report.model_dump_json())
+    return passed_over, why
 
 
 def _read_replays(directory: Path | None) -> dict[str, list[ReplayReport]]:
