@@ -38,14 +38,14 @@ from flywheel.contracts.artifacts import (
 )
 from flywheel.contracts.training import TrainingMetric
 from flywheel.contracts.v0 import DatasetRef
-from flywheel.data.inject.build import BenchmarkBuild, BuiltCopy, ledger_handoff, load_layout
+from flywheel.data.config import G1, load_layout
+from flywheel.data.inject.build import BenchmarkBuild, BuiltCopy, ledger_handoff
 from flywheel.data.inject.codes import LOG_DEFECT_CODES
 from flywheel.data.inject.config import InjectConfig, LogDefectConfig, load_inject_config
 from flywheel.data.inject.dataset import copy_ids
 from flywheel.data.inject.manifest import MANIFEST_FILENAME, seal_manifest
 from flywheel.data.ledger import job_ledger
 
-G1_LAYOUT = Path(__file__).resolve().parents[6] / "configs" / "embodiments" / "g1.yaml"
 PROBE_SET = hashlib.sha256(b"DA-27 synthetic probe set").hexdigest()
 STAMP = 1_700_000_000  # one mtime for every file of both copies
 
@@ -359,7 +359,7 @@ def build_log_benchmark(
 ) -> BenchmarkBuild:
     """Write the defect and the clean log copy under `out_dir` and seal their answers."""
     cfg = config or load_inject_config()
-    layout = layout or load_layout(G1_LAYOUT)
+    layout = layout or load_layout(G1)
     defect_id, clean_id = copy_ids(cfg.seed, namespace="logs")
     copies, answers = out_dir / "copies", out_dir / "answers"
     with job_ledger(

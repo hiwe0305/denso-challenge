@@ -106,7 +106,7 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
   - [x] 3.2 Bộ đọc và ghi LeRobot theo layout và `columns`
   - [x] 3.3 Đăng ký nguồn và `embodiment_id` theo cấu hình (AC 9)
   - [x] 3.4 Kiểm động học theo tên và đơn vị
-  - [ ] 3.5 Cấy lỗi theo đơn vị của layout
+  - [x] 3.5 Cấy lỗi theo đơn vị của layout
   - [ ] 3.6 So kết quả G1 trước và sau
 - [ ] 4. Phép kiểm mới (AC 7, 10)
   - [ ] 4.1 `state_frozen`, `action_state_lag`: cấy, kiểm, test

@@ -1,7 +1,8 @@
 """Build both benchmark copies of a LeRobot dataset and seal their answers (DA-27 tasks 9, 10).
 
     python -m flywheel.data.inject.build --source <lerobot root> --out <dir> \\
-        [--layout configs/embodiments/g1.yaml] [--config configs/data/inject.yaml] [--store <root>]
+        [--layout configs/embodiments/<robot>.yaml] [--config configs/data/inject.yaml] \\
+        [--store <root>]
 
 Writes, under --out:
 
@@ -22,9 +23,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
 from flywheel.contracts.artifacts import ActionLayout, DefectManifest
 from flywheel.contracts.v0 import DatasetRef
+from flywheel.data.config import Embodiment, load_embodiment
 from flywheel.data.ingest.lerobot import LINEAGE, read_info
 from flywheel.data.inject.config import InjectConfig, load_inject_config
 from flywheel.data.inject.dataset import copy_ids
@@ -56,6 +57,7 @@ def build_benchmark(
     config: InjectConfig | None = None,
     layout: ActionLayout | None = None,
     *,
+    robot: Embodiment | None = None,
     store: Path | None = None,
     run_plan_id: str | None = None,
     clock: Callable[[], float] = time.monotonic,
@@ -89,8 +91,9 @@ def build_benchmark(
                 DatasetRef(dataset_id=copy_id, uri=str(copies / copy_id)), path, digest
             )
 
-        defect = seal(defect_id, inject_copy(src_root, copies / defect_id, cfg, layout))
-        clean = seal(clean_id, clean_copy(src_root, copies / clean_id, cfg))
+        injected = inject_copy(src_root, copies / defect_id, cfg, layout, robot=robot)
+        defect = seal(defect_id, injected)
+        clean = seal(clean_id, clean_copy(src_root, copies / clean_id, cfg, robot=robot))
     return BenchmarkBuild(defect, clean, job)
 
 
@@ -102,12 +105,6 @@ def ledger_handoff(job: Job) -> dict[str, object]:
         "job_id": job.job_id,
         "measured_seconds": job.measured.quantity,
     }
-
-
-def load_layout(path: Path) -> ActionLayout:
-    """The `action_layout` of an embodiment file such as configs/embodiments/g1.yaml."""
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return ActionLayout.model_validate(raw["action_layout"])
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -122,7 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.source,
         args.out,
         load_inject_config(args.config),
-        load_layout(args.layout) if args.layout else None,
+        robot=load_embodiment(args.layout) if args.layout else None,
         store=args.store,
     )
     copies = sorted((result.defect, result.clean), key=lambda c: c.ref.dataset_id)

@@ -1,4 +1,4 @@
-"""Data defect injection logic for G1 humanoid episodes (Design 27/10/2026 section 9.2)."""
+"""Data defect injection logic for robot episodes (Design 27/10/2026 section 9.2)."""
 
 import copy
 import math
@@ -8,16 +8,27 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from flywheel.contracts.artifacts import ActionLayout, Defect, EpisodeMetadata
+from flywheel.data.config import default_embodiment
 from flywheel.data.inject.codes import DATA_DEFECT_CODES
 from flywheel.data.inject.config import DataDefectConfig
 
 Parameters = dict[str, bool | float | int | str]
 
-# G1 36-D action of SIMPLE (ACTION_SLICES_36D of Psi0 at cda3fdf, design 9.2): 0-13 hands,
-# 14-27 arms, 28-30 waist are joints; 31 height (m), 32-33 velocities, 34 turn flag,
-# 35 heading (rad).
-JOINT_ACTION_DIMS = tuple(range(31))
-ANGLE_ACTION_DIMS = (*JOINT_ACTION_DIMS, 35)
+
+def limited_dims(layout: ActionLayout) -> tuple[int, ...]:
+    """Action dims with limits, whatever they are measured in: G1's 0-30 and a lift."""
+    return tuple(i for i, d in enumerate(layout.dimensions) if d.limit_low is not None)
+
+
+def angle_dims(layout: ActionLayout) -> tuple[int, ...]:
+    """Action dims in rad: what degrees could be mistaken for. G1's 0-30 and heading 35."""
+    return tuple(i for i, d in enumerate(layout.dimensions) if d.unit == "rad")
+
+
+def turning_joints(layout: ActionLayout) -> tuple[int, ...]:
+    """Joints that turn: a `joint_jump` is so many rad, which means nothing on a lift."""
+    angles = set(angle_dims(layout))
+    return tuple(i for i in limited_dims(layout) if i in angles)
 
 
 class NotApplicable(ValueError):
@@ -80,6 +91,8 @@ class DataDefectInjector:
         self.rng = random.Random(rng_seed)
         # With a layout, action defects skip masked dims and dims the layout does not name.
         self.layout = layout
+        # Which dims are joints or angles comes from a layout in any case: G1's without one.
+        self.dims = layout or default_embodiment().action
 
     def _limits(self, dim: int) -> tuple[float, float] | None:
         """Joint limits of an action dim: from the layout, else +-pi without a layout."""
@@ -139,7 +152,7 @@ class DataDefectInjector:
         )
 
     def inject_joint_jump(self, ep: EpisodeData) -> tuple[EpisodeData, Defect]:
-        dim = self._choose_dim(ep, JOINT_ACTION_DIMS, "joint_jump")
+        dim = self._choose_dim(ep, turning_joints(self.dims), "joint_jump")
         new_ep = copy.deepcopy(ep)
         mag = self.config.joint_jump_magnitude
         step = len(new_ep.actions) // 2
@@ -153,7 +166,7 @@ class DataDefectInjector:
     def inject_joint_limit_exceeded(self, ep: EpisodeData) -> tuple[EpisodeData, Defect]:
         dim = self._choose_dim(
             ep,
-            JOINT_ACTION_DIMS,
+            limited_dims(self.dims),
             "joint_limit_exceeded",
             lambda d, col: self._limits(d) is not None,
         )
@@ -186,7 +199,10 @@ class DataDefectInjector:
     def inject_unit_deg_rad(self, ep: EpisodeData) -> tuple[EpisodeData, Defect]:
         # Scaling a dim that is all zero changes nothing, so only nonzero angle dims qualify.
         dim = self._choose_dim(
-            ep, ANGLE_ACTION_DIMS, "unit_deg_rad", lambda d, col: any(v != 0 for v in col)
+            ep,
+            angle_dims(self.dims),
+            "unit_deg_rad",
+            lambda d, col: any(v != 0 for v in col),
         )
         new_ep = copy.deepcopy(ep)
         scale = self.config.unit_deg_rad_scale

@@ -29,6 +29,7 @@ from typing import Any
 
 import numpy as np
 from flywheel.contracts.artifacts import ActionLayout, DefectManifest
+from flywheel.data.config import Embodiment
 from flywheel.data.ingest.lerobot import (
     EpisodeFrames,
     iter_episodes,
@@ -71,7 +72,9 @@ def scaffold_seed(config_seed: int, index: int, seed_range: tuple[int, int]) -> 
     return low + int(digest.hexdigest()[:16], 16) % (high - low + 1)
 
 
-def _load(src_root: Path, cfg: InjectConfig) -> tuple[list[EpisodeFrames], list[EpisodeData]]:
+def _load(
+    src_root: Path, cfg: InjectConfig, robot: Embodiment | None
+) -> tuple[list[EpisodeFrames], list[EpisodeData]]:
     """The source's episodes, each with its recorded seed or else a scaffold seed.
 
     psi-data records no seed; a seed on only the leaked episodes would single them out,
@@ -79,7 +82,7 @@ def _load(src_root: Path, cfg: InjectConfig) -> tuple[list[EpisodeFrames], list[
     """
     fps = float(read_info(src_root)["fps"])
     seeds = {int(r["episode_index"]): row_seed(r) for r in read_episode_rows(src_root)}
-    frames = list(iter_episodes(src_root))
+    frames = list(iter_episodes(src_root, robot))
     originals = []
     for f in frames:
         seed = seeds[f.episode_index]
@@ -128,28 +131,37 @@ def inject_copy(
     out_root: Path,
     config: InjectConfig | None = None,
     layout: ActionLayout | None = None,
+    *,
+    robot: Embodiment | None = None,
 ) -> DefectManifest:
     """Copy the dataset at `src_root` to `out_root` and inject defects into the copy.
 
     The source is never written. `out_root` must not exist; name it after the
-    returned manifest's `dataset_id` (`copy_ids(seed)[0]`), never after its role.
+    returned manifest's `dataset_id` (`copy_ids(seed)[0]`), never after its role. `robot`
+    is whose dataset it is (G1's without one); its action layout is the default `layout`.
     """
     if out_root.exists():
         raise FileExistsError(f"{out_root} exists; a benchmark copy is never overwritten")
     cfg = config or InjectConfig()
-    frames, originals = _load(src_root, cfg)
+    frames, originals = _load(src_root, cfg, robot)
+    if layout is None and robot is not None:
+        layout = robot.action
     injected, manifest = create_defect_dataset(originals, config=cfg, layout=layout)
     duplicates = {
         d.target_ref: str(d.parameters["original_id"])
         for d in manifest.defects
         if d.parameters["kind"] == "duplicate_episode"
     }
-    write_copy(src_root, out_root, frames, injected, manifest.dataset_id, duplicates)
+    write_copy(src_root, out_root, frames, injected, manifest.dataset_id, duplicates, robot)
     return manifest
 
 
 def clean_copy(
-    src_root: Path, out_root: Path, config: InjectConfig | None = None
+    src_root: Path,
+    out_root: Path,
+    config: InjectConfig | None = None,
+    *,
+    robot: Embodiment | None = None,
 ) -> DefectManifest:
     """Copy the dataset at `src_root` to `out_root` with no defect, for the false alarm rate.
 
@@ -160,9 +172,9 @@ def clean_copy(
     if out_root.exists():
         raise FileExistsError(f"{out_root} exists; a benchmark copy is never overwritten")
     cfg = config or InjectConfig()
-    frames, originals = _load(src_root, cfg)
+    frames, originals = _load(src_root, cfg, robot)
     clean, manifest = create_clean_dataset(originals, config=cfg)
-    write_copy(src_root, out_root, frames, clean, manifest.dataset_id, {})
+    write_copy(src_root, out_root, frames, clean, manifest.dataset_id, {}, robot)
     return manifest
 
 
@@ -173,6 +185,7 @@ def write_copy(
     episodes: list[EpisodeData],
     copy_id: str,
     duplicates: dict[str, str],
+    robot: Embodiment | None = None,
 ) -> None:
     """Write `episodes` (index-aligned with `frames`) as a full copy of `src_root`.
 
@@ -185,14 +198,14 @@ def write_copy(
             if (src_root / src).is_file():
                 shutil.copyfile(src_root / src, out_root / dst)
     for template, ep in zip(frames, episodes, strict=True):
-        write_episode(out_root, data_to_frames(ep, template))
+        write_episode(out_root, data_to_frames(ep, template), robot)
     owners = {
         int(slot.removeprefix("episode_")): int(source.removeprefix("episode_"))
         for slot, source in duplicates.items()
     }
     seeds = {int(ep.episode_id.removeprefix("episode_")): ep.seed for ep in episodes}
     _write_rows(out_root, src_root, seeds, owners)
-    write_stats(out_root, source=src_root, owners=owners)
+    write_stats(out_root, source=src_root, owners=owners, robot=robot)
     marker = {"benchmark_copy_id": copy_id, "scaffolding": SCAFFOLDING}
     (out_root / "meta" / COPY_MARKER).write_text(json.dumps(marker))
     # One mtime for every file and directory, so write times point at no episode.

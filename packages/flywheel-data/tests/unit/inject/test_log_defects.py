@@ -15,12 +15,11 @@ from typing import Any
 import pytest
 from flywheel.contracts.artifacts import ProbeP4, RTCInferenceRecord
 from flywheel.contracts.training import TrainingMetric
-from flywheel.data.inject.build import load_layout
+from flywheel.data.config import G1, load_layout
 from flywheel.data.inject.codes import LOG_DEFECT_CODES
 from flywheel.data.inject.config import LogDefectConfig
 from flywheel.data.inject.dataset import copy_ids
 from flywheel.data.inject.log_defects import (
-    G1_LAYOUT,
     build_log_benchmark,
     clean_rtc_log,
     clean_train_job,
@@ -78,7 +77,7 @@ def _train_diff(job: Path) -> tuple[list[tuple[int, str, str]], bool, ProbeP4, P
         TrainingMetric.model_validate_json(x)
         for x in (job / "metrics.jsonl").read_text().splitlines()
     ]
-    clean, clean_child, clean_parent = clean_train_job(job.name, load_layout(G1_LAYOUT), CFG)
+    clean, clean_child, clean_parent = clean_train_job(job.name, load_layout(G1), CFG)
     assert [(r.step, r.split) for r in written] == [(r.step, r.split) for r in clean]
     changed = [
         (w.step, w.split, name)
