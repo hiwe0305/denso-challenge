@@ -6,6 +6,7 @@ import hashlib
 import math
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -76,7 +77,7 @@ class QAConfig:
     action_jump_wrapped: tuple[str, ...]  # groups that are angles: jumps go the short way
     source_checks: dict[str, tuple[str, ...]]  # source_detail -> extra checks
     lineage_required: dict[str, tuple[str, ...]]  # source_detail -> fields an episode needs
-    groups: tuple[str, ...]  # action group of each of the 36 dims, from the ActionLayout
+    groups: tuple[str, ...]  # action group of each dim, from the ActionLayout
     limits: tuple[tuple[float, float] | None, ...]  # per dim, None: the layout has none
     train_seeds: tuple[int, int]  # [start, stop) of the train range of the SplitPlan
 
@@ -131,6 +132,74 @@ def load_layout(embodiment: Path) -> ActionLayout:
     if "action_layout" not in data:
         raise ConfigError(f"{embodiment}: no action_layout")
     return ActionLayout.model_validate(data["action_layout"])
+
+
+# --- Robots: configs/embodiments/<robot>.yaml (DA-56) ---------------------------------
+
+G1 = Path(__file__).resolve().parents[5] / "configs" / "embodiments" / "g1.yaml"
+# Columns of LeRobot v2.1 that are not the robot's: a robot column cannot take their name.
+RESERVED_COLUMNS = ("timestamp", "frame_index", "episode_index", "index", "next.done",
+                    "task_index")
+
+
+@dataclass(frozen=True)
+class Embodiment:
+    """What the lane knows of a robot: its two arrays, dim by dim, and where they are stored.
+
+    Action and state are paired by dimension name. A file without `state_layout` names no
+    state dim, and its states are paired with the action by index, as far as they go.
+    """
+
+    embodiment_id: str  # what the robot's Episodes carry
+    action: ActionLayout
+    state: ActionLayout | None
+    states_column: str = "states"
+    action_column: str = "action"
+
+
+def load_embodiment(path: Path) -> Embodiment:
+    """An embodiment file; one the checks could not work with raises ConfigError.
+
+    Every dim that is not masked declares its unit, since limits alone do not make an
+    angle. A state dim of the same name as an action dim has the same unit, and when
+    states are named at least one joint (an action dim with limits) is among them.
+    """
+    data = _mapping(_parse(_read(path), path), str(path))
+    action = load_layout(path)
+    _check_units(action, f"{path}: action_layout")
+    state = None
+    if "state_layout" in data:
+        state = ActionLayout.model_validate(data["state_layout"])
+        _check_units(state, f"{path}: state_layout")
+        units = {d.name: d.unit for d in state.dimensions}
+        for d in action.dimensions:
+            if units.get(d.name, d.unit) != d.unit:
+                raise ConfigError(f"{path}: {d.name} is in {d.unit!r} in the action and"
+                                  f" {units[d.name]!r} in the state")
+        if not any(d.limit_low is not None and d.name in units for d in action.dimensions):
+            raise ConfigError(f"{path}: state_layout names no joint of the action_layout, so"
+                              " no action could be checked against its state")
+    columns = _mapping(data.get("columns", {"states": "states", "action": "action"}), "columns")
+    _exact_keys(columns, ("states", "action"), f"{path}: columns")
+    names = [_text(columns[k], f"{path}: columns.{k}") for k in ("states", "action")]
+    if names[0] == names[1]:
+        raise ConfigError(f"{path}: states and action are the same column {names[0]!r}")
+    if taken := [n for n in names if n in RESERVED_COLUMNS]:
+        raise ConfigError(f"{path}: column {taken[0]!r} belongs to LeRobot, not to the robot")
+    return Embodiment(_text(data.get("embodiment_id"), f"{path}: embodiment_id"), action, state,
+                      *names)
+
+
+@lru_cache(maxsize=1)
+def default_embodiment() -> Embodiment:
+    """The robot of every dataset before DA-56, used where a caller names none: G1."""
+    return load_embodiment(G1)
+
+
+def _check_units(layout: ActionLayout, where: str) -> None:
+    undeclared = [d.name for d in layout.dimensions if d.unit is None and not d.masked]
+    if undeclared:
+        raise ConfigError(f"{where}: no unit declared for {', '.join(undeclared)}")
 
 
 def load_train_seeds(split_plan: Path) -> tuple[int, int]:
