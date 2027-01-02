@@ -26,14 +26,15 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
-from flywheel.data.config import load_layout, store_root
+from flywheel.data.config import load_embodiment, store_root
 from flywheel.data.ingest.lerobot import iter_episodes, read_info
-from flywheel.data.ingest.sources import load_source
+from flywheel.data.ingest.sources import load_robot, load_source
 from flywheel.data.ledger import job_ledger
 from flywheel.data.replay_check.dynamic import read_outcomes, report_from_outcome
-from flywheel.data.replay_check.kinematic import check_kinematic
+from flywheel.data.replay_check.kinematic import check_kinematic, joints_of
 from flywheel.data.replay_check.thresholds import (
     REPLAY_YAML,
+    check_fits,
     dump_thresholds,
     load_thresholds,
 )
@@ -104,10 +105,13 @@ def replay(
 @app.command()
 def calibrate(
     dataset: Annotated[Path, typer.Argument(help="clean LeRobot v2.1 dataset")],
-    outcomes: Annotated[Path, typer.Option(help="replay_outcomes.jsonl of the dataset")],
     calibration: Annotated[str, typer.Option(help="what was calibrated on, for the file")],
+    outcomes: Annotated[
+        Path | None,
+        typer.Option(help="replay_outcomes.jsonl of the dataset; without it, kinematic only"),
+    ] = None,
     out: Annotated[Path, typer.Option(help="thresholds file to write")] = REPLAY_YAML,
-    layout: Annotated[Path, typer.Option(help="embodiment with the action_layout")] = LAYOUT,
+    layout: Annotated[Path, typer.Option(help="embodiment file of the robot")] = LAYOUT,
     quantile: Annotated[float, typer.Option(help="dynamic quantile")] = 0.99,
     kinematic_quantile: Annotated[float, typer.Option(help="kinematic quantile")] = 1.0,
     run_plan_id: RunPlan = None,
@@ -117,20 +121,24 @@ def calibrate(
     with job_ledger("qa", "replay_calibrate", frames_count * CHECK_S_PER_FRAME,
                     note=f"{frames_count} frames x {CHECK_S_PER_FRAME} s (assumed)",
                     story=STORY, run_plan_id=run_plan_id) as job:
-        by_index = read_outcomes(outcomes)
-        frames = list(iter_episodes(dataset))
+        by_index = read_outcomes(outcomes) if outcomes else {}
+        robot = load_embodiment(layout)
+        frames = list(iter_episodes(dataset, robot))
         missing = [f.episode_index for f in frames if f.episode_index not in by_index]
-        if missing:
+        if outcomes and missing:
             job.notes.append(f"{len(missing)} episodes without an outcome")
             _refuse(f"{outcomes}: no outcome for episodes {missing[:5]}")
-        th = calibrate_thresholds([by_index[f.episode_index] for f in frames], quantile,
-                                  frames=frames, layout=load_layout(layout),
-                                  kinematic_quantile=kinematic_quantile)
+        th = calibrate_thresholds(
+            [by_index[f.episode_index] for f in frames] if outcomes else None, quantile,
+            frames=frames, layout=robot.action, state=robot.state,
+            kinematic_quantile=kinematic_quantile)
         out.write_text(HEADER + dump_thresholds(th, calibration))
         version = load_thresholds(out).version
-        passed = sum(by_index[f.episode_index].success for f in frames)
-        job.notes.append(f"{version}; {passed}/{len(frames)} replays succeeded")
-    typer.echo(f"{out}: {version}; {passed}/{len(frames)} replays succeeded")
+        passed = sum(by_index[f.episode_index].success for f in frames if outcomes)
+        told = (f"{passed}/{len(frames)} replays succeeded" if outcomes
+                else f"{len(frames)} episodes, no dynamic replay")
+        job.notes.append(f"{version}; {told}")
+    typer.echo(f"{out}: {version}; {told}")
     typer.echo(f"ledger: {job.run_plan_id}/{job.job_id}")
 
 
@@ -140,7 +148,7 @@ def reports(
     out: Annotated[Path, typer.Option(help="new directory for the ReplayReport .json files")],
     outcomes: Annotated[Path | None, typer.Option(help="replay_outcomes.jsonl")] = None,
     config: Annotated[Path, typer.Option(help="replay thresholds")] = REPLAY_YAML,
-    layout: Annotated[Path, typer.Option(help="embodiment with the action_layout")] = LAYOUT,
+    layout: Annotated[Path, typer.Option(help="embodiment file of the robot")] = LAYOUT,
     run_plan_id: RunPlan = None,
 ) -> None:
     """Write the ReplayReports of every episode of an ingested source (AC 4)."""
@@ -153,17 +161,31 @@ def reports(
     with job_ledger("qa", "replay_check", frames_count * CHECK_S_PER_FRAME,
                     note=f"{frames_count} frames x {CHECK_S_PER_FRAME} s (assumed)",
                     story=STORY, run_plan_id=run_plan_id) as job:
-        th, act = load_thresholds(config), load_layout(layout)
+        try:
+            robot = load_robot(layout, source)
+            th = load_thresholds(config)
+            check_fits(th, robot.action, robot.state)
+            if outcomes and not th.state_error:
+                raise ValueError(f"{config} has no dynamic threshold: it was calibrated without"
+                                 " replays, so outcomes cannot be judged")
+        except ValueError as error:
+            job.notes.append(f"refused: {error}")
+            _refuse(str(error))
         fps = float(read_info(dataset)["fps"])
+        measured = {j.name for j in joints_of(robot.action, robot.state,
+                                              len(robot.action.dimensions))}
+        unmeasured = [d.name for d in robot.action.dimensions
+                      if d.limit_low is not None and not d.masked and d.name not in measured]
         by_index = read_outcomes(outcomes) if outcomes else {}
         ids = {index: episode_id for episode_id, index in indices.items()}
         out.mkdir(parents=True, exist_ok=True)
         codes: Counter[str] = Counter()
         flagged = {"kinematic": 0, "dynamic": 0}
         unreplayed = 0
-        for frames in iter_episodes(dataset):
+        for frames in iter_episodes(dataset, robot):
             episode_id = ids[frames.episode_index]
-            built = [check_kinematic(frames, act, th, episode_id=episode_id, fps=fps)]
+            built = [check_kinematic(frames, robot.action, th, episode_id=episode_id, fps=fps,
+                                     state=robot.state)]
             if frames.episode_index in by_index:
                 built.append(report_from_outcome(episode_id, by_index[frames.episode_index], th))
             elif outcomes:
@@ -174,6 +196,8 @@ def reports(
                 codes.update(f"{report.mode}:{i.code}" for i in report.issues)
         summary = (f"{len(ids)} episodes, thresholds {th.version}; with issues: kinematic"
                    f" {flagged['kinematic']}, dynamic {flagged['dynamic']}; {dict(codes)}")
+        if unmeasured:
+            summary += f"; no state of {', '.join(unmeasured)}: not checked"
         job.notes.append(summary + (f"; {unreplayed} without an outcome" if unreplayed else ""))
     typer.echo(summary)
     if unreplayed:

@@ -7,19 +7,20 @@ lane (03 section 7.3; no MuJoCo):
     timestamp_offset  |timestamp * fps - frame_index| above tolerance: the state
                       clock moved against the video, whose frame k is at k / fps
     joint_limit       action or state past a joint limit of the action layout
-    unit_deg_rad      a joint in degrees: a value past 2 pi (no G1 joint turns that
-                      far) that fits the limits once divided by 180 / pi, or an
-                      action that moves `unit_ratio` times more than its state
+    unit_deg_rad      a joint in degrees: a value past 2 pi that fits the limits once
+                      divided by 180 / pi, or an action that moves `unit_ratio` times
+                      more than its state. Only dims declared in rad: a lift in metres
+                      has limits too and is never an angle
     joint_mapping     a joint's action that does not follow its state: correlation
                       under `mapping_correlation` (a sign flip turns it negative)
 
 A joint that jumps between two frames (D3) is not a replay issue: design 6.3 lists
 none for the kinematic mode, and QA's `action_jump` flags it.
 
-The joints are the layout dimensions with limits that the 32-D `states` also
-holds at the same index: G1's 0-30 (hands, arms, waist; DA-01, and the tray
-export's STATE_SLICES), where `states` 28-30 are the waist joints in the order
-of action 28-30. Dimensions 31-35 are WBC commands and are not joints.
+The joints are the action dimensions with limits that the states hold under the same
+name (`state_layout` of the embodiment file; DA-56), whatever column each stands in.
+A file without a state layout pairs them by index, as before DA-56. On G1 they are
+action 0-30 (hands, arms, waist; DA-01); 31-35 are WBC commands and not joints.
 
 Every issue lists its frames by `frame_index`; `joint_mapping` is a property
 of the whole episode and lists none. Self-collision (story AC 1) needs the
@@ -29,10 +30,12 @@ robot's geometry, so it is left to the adapter and not checked here.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 from flywheel.contracts.artifacts import ActionLayout, ReplayIssue, ReplayReport
+from flywheel.data.config import ConfigError
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from numpy.typing import NDArray
 
@@ -41,6 +44,23 @@ if TYPE_CHECKING:
 
 DEG_PER_RAD = 180.0 / math.pi
 FULL_TURN = 2.0 * math.pi
+ANGLE = "rad"
+
+
+@dataclass(frozen=True)
+class Joint:
+    """An action dimension with limits and the state column that measures it."""
+
+    name: str
+    group: str
+    unit: str
+    action: int  # column of the action
+    state: int  # column of the states
+    low: float
+    high: float
+
+    def column(self, array: str) -> int:
+        return self.action if array == "action" else self.state
 
 
 def joint_dims(layout: ActionLayout, state_width: int) -> list[int]:
@@ -52,6 +72,27 @@ def joint_dims(layout: ActionLayout, state_width: int) -> list[int]:
     ]
 
 
+def joints_of(layout: ActionLayout, state: ActionLayout | None, state_width: int) -> list[Joint]:
+    """The joints both arrays hold: paired by name, or by index without a state layout."""
+    if state is None:
+        pairs = {i: i for i in joint_dims(layout, state_width)}
+    else:
+        at = {d.name: i for i, d in enumerate(state.dimensions) if not d.masked}
+        pairs = {
+            i: at[layout.dimensions[i].name]
+            for i in joint_dims(layout, len(layout.dimensions))
+            if layout.dimensions[i].name in at
+        }
+    joints = []
+    for i, column in pairs.items():
+        d = layout.dimensions[i]
+        if d.unit is None:
+            raise ConfigError(f"joint {d.name} declares no unit in the action_layout")
+        assert d.limit_low is not None and d.limit_high is not None
+        joints.append(Joint(d.name, d.group, d.unit, i, column, d.limit_low, d.limit_high))
+    return joints
+
+
 def check_kinematic(
     frames: EpisodeFrames,
     layout: ActionLayout,
@@ -59,46 +100,54 @@ def check_kinematic(
     *,
     episode_id: str,
     fps: float,
+    state: ActionLayout | None = None,
 ) -> ReplayReport:
     """The kinematic ReplayReport of one episode; an episode under 2 frames has no issue
-    here (QA rejects it by `min_frames`)."""
+    here (QA rejects it by `min_frames`). `state` names the state columns."""
     issues: list[ReplayIssue] = []
     if len(frames.timestamp) >= 2:
         issues += _timestamp(frames, fps, th)
-        dims = joint_dims(layout, frames.states.shape[1])
+        joints = joints_of(layout, state, frames.states.shape[1])
         for array in ("action", "states"):
-            issues += _limits(frames, layout, dims, array, th)
-        issues += _units(frames, layout, dims, th)
-        issues += _mapping(frames, layout, dims, th)
+            issues += _limits(frames, joints, array, th)
+        issues += _units(frames, [j for j in joints if j.unit == ANGLE], th)
+        issues += _mapping(frames, joints, th)
     return ReplayReport(episode_id=episode_id, mode="kinematic", issues=issues)
 
 
-def correlations(frames: EpisodeFrames, dims: list[int], min_std: float) -> dict[int, float]:
+def correlations(
+    frames: EpisodeFrames, joints: list[Joint], min_std: float
+) -> dict[str, float]:
     """Correlation of each joint's action with its state, where both move by min_std."""
-    out: dict[int, float] = {}
-    for i in dims:
-        a = frames.action[:, i].astype(np.float64)
-        s = frames.states[:, i].astype(np.float64)
+    out: dict[str, float] = {}
+    for j in joints:
+        a = frames.action[:, j.action].astype(np.float64)
+        s = frames.states[:, j.state].astype(np.float64)
         if a.std() > min_std and s.std() > min_std:
-            out[i] = float(np.corrcoef(a, s)[0, 1])
+            out[j.name] = float(np.corrcoef(a, s)[0, 1])
     return out
 
 
-def spread_ratios(frames: EpisodeFrames, dims: list[int], min_std: float) -> dict[int, float]:
+def spread_ratios(
+    frames: EpisodeFrames, joints: list[Joint], min_std: float
+) -> dict[str, float]:
     """std(action) / std(state) of each joint whose state moves by min_std."""
-    out: dict[int, float] = {}
-    for i in dims:
-        s = float(frames.states[:, i].astype(np.float64).std())
+    out: dict[str, float] = {}
+    for j in joints:
+        s = float(frames.states[:, j.state].astype(np.float64).std())
         if s > min_std:
-            out[i] = float(frames.action[:, i].astype(np.float64).std()) / s
+            out[j.name] = float(frames.action[:, j.action].astype(np.float64).std()) / s
     return out
 
 
-def past_limits(
-    values: NDArray[np.float32], layout: ActionLayout, dims: list[int]
-) -> NDArray[np.float64]:
-    """(T, len(dims)) rad past the layout limits, 0 inside them."""
-    return _past(values[:, dims].astype(np.float64), layout, dims)
+def past_limits(frames: EpisodeFrames, joints: list[Joint], array: str) -> NDArray[np.float64]:
+    """(T, len(joints)) past the layout limits in the joint's unit, 0 inside them."""
+    return _past(_columns(frames, joints, array), joints)
+
+
+def tolerance_key(array: str, unit: str) -> str:
+    """The `limit_tolerance` key of a joint: a tolerance in rad says nothing of metres."""
+    return array if unit == ANGLE else f"{array}_{unit}"
 
 
 def _timestamp(frames: EpisodeFrames, fps: float, th: ReplayThresholds) -> list[ReplayIssue]:
@@ -115,54 +164,57 @@ def _timestamp(frames: EpisodeFrames, fps: float, th: ReplayThresholds) -> list[
 
 
 def _limits(
-    frames: EpisodeFrames,
-    layout: ActionLayout,
-    dims: list[int],
-    array: str,
-    th: ReplayThresholds,
+    frames: EpisodeFrames, joints: list[Joint], array: str, th: ReplayThresholds
 ) -> list[ReplayIssue]:
-    values = frames.action if array == "action" else frames.states
-    past = past_limits(values, layout, dims)
-    bad = past > th.limit_tolerance[array]
-    if not bad.any():
-        return []
-    named = [
-        f"{layout.dimensions[dims[j]].name} by {past[:, j].max():.3g}"
-        for j in np.flatnonzero(bad.any(axis=0))
-    ]
-    detail = f"{array} past the joint limits (tolerance {th.limit_tolerance[array]} rad): "
-    return [_issue("joint_limit", frames, bad.any(axis=1), detail + ", ".join(named))]
+    issues = []
+    for unit in dict.fromkeys(j.unit for j in joints):
+        of_unit = [j for j in joints if j.unit == unit]
+        key = tolerance_key(array, unit)
+        if key not in th.limit_tolerance:
+            raise ConfigError(f"thresholds {th.version} have no limit_tolerance.{key}, which"
+                              f" {of_unit[0].name} needs; calibrate them on this robot")
+        tolerance = th.limit_tolerance[key]
+        past = past_limits(frames, of_unit, array)
+        bad = past > tolerance
+        if bad.any():
+            named = [f"{of_unit[j].name} by {past[:, j].max():.3g}"
+                     for j in np.flatnonzero(bad.any(axis=0))]
+            detail = f"{array} past the joint limits (tolerance {tolerance} {unit}): "
+            issues.append(
+                _issue("joint_limit", frames, bad.any(axis=1), detail + ", ".join(named)))
+    return issues
 
 
 def _units(
-    frames: EpisodeFrames, layout: ActionLayout, dims: list[int], th: ReplayThresholds
+    frames: EpisodeFrames, angles: list[Joint], th: ReplayThresholds
 ) -> list[ReplayIssue]:
+    if not angles:
+        return []
     issues = []
     for array in ("action", "states"):
-        x = (frames.action if array == "action" else frames.states)[:, dims].astype(np.float64)
-        fits = _past(x / DEG_PER_RAD, layout, dims).max(axis=0) <= th.limit_tolerance[array]
+        x = _columns(frames, angles, array)
+        fits = _past(x / DEG_PER_RAD, angles).max(axis=0) <= th.limit_tolerance[array]
         turned = (np.abs(x) > FULL_TURN).any(axis=0) & fits
         if turned.any():
-            names = [layout.dimensions[dims[j]].name for j in np.flatnonzero(turned)]
+            names = [angles[j].name for j in np.flatnonzero(turned)]
             rows = (np.abs(x[:, turned]) > FULL_TURN).any(axis=1)
             detail = f"{array} past 2 pi rad, inside the limits in degrees: {', '.join(names)}"
             issues.append(_issue("unit_deg_rad", frames, rows, detail))
-    ratios = spread_ratios(frames, dims, th.min_std)
-    groups = {i: layout.dimensions[i].group for i in ratios}
-    high = {i: r for i, r in ratios.items() if r > th.unit_ratio.get(groups[i], math.inf)}
+    group = {j.name: j.group for j in angles}
+    ratios = spread_ratios(frames, angles, th.min_std)
+    high = {n: r for n, r in ratios.items() if r > th.unit_ratio.get(group[n], math.inf)}
     if high:
-        named = [f"{layout.dimensions[i].name} {r:.3g}x" for i, r in high.items()]
+        named = [f"{name} {r:.3g}x" for name, r in high.items()]
         detail = "action moves more than its state by std(action)/std(state): " + ", ".join(named)
         issues.append(ReplayIssue(code="unit_deg_rad", frames=[], detail=detail))
     return issues
 
 
 def _mapping(
-    frames: EpisodeFrames, layout: ActionLayout, dims: list[int], th: ReplayThresholds
+    frames: EpisodeFrames, joints: list[Joint], th: ReplayThresholds
 ) -> list[ReplayIssue]:
     low = {}
-    for i, r in correlations(frames, dims, th.min_std).items():
-        name = layout.dimensions[i].name
+    for name, r in correlations(frames, joints, th.min_std).items():
         if name in th.mapping_correlation and not r >= th.mapping_correlation[name]:
             low[name] = (r, th.mapping_correlation[name])
     if not low:
@@ -179,8 +231,13 @@ def _issue(
     return ReplayIssue(code=code, frames=[int(f) for f in picked], detail=detail)
 
 
-def _past(x: NDArray[np.float64], layout: ActionLayout, dims: list[int]) -> NDArray[np.float64]:
-    low = np.array([layout.dimensions[i].limit_low for i in dims], dtype=np.float64)
-    high = np.array([layout.dimensions[i].limit_high for i in dims], dtype=np.float64)
+def _columns(frames: EpisodeFrames, joints: list[Joint], array: str) -> NDArray[np.float64]:
+    values = frames.action if array == "action" else frames.states
+    return values[:, [j.column(array) for j in joints]].astype(np.float64)
+
+
+def _past(x: NDArray[np.float64], joints: list[Joint]) -> NDArray[np.float64]:
+    low = np.array([j.low for j in joints], dtype=np.float64)
+    high = np.array([j.high for j in joints], dtype=np.float64)
     past: NDArray[np.float64] = np.maximum(np.maximum(low - x, x - high), 0.0)
     return past

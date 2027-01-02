@@ -32,12 +32,13 @@ from typing import Annotated, Any
 
 import typer
 from flywheel.contracts.artifacts import Episode, QAReport, ReplayReport
-from flywheel.data.config import Embodiment, load_embodiment, load_qa_config, store_root
+from flywheel.data.config import load_embodiment, load_qa_config, store_root
 from flywheel.data.ingest.lerobot import iter_episodes, read_info
 from flywheel.data.ingest.sources import (
     PROFILES,
     SourceRecord,
     dump_source,
+    load_robot,
     load_source,
     register_source,
     to_episode,
@@ -218,15 +219,6 @@ def report(
 
 class Refused(Exception):
     """A command that cannot do what was asked; the message says why."""
-
-
-def load_robot(layout: Path, source: SourceRecord) -> Embodiment:
-    """The embodiment file given to a command, if it is the robot the source was ingested as."""
-    robot = load_embodiment(layout)
-    if robot.embodiment_id != source.embodiment_id:
-        raise ValueError(f"{source.source_id} was ingested as {source.embodiment_id}, but {layout}"
-                         f" is {robot.embodiment_id}; give its file with --layout")
-    return robot
 
 
 @contextmanager
