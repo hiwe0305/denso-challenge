@@ -172,6 +172,10 @@ def qa(
                 f"index column off LeRobot v2.1 in {len(source.index_findings)} of"
                 f" {len(episodes)} episodes; renumbered on write (Q7)"
             )
+        declared = cfg.task_instructions[source.source_detail]
+        if "task_listed" in cfg.source_checks[source.source_detail] and len(declared) > 1:
+            notes.append(f"{source.source_detail} declares {len(declared)} task sentences; two"
+                         " of them swapped between episodes would not be found")
         summary = summarize(
             source.source_id, episodes, reports,
             {e.episode_id: by_index[indices[e.episode_id]] for e in episodes},

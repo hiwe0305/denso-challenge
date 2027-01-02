@@ -51,7 +51,7 @@ COMMON_CHECKS = (
     "duplicate_episode",
 )
 SOURCE_CHECKS = ("video_rows_match", "task_instruction", "task_success", "replay_success",
-                 "action_state_lag")
+                 "action_state_lag", "task_listed")
 # Checks with one threshold per action group, each in a section of its own.
 GROUP_CHECKS = ("action_jump", "action_state_lag")
 REPLAY_CHECKS = ("replay_kinematic", "replay_dynamic", "task_success", "replay_success")
@@ -86,6 +86,7 @@ class QAConfig:
     lag: dict[str, float | None]  # group of joints -> frames of a clean demo, None: unknown
     lag_tolerance: dict[str, float | None]
     source_checks: dict[str, tuple[str, ...]]  # source_detail -> extra checks
+    task_instructions: dict[str, tuple[str, ...]]  # source_detail -> sentences it may hold
     lineage_required: dict[str, tuple[str, ...]]  # source_detail -> fields an episode needs
     groups: tuple[str, ...]  # action group of each dim, from the ActionLayout
     limits: tuple[tuple[float, float] | None, ...]  # per dim, None: the layout has none
@@ -108,7 +109,7 @@ def load_qa_config(
     raw = _read(path)
     data = _mapping(_parse(raw, path), str(path))
     _exact_keys(data, ("version", "min_frames", "checks", "action_jump", "action_state",
-                       "source_checks", "lineage_required"), str(path))
+                       "source_checks", "task_instructions", "lineage_required"), str(path))
     checks_raw = _mapping(data["checks"], "checks")
     _exact_keys(checks_raw, (*COMMON_CHECKS, *SOURCE_CHECKS, *DATASET_CHECKS), "checks")
     checks = {name: _rule(name, value) for name, value in checks_raw.items()}
@@ -128,6 +129,8 @@ def load_qa_config(
     if odd := [g for g in jointed if (lag[g] is None) != (tolerance[g] is None)]:
         raise ConfigError(f"action_state: {odd[0]} has a lag or a lag_tolerance, not both")
     sources = _mapping(data["source_checks"], "source_checks")
+    tasks = _mapping(data["task_instructions"], "task_instructions")
+    _exact_keys(tasks, tuple(sources), "task_instructions")
     lineage = _mapping(data["lineage_required"], "lineage_required")
     _exact_keys(lineage, tuple(sources), "lineage_required")
     return QAConfig(
@@ -146,6 +149,7 @@ def load_qa_config(
         lag_tolerance=tolerance,
         source_checks={s: _names(v, SOURCE_CHECKS, f"source_checks.{s}")
                        for s, v in sources.items()},
+        task_instructions={s: _sentences(v, f"task_instructions.{s}") for s, v in tasks.items()},
         lineage_required={s: _names(v, LINEAGE_FIELDS, f"lineage_required.{s}")
                           for s, v in lineage.items()},
         groups=groups,
@@ -307,6 +311,17 @@ def _lags(value: Any, groups: tuple[str, ...], where: str) -> dict[str, float | 
     mapping = _mapping(value, where)
     _exact_keys(mapping, groups, where)
     return {g: None if v is None else _number(v, f"{where}.{g}") for g, v in mapping.items()}
+
+
+def one_line(sentence: str) -> str:
+    """A task sentence with its spaces evened out: psi-data's start with one."""
+    return " ".join(sentence.split())
+
+
+def _sentences(value: Any, where: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"{where} must list at least one task sentence")
+    return tuple(one_line(_text(v, where)) for v in value)
 
 
 def _text(value: Any, where: str) -> str:

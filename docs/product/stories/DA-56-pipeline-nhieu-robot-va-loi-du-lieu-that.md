@@ -111,7 +111,7 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
 - [ ] 4. Phép kiểm mới (AC 7, 10)
   - [x] 4.1 `state_frozen`, `action_state_lag`: cấy, kiểm, test
   - [x] 4.2 Kiểm trùng episode bằng băm nội dung
-  - [ ] 4.3 Kiểm câu lệnh theo danh sách của nguồn
+  - [x] 4.3 Kiểm câu lệnh theo danh sách của nguồn
   - [ ] 4.4 Phát lại động học bắt buộc trong `fw data qa`
 - [ ] 5. Chỉnh ngưỡng trên tập chỉnh, khóa, chấm một lần trên tập chấm (AC 8)
 - [ ] 6. Tài liệu và kiểm tra đủ (AC 11)

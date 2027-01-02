@@ -24,6 +24,9 @@ failure belongs to, and every threshold and every action on failure comes from
   by source (`source_checks` of qa.yaml):
     video_rows_match        D2  psi-data: largest |video frames - rows|, exactly 0
     task_instruction        D6  psi-data: 1 when the episode has no task sentence
+    task_listed             D6  1 when the sentence is not one the source declares
+                                (`task_instructions` of qa.yaml). Two declared sentences
+                                swapped between episodes are not seen
     task_success            D6  0 when a replay of the episode succeeded, 1 when it failed
     action_state_lag.<group> D2 |frames the state comes after the action - those of a clean
                                 demo| of the group's joints
@@ -60,7 +63,13 @@ from typing import Any
 
 import numpy as np
 from flywheel.contracts.artifacts import Episode, QACheck, QAReport, ReplayReport
-from flywheel.data.config import Embodiment, QAConfig, QADecision, default_embodiment
+from flywheel.data.config import (
+    Embodiment,
+    QAConfig,
+    QADecision,
+    default_embodiment,
+    one_line,
+)
 from flywheel.data.export.checklist import PRECISIONS
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.ingest.sources import EpisodeLineage
@@ -88,6 +97,7 @@ DESCRIBE = {
     "duplicate_episode": "same states and action as an earlier episode",
     "video_rows_match": "largest |video frames - rows|",
     "task_instruction": "episode without a task sentence",
+    "task_listed": "task sentence the source does not declare",
     "task_success": "replay of the episode failed",
     "replay_success": "replayed rollout failed",
     "stats_json": "largest |shipped - recomputed| in meta/stats.json",
@@ -138,7 +148,7 @@ def run_qa(
         outcomes.append(_judge("duplicate_episode", int(original != frames.episode_index), cfg,
                                detail=f"episode {original}"))
     for name in cfg.source_checks[source]:
-        outcomes += _source_check(name, frames, reports, cfg)
+        outcomes += _source_check(name, source, frames, reports, cfg)
     return _report(episode, cfg, outcomes)
 
 
@@ -293,7 +303,7 @@ def _common(
 
 
 def _source_check(
-    name: str, frames: EpisodeFrames, reports: list[ReplayReport], cfg: QAConfig
+    name: str, source: str, frames: EpisodeFrames, reports: list[ReplayReport], cfg: QAConfig
 ) -> list[Outcome]:
     rows = len(frames.timestamp)
     if name == "video_rows_match":
@@ -302,6 +312,12 @@ def _source_check(
         return [_judge(name, gap, cfg, detail=f"{dict(frames.video_frames)} for {rows} rows")]
     if name == "task_instruction":
         return [_judge(name, int(not frames.task.strip()), cfg)]
+    if name == "task_listed":
+        sentence = one_line(frames.task)
+        if not sentence:  # task_instruction's to report
+            return []
+        return [_judge(name, int(sentence not in cfg.task_instructions[source]), cfg,
+                       detail=f"{sentence!r} is not in task_instructions.{source}")]
     if name == "action_state_lag":
         return _lag_checks(frames, cfg)
     # task_success, replay_success: the outcome of a replay that says whether it succeeded.

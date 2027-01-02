@@ -52,6 +52,9 @@ checks:
   # Design 6.3, psi-data: video frames equal rows; every episode has its task sentence.
   video_rows_match: {code: D2, threshold: 0, on_fail: reject}
   task_instruction: {code: D6, threshold: 0, on_fail: flag}
+  # DA-56: the sentence is one of `task_instructions`, spaces evened out -> people look
+  # (design 10 D6). One of the source's other sentences on the wrong episode passes.
+  task_listed: {code: D6, threshold: 0, on_fail: quarantine}
   # task_success, replay_success: sim_success of a dynamic ReplayReport (DA-17), i.e.
   # whether the recorded actions, replayed open loop through the WBC, redo the task.
   # DA-17 AC 3 and PO 4/11/2026: a dynamic replay that fails flags, for every source,
@@ -101,9 +104,18 @@ action_state:
   lag: {hand: 10, arm: 5, torso_rpy: 1}
   lag_tolerance: {hand: 3, arm: 1, torso_rpy: 1}
 source_checks:
-  psi_data: [video_rows_match, task_instruction, task_success, action_state_lag]
-  planner_wbc: [task_instruction, replay_success]
-  teleop_pico: [task_instruction, replay_success]
+  psi_data: [video_rows_match, task_instruction, task_listed, task_success, action_state_lag]
+  planner_wbc: [task_instruction, task_listed, replay_success]
+  teleop_pico: [task_instruction, task_listed, replay_success]
+# Every sentence an episode of the source may carry. psi_data: the two tasks the project
+# downloaded (e78fb93); another task of the authors is added here before it is ingested.
+task_instructions:
+  psi_data:
+    - pick up the cracker box from table1,locomotion to table2,and place on table2.
+    - pick up the apple from table1,hug the container,walk to table2,and place on table2.
+  planner_wbc: &tray
+    - Pick up the parts tray from table A with both hands, carry it to table B and place it in the target zone.
+  teleop_pico: *tray
 # Spec 4.4 row 6. psi-data records no seed anywhere (docs/g0/psi-data.md section 4) and
 # no generator: its episodes are human demos, so only source and license are required.
 lineage_required:

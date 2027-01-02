@@ -20,6 +20,7 @@ checks:
   duplicate_episode: {code: D5, threshold: 0, on_fail: reject}
   video_rows_match: {code: D2, threshold: 0, on_fail: reject}
   task_instruction: {code: D6, threshold: 0, on_fail: flag}
+  task_listed: {code: D6, threshold: 0, on_fail: quarantine}
   task_success: {code: D6, threshold: 0, on_fail: flag, when_missing: skip}
   replay_success: {code: D8, threshold: 0, on_fail: flag, when_missing: skip}
   stats_json: {code: D4, threshold: 1.0e-5, on_fail: flag}
@@ -42,6 +43,9 @@ action_state:
   lag: {lift: 2, arm: 2, hand: 2}
   lag_tolerance: {lift: 0, arm: 0, hand: 0}
 source_checks:
-  robot_teleop: [video_rows_match, task_instruction, action_state_lag]
+  robot_teleop: [video_rows_match, task_instruction, task_listed, action_state_lag]
+task_instructions:
+  robot_teleop:
+    - pick up the part and put it in the bin.
 lineage_required:
   robot_teleop: [source_id, license]

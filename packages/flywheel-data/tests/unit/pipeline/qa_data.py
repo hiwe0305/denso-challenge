@@ -12,7 +12,9 @@ from flywheel.data.ingest.sources import EpisodeLineage
 
 FPS = 50
 CAMERA = "observation.images.egocentric"
-TASK = "pick up the cracker box from table1, locomotion to table2, and place on table2."
+TASK = "pick up the cracker box from table1,locomotion to table2,and place on table2."
+TRAY_TASK = ("Pick up the parts tray from table A with both hands, carry it to table B and place it"
+             " in the target zone.")  # the one sentence of planner_wbc and teleop_pico
 
 
 def psi0_info(fps: int = FPS) -> dict[str, object]:

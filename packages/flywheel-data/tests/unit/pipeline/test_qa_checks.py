@@ -21,7 +21,7 @@ from flywheel.data.qa.checks import (
     run_qa,
 )
 from numpy.typing import NDArray
-from qa_data import FPS, clean_frames, episode_of, lineage_of
+from qa_data import FPS, TASK, TRAY_TASK, clean_frames, episode_of, lineage_of
 
 S1 = "planner_wbc"
 
@@ -30,6 +30,8 @@ def qa(frames: EpisodeFrames, cfg: QAConfig, source: str = "psi_data", **kw: obj
     episode = episode_of(source)
     lineage = kw.pop("lineage", lineage_of() if source != "psi_data" else None)
     replay = kw.pop("replay", None)
+    if source != "psi_data" and frames.task == TASK:
+        frames = dataclasses.replace(frames, task=TRAY_TASK)
     report = run_qa(frames, episode, replay, cfg, fps=FPS, lineage=lineage)  # type: ignore[arg-type]
     assert QAReport.model_validate_json(report.model_dump_json()) == report
     return report
@@ -125,6 +127,7 @@ def test_each_check_catches_its_defect(
         ("state_frozen", "state_frozen"),
         ("action_state_lag", "action_state_lag"),
         ("task_instruction", "wrong_task_instruction"),
+        ("task_listed", "wrong_task_instruction"),
         ("task_success", "corrupted_success_label"),
     ],
 )

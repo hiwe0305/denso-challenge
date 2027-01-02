@@ -59,7 +59,7 @@ def clean_frames(
     frame_index = np.arange(length, dtype=np.int64)
     return EpisodeFrames(
         episode_index=index,
-        task="pick up the cracker box from table1, locomotion to table2, and place on table2.",
+        task=" pick up the cracker box from table1,locomotion to table2,and place  on table2.",
         timestamp=(frame_index / FPS).astype(np.float32).astype(np.float64),
         frame_index=frame_index,
         states=states,
