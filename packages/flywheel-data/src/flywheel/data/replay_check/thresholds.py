@@ -18,13 +18,14 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import numpy as np
 import yaml
-from flywheel.contracts.artifacts import ActionLayout
+from flywheel.contracts.artifacts import ActionDimension, ActionLayout
 from flywheel.data.config import (
     ConfigError,
+    Embodiment,
     _exact_keys,
     _integer,
     _mapping,
@@ -32,6 +33,7 @@ from flywheel.data.config import (
     _parse,
     _read,
     _text,
+    default_embodiment,
 )
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.replay_check.dynamic import ReplayOutcome
@@ -43,6 +45,7 @@ from flywheel.data.replay_check.kinematic import (
     past_limits,
     spread_ratios,
     tolerance_key,
+    tolerance_of,
 )
 
 REPLAY_YAML = Path("configs/data/replay.yaml")
@@ -72,8 +75,10 @@ KINEMATIC_KEYS = (
 )
 DYNAMIC_KEYS = ("quantile", "state_error", "hand_event_offset_steps")
 ARRAYS = ("action", "states")
-# Only a robot with a joint in metres (a lift) has these two.
-METRES = ("action_m", "states_m")
+# The tolerances a file may hold, for the units a dim of the contract may have: always the
+# two in rad, the others only on a robot with a joint in that unit (a lift in metres).
+UNITS = tuple(u for u in get_args(get_args(ActionDimension.model_fields["unit"].annotation)[0])
+              if u != ANGLE)
 
 
 @dataclass(frozen=True)
@@ -82,13 +87,16 @@ class ReplayThresholds:
 
     Kinematic: `timestamp_tolerance_frames` |timestamp * fps - frame_index|;
     `limit_tolerance[array]` rad past a joint limit of the action layout, per array
-    (action, states), and `[array + "_m"]` metres for a joint in metres;
+    (action, states), and `[array + "_m"]` metres for a joint in metres, and so
+    on for any other unit;
     `unit_ratio[group]` std(action) / std(state) of one joint;
     `mapping_correlation[dim]` the lowest correlation of a joint's action with its
     state, at most MAPPING_CEILING (a joint without an entry is not checked); `min_std`
     the spread a joint needs, in both arrays, for the last two to apply.
     Dynamic: `state_error[group]` largest |replayed - recorded| state, rad;
     `hand_event_offset_steps` |replayed - recorded| step of a hand closing.
+    `embodiment_id`: the robot they were calibrated on; a file that names none is from
+    before DA-56, when every one was G1's.
     """
 
     version: str
@@ -101,21 +109,24 @@ class ReplayThresholds:
     dynamic_quantile: float
     state_error: Mapping[str, float]
     hand_event_offset_steps: int
+    embodiment_id: str | None = None
 
 
 def load_thresholds(path: Path = REPLAY_YAML) -> ReplayThresholds:
     """`configs/data/replay.yaml` as ReplayThresholds; a missing or unknown key raises."""
     raw = _read(path)
     data = _mapping(_parse(raw, path), str(path))
-    _exact_keys(data, KEYS, str(path))
+    named = ("embodiment_id",) if "embodiment_id" in data else ()
+    _exact_keys(data, (*KEYS, *named), str(path))
     kin = _mapping(data["kinematic"], "kinematic")
     _exact_keys(kin, KINEMATIC_KEYS, "kinematic")
     dyn = _mapping(data["dynamic"], "dynamic")
     _exact_keys(dyn, DYNAMIC_KEYS, "dynamic")
     _text(data["calibration"], "calibration")
     limits = _numbers(kin["limit_tolerance"], "kinematic.limit_tolerance")
-    metres = METRES if any(k in limits for k in METRES) else ()
-    _exact_keys(dict(limits), (*ARRAYS, *metres), "kinematic.limit_tolerance")
+    pairs = [tuple(tolerance_key(a, u) for a in ARRAYS) for u in UNITS]
+    present = [k for pair in pairs if any(k in limits for k in pair) for k in pair]
+    _exact_keys(dict(limits), (*ARRAYS, *present), "kinematic.limit_tolerance")
     digest = hashlib.sha256(raw).hexdigest()[:12]
     return ReplayThresholds(
         version=f"{_text(data['version'], 'version')}@{digest}",
@@ -132,6 +143,8 @@ def load_thresholds(path: Path = REPLAY_YAML) -> ReplayThresholds:
         hand_event_offset_steps=_integer(
             dyn["hand_event_offset_steps"], "dynamic.hand_event_offset_steps"
         ),
+        embodiment_id=(_text(data["embodiment_id"], "embodiment_id") if named
+                       else default_embodiment().embodiment_id),
     )
 
 
@@ -147,12 +160,16 @@ def _quantile(value: Any, where: str) -> float:
     return q
 
 
-def check_fits(
-    th: ReplayThresholds, layout: ActionLayout, state: ActionLayout | None
-) -> None:
-    """Refuse thresholds calibrated on another robot: what they name and this one lacks
-    would go unchecked without a word."""
-    known = {j.name for j in joints_of(layout, state, len(layout.dimensions))}
+def check_fits(th: ReplayThresholds, robot: Embodiment) -> None:
+    """Refuse thresholds calibrated on another robot, or that lack what this one needs."""
+    if th.embodiment_id != robot.embodiment_id:
+        raise ConfigError(f"thresholds {th.version} are of {th.embodiment_id}, not of"
+                          f" {robot.embodiment_id}; calibrate them on this robot")
+    joints = joints_of(robot.action, robot.state, len(robot.action.dimensions))
+    for j in joints:
+        for array in ARRAYS:
+            tolerance_of(th, array, j)
+    known = {j.name for j in joints}
     if strange := [n for n in th.mapping_correlation if n not in known]:
         raise ConfigError(f"thresholds {th.version} name {strange[0]}, not a joint of this robot;"
                           " calibrate them on this robot")
@@ -166,6 +183,7 @@ def calibrate(
     layout: ActionLayout,
     state: ActionLayout | None = None,
     kinematic_quantile: float = 1.0,
+    embodiment_id: str | None = None,
 ) -> ReplayThresholds:
     """Thresholds from clean episodes: dynamic ones at `quantile` of the outcomes whose
     replay succeeded, kinematic ones at `kinematic_quantile` of `frames`.
@@ -192,6 +210,7 @@ def calibrate(
             for g in groups
         },
         hand_event_offset_steps=math.ceil(_q(offsets, quantile)) if offsets else 0,
+        embodiment_id=embodiment_id,
         **kin,
     )
 
@@ -238,6 +257,7 @@ def dump_thresholds(th: ReplayThresholds, calibration: str) -> str:
     data = {
         "version": th.version.split("@")[0],
         "calibration": calibration,
+        **({"embodiment_id": th.embodiment_id} if th.embodiment_id else {}),
         "kinematic": {
             "quantile": th.kinematic_quantile,
             "timestamp_tolerance_frames": th.timestamp_tolerance_frames,
