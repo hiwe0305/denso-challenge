@@ -25,7 +25,8 @@ REPO = Path(__file__).resolve().parents[5]
 G1_YAML = REPO / "configs" / "embodiments" / "g1.yaml"
 REPLAY_YAML = REPO / "configs" / "data" / "replay.yaml"
 FPS = 50
-LEAD = 2
+# Frames the action leads the state, near psi-data's (qa.yaml action_state).
+LEAD = {"hand": 10, "arm": 5, "torso_rpy": 1}
 CAMERA = "observation.images.egocentric"
 
 
@@ -38,7 +39,7 @@ def clean_frames(
 ) -> EpisodeFrames:
     layout = layout or g1_layout()
     rng = np.random.default_rng(index)
-    t = (np.arange(length + LEAD) / FPS)[:, None]
+    t = (np.arange(length + max(LEAD.values())) / FPS)[:, None]
     dims = joint_dims(layout, 32)
     low = np.array([layout.dimensions[i].limit_low for i in dims])
     high = np.array([layout.dimensions[i].limit_high for i in dims])
@@ -48,7 +49,10 @@ def clean_frames(
     states = np.zeros((length, 32), dtype=np.float32)
     action = np.zeros((length, 36), dtype=np.float32)
     states[:, dims] = path[:length]
-    action[:, dims] = path[LEAD:] + rng.normal(0, 1e-4, (length, len(dims)))
+    for k, i in enumerate(dims):
+        lead = LEAD[layout.dimensions[i].group]
+        action[:, i] = path[lead:lead + length, k]
+    action[:, dims] += rng.normal(0, 1e-4, (length, len(dims)))
     action[:, dims] = np.clip(action[:, dims], low, high)
     states[:, 31] = action[:, 31] = 0.74
     action[:, 32:35] = rng.uniform(-0.2, 0.2, (length, 3))

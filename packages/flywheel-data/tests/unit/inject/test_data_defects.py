@@ -26,7 +26,7 @@ def _make_dummy_episode() -> EpisodeData:
         episode_id="ep_test_001",
         timestamps_state=[0.0, 0.05, 0.10, 0.15, 0.20],
         timestamps_image=[0.0, 0.05, 0.10, 0.15, 0.20],
-        states=[[0.1, 0.2, 0.3] for _ in range(5)],
+        states=[[0.0] * 14 + [0.05 * i] * 18 for i in range(5)],  # one step behind
         # 36-D action like G1 in SIMPLE: hands (0-13) stay at zero on the two-table task.
         actions=[[0.0] * 14 + [0.05 * (i + 1)] * 22 for i in range(5)],
         images=["frame_0.jpg", "frame_1.jpg", "frame_2.jpg", "frame_3.jpg", "frame_4.jpg"],

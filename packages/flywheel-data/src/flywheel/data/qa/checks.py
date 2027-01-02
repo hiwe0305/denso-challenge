@@ -13,6 +13,8 @@ failure belongs to, and every threshold and every action on failure comes from
     joint_limits            D3  largest step past a joint limit of the action layout
                                 (rad, or m for a linear joint)
     action_jump.<group>     D3  largest |a[t+1] - a[t]| of the group, against a clean demo
+    state_frozen            D2  most steps in a row a joint's state repeats exactly once
+                                its action has left (flywheel.data.qa.action_state)
     lineage                 D6  lineage fields the source needs that the episode lacks
     replay_kinematic        D7  issues of a kinematic ReplayReport (DA-17)
     replay_dynamic          D7  issues of a dynamic ReplayReport
@@ -21,6 +23,8 @@ failure belongs to, and every threshold and every action on failure comes from
     video_rows_match        D2  psi-data: largest |video frames - rows|, exactly 0
     task_instruction        D6  psi-data: 1 when the episode has no task sentence
     task_success            D6  0 when a replay of the episode succeeded, 1 when it failed
+    action_state_lag.<group> D2 |frames the state comes after the action - those of a clean
+                                demo| of the group's joints
     replay_success          D8  generated: the same, for the rollout replayed in sim
 
 Design 10 has no code for missing lineage; D6 (wrong labels) is the nearest, since
@@ -59,6 +63,8 @@ from flywheel.data.export.checklist import PRECISIONS
 from flywheel.data.ingest.lerobot import EpisodeFrames
 from flywheel.data.ingest.sources import EpisodeLineage
 from flywheel.data.inject.stats import stats_block
+from flywheel.data.qa.action_state import group_lags, longest_freeze
+from flywheel.data.replay_check.kinematic import joints_of
 from numpy.typing import NDArray
 
 SEVERITY: dict[str, int] = {"pass": 0, "flag": 1, "quarantine": 2, "reject": 3}
@@ -71,6 +77,8 @@ DESCRIBE = {
     "finite_values": "NaN or Inf values",
     "joint_limits": "largest step past a joint limit ({unit})",
     "action_jump": "largest |a[t+1] - a[t]|",
+    "state_frozen": "steps the state repeats exactly once the action has left",
+    "action_state_lag": "|frames of lag - clean lag|",
     "lineage": "missing lineage fields",
     "replay_kinematic": "kinematic replay issues",
     "replay_dynamic": "dynamic replay issues",
@@ -251,6 +259,10 @@ def _common(
             outcomes.append(
                 _judge("action_jump", value, cfg, f"action_jump.{group}", cfg.action_jump[group])
             )
+    if np.isfinite(frames.action).all() and np.isfinite(frames.states).all():
+        joints = joints_of(cfg.action, cfg.state, frames.states.shape[1])
+        steps_held, held = longest_freeze(frames, joints, cfg.min_move)
+        outcomes.append(_judge("state_frozen", steps_held, cfg, detail=held))
     missing = _missing_lineage(episode, lineage, cfg.lineage_required[source])
     outcomes.append(_judge("lineage", len(missing), cfg, detail=", ".join(missing)))
     for mode in ("kinematic", "dynamic"):
@@ -280,11 +292,28 @@ def _source_check(
         return [_judge(name, gap, cfg, detail=f"{dict(frames.video_frames)} for {rows} rows")]
     if name == "task_instruction":
         return [_judge(name, int(not frames.task.strip()), cfg)]
+    if name == "action_state_lag":
+        return _lag_checks(frames, cfg)
     # task_success, replay_success: the outcome of a replay that says whether it succeeded.
     known = [r.sim_success for r in reports if r.sim_success is not None]
     if not known:
         return _missing_replay(name, cfg)
     return [_judge(name, int(not all(known)), cfg)]
+
+
+def _lag_checks(frames: EpisodeFrames, cfg: QAConfig) -> list[Outcome]:
+    if not (np.isfinite(frames.action).all() and np.isfinite(frames.states).all()):
+        return []
+    joints = joints_of(cfg.action, cfg.state, frames.states.shape[1])
+    found = group_lags(frames, joints, cfg.max_lag, cfg.min_move, cfg.min_correlation)
+    outcomes = []
+    for group, frames_late in found.items():
+        clean, tolerance = cfg.lag[group], cfg.lag_tolerance[group]
+        if clean is not None and tolerance is not None:
+            outcomes.append(_judge(
+                "action_state_lag", abs(frames_late - clean), cfg, f"action_state_lag.{group}",
+                tolerance, detail=f"{frames_late:g} frames, clean {clean:g}"))
+    return outcomes
 
 
 def _missing_replay(name: str, cfg: QAConfig) -> list[Outcome]:

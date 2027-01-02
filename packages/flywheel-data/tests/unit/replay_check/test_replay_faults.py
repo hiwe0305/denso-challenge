@@ -50,7 +50,7 @@ FAULTS = {"sign_flip": sign_flip, "unit_deg_rad": degrees, "timestamp_2_frames":
 
 
 def fake_replay(f: EpisodeFrames) -> dict[str, Any]:
-    """A WBC that tracks the commanded joints LEAD frames late, clipped to the limits,
+    """A WBC that tracks the commanded joints LEAD[group] frames late, clipped to the limits,
     read through 0.01 rad encoders; the outcome line as the adapter writes it
     (compare.outcome). The encoders make every clean replay show the same error, so
     a p99 threshold calibrated on them flags none of them."""
@@ -58,8 +58,11 @@ def fake_replay(f: EpisodeFrames) -> dict[str, Any]:
     low = np.array([LAYOUT.dimensions[i].limit_low for i in dims])
     high = np.array([LAYOUT.dimensions[i].limit_high for i in dims])
     reached = np.clip(f.action[:, dims].astype(np.float64), low, high)
-    replayed = np.concatenate([f.states[:LEAD, dims], reached])  # before the first command
-    gap = np.abs(replayed[1 : len(f.states)] - f.states[1:, dims])
+    replayed = f.states[:, dims].astype(np.float64)  # before the first command
+    for k, i in enumerate(dims):
+        lead = LEAD[LAYOUT.dimensions[i].group]
+        replayed[lead:, k] = reached[:-lead, k]
+    gap = np.abs(replayed[1:] - f.states[1:, dims])
     errors = {g: float(np.ceil(gap[:, list(r)].max() / 0.01) * 0.01) for g, r in GROUPS.items()}
     return {
         "episode_index": f.episode_index,

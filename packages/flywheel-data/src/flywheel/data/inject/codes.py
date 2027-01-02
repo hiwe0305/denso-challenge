@@ -20,6 +20,9 @@ DATA_DEFECT_CODES: Mapping[str, str] = MappingProxyType(
         "corrupted_success_label": "D6",
         "wrong_task_instruction": "D6",
         "action_sign_flip": "D7",
+        # DA-56: faults of a real recorder, of the same D2 as a dropped frame.
+        "state_frozen": "D2",
+        "action_state_lag": "D2",
     }
 )
 

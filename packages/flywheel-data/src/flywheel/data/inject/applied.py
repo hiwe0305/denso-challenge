@@ -71,6 +71,10 @@ def _seed_leak(before: EpisodeData, after: EpisodeData, d: Defect) -> bool:
     return after.seed is not None and after.seed != before.seed and low <= after.seed <= high
 
 
+def _states_only(before: EpisodeData, after: EpisodeData, d: Defect) -> bool:
+    return after.states != before.states and after.actions == before.actions
+
+
 CHECKS: dict[str, Callable[[EpisodeData, EpisodeData, Defect], bool]] = {
     "drop_frames": _drop_frames,
     "timestamp_sync_offset": lambda b, a, d: a.timestamps_state != b.timestamps_state,
@@ -82,6 +86,8 @@ CHECKS: dict[str, Callable[[EpisodeData, EpisodeData, Defect], bool]] = {
     "corrupted_success_label": _halted_but_labelled,
     "wrong_task_instruction": lambda b, a, d: a.instruction != b.instruction,
     "holdout_seed_leak": _seed_leak,
+    "state_frozen": _states_only,
+    "action_state_lag": _states_only,
 }
 
 

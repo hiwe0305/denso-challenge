@@ -39,18 +39,21 @@ def create_defect_dataset(
     dataset_id: str | None = None,
     config: InjectConfig | None = None,
     layout: ActionLayout | None = None,
+    state_layout: ActionLayout | None = None,
 ) -> tuple[list[EpisodeData], DefectManifest]:
     """Create a defective benchmark dataset by injecting faults into an episode copy.
 
     Each data defect kind goes into exactly `episodes_per_kind` distinct episodes
-    (PO decision 3/11/2026: 3 per kind, 33 of 99). Never modifies original episodes.
+    (PO decision 3/11/2026: 3 per kind). Never modifies original episodes.
     `dataset_id` defaults to the first of `copy_ids(seed)`. With `layout`, action defects
-    skip masked dims and joint limits come from the layout.
+    skip masked dims and joint limits come from the layout; `state_layout` names the
+    state columns of its joints, which stand under the action's index without one.
     """
     cfg = config or InjectConfig()
     dataset_id = _neutral(dataset_id or copy_ids(cfg.seed)[0])
     rng = random.Random(cfg.seed)
-    injector = DataDefectInjector(cfg.data, rng_seed=cfg.seed, layout=layout)
+    injector = DataDefectInjector(cfg.data, rng_seed=cfg.seed, layout=layout,
+                                  state_layout=state_layout)
 
     cloned_episodes = [copy.deepcopy(ep) for ep in episodes]
     total = len(cloned_episodes)
