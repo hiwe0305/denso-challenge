@@ -8,7 +8,7 @@
 # then (flag, quarantine, reject). The decision of an episode is the worst action among
 # its failed checks. Replay checks need a ReplayReport (DA-17); `when_missing` says what
 # happens without one: skip leaves the check out of the report, flag fails it.
-version: qa-1
+version: qa-2
 # Story AC 3: an episode of 0 or 1 frame is rejected with the reason, nothing raises.
 min_frames: 2
 checks:
@@ -33,8 +33,8 @@ checks:
   action_jump: {code: D3, on_fail: flag}
   # DA-56: the state does not keep up with the action (design 10 D2 -> quarantine).
   # state_frozen counts the steps the states of a whole group repeat exactly once its action
-  # has left. No clean demo named in `action_state` has one, nor do the 94 of psi-data
-  # HugContainer; one step is left as room. action_state_lag is judged per group below.
+  # has left. No clean demo named in `action_state` has one; one step is left as room.
+  # action_state_lag is judged per group below.
   state_frozen: {code: D2, threshold: 1, on_fail: quarantine}
   action_state_lag: {code: D2, on_fail: quarantine}
   # Spec 4.4 row 6: lineage incomplete -> quarantine. Design 10 has no lineage code; D6
@@ -42,8 +42,13 @@ checks:
   lineage: {code: D6, threshold: 0, on_fail: quarantine}
   # Spec 4.4 row 7 (v10.4), design 6.3: kinematic replay off -> reject, dynamic -> flag.
   # DA-56: `fw data qa` runs the kinematic one itself; when it cannot, the episode is
-  # flagged with the reason. The dynamic one needs a simulator and stays optional.
-  replay_kinematic: {code: D7, threshold: 0, on_fail: reject, when_missing: flag}
+  # flagged with the reason. What it finds has the code of its cause (2/1/2027), one check
+  # per kind of issue. The dynamic one needs a simulator and stays optional.
+  replay_kinematic:
+    codes: {timestamp_offset: D2, joint_limit: D3, unit_deg_rad: D3, joint_mapping: D7}
+    threshold: 0
+    on_fail: reject
+    when_missing: flag
   replay_dynamic: {code: D7, threshold: 0, on_fail: flag, when_missing: skip}
   # Spec 4.4 row 8: condition seed outside train. build_release refuses the whole
   # release as well; QA marks the episode so the report shows which one.
@@ -76,45 +81,59 @@ checks:
   episodes_stats: {code: D4, threshold: 1.0e-5, on_fail: flag}
 action_jump:
   # Per group: the quantile over clean teleop demos of each episode's largest
-  # |a[t+1] - a[t]| (spec 4.4 "p99.9 of the teleop demos"; with 99 demos it sits
+  # |a[t+1] - a[t]| (spec 4.4 "p99.9 of the teleop demos"; with 680 demos it sits
   # between the two largest). Measured by `fw data qa --calibrate` on the source named
-  # in `calibration`; tray S1 is judged against the same human demos.
+  # in `calibration`; tray S1 is judged against the same human demos. Until 2/1/2027 these
+  # were of the two-table task alone: arm 0.0869, height 0, and every task that bends failed.
   quantile: 0.999
-  calibration: psi-data e78fb93 two-table teleop, 99 episodes, 4/11/2026
+  calibration: &tuning psi-data e78fb93, tuning half of configs/data/qa-split.yaml, 680 episodes of 12 tasks, 2/1/2027
   # Angles: the step goes the short way round the circle (a heading crossing +-pi
   # read as a 6.27 rad jump: median 6.24 over the 99 psi-data episodes before this).
   wrapped: [target_yaw]
   thresholds:
     hand: 1.5
-    arm: 0.0869346
-    torso_rpy: 0.0766609
-    height: 0  # constant in psi-data (dim 31, design 10 D4)
+    arm: 0.412836
+    torso_rpy: 0.0799992
+    height: 0.0162503
     base_velocity: 0.5
-    turn: 1.96845
-    target_yaw: 2.31864
+    turn: 1.9634
+    target_yaw: 2.2489
 action_state:
   # Measured by `fw data qa --calibrate`: `lag` is the median over the clean demos of the
-  # frames a group's states come after its actions, `lag_tolerance` the largest distance
-  # from it. `min_move` is the share of its range a joint must cover to be looked at, and a
+  # frames a group's states come after its actions, `lag_tolerance` the distance from it at
+  # `lag_quantile`. `min_move` is the share of its range a joint must cover to be looked at, and a
   # joint that correlates under `min_correlation` at every lag up to `max_lag` has none.
   # The lag is that of the controller and of the source: planner_wbc and teleop_pico have
-  # not been measured, so action_state_lag is not among their source_checks.
-  calibration: psi-data e78fb93 two-table teleop, 99 episodes, 2/1/2027
+  # not been measured, so action_state_lag is not among their source_checks. torso_rpy is
+  # left out (Hiếu, 2/1/2027): its lag is 1 frame at the two tables and 7 to 15 on tasks
+  # that bend or push, so a tolerance over all of them (14) would find nothing.
+  calibration: *tuning
   min_move: 0.01
   max_lag: 15
   min_correlation: 0.9
-  lag: {hand: 10, arm: 5, torso_rpy: 1}
-  lag_tolerance: {hand: 3, arm: 1, torso_rpy: 1}
+  lag_quantile: 0.98
+  lag: {hand: 10, arm: 4.5, torso_rpy: null}
+  lag_tolerance: {hand: 5, arm: 2, torso_rpy: null}
 source_checks:
   psi_data: [video_rows_match, task_instruction, task_listed, task_success, action_state_lag]
   planner_wbc: [task_instruction, task_listed, replay_success]
   teleop_pico: [task_instruction, task_listed, replay_success]
-# Every sentence an episode of the source may carry. psi_data: the two tasks the project
+# Every sentence an episode of the source may carry. psi_data: the twelve tasks the project
 # downloaded (e78fb93); another task of the authors is added here before it is ingested.
 task_instructions:
   psi_data:
     - pick up the cracker box from table1,locomotion to table2,and place on table2.
     - pick up the apple from table1,hug the container,walk to table2,and place on table2.
+    - Hand over cracker box from right hand to left hand and place it on the container.
+    - bend the robot and pick up the cracker box
+    - bend the robot and pick up the cracker box, then place it on the container.
+    - bend to grasp the cracker box and drop it in the basket.
+    - move forward to pick up the cracker box
+    - move forward to the door and close it
+    - move forward to the office chair and push it to the table
+    - move forward to the oven and open it
+    - move forward to the trash can and open it
+    - turn the faucet
   planner_wbc: &tray
     - Pick up the parts tray from table A with both hands, carry it to table B and place it in the target zone.
   teleop_pico: *tray

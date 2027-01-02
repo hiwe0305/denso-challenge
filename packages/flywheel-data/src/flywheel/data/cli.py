@@ -132,33 +132,48 @@ def qa(
         typer.Option(help="replay thresholds of the robot, for the kinematic replay of the"
                           f" episodes --replay has none of; default {REPLAY_YAML}"),
     ] = None,
-    calibrate: Annotated[bool, typer.Option(help="print action_jump thresholds only")] = False,
+    calibrate: Annotated[
+        bool, typer.Option(help="only print the thresholds that clean episodes set")
+    ] = False,
+    also: Annotated[
+        list[Path] | None,
+        typer.Option(help="with --calibrate: a further work directory to measure on"),
+    ] = None,
     run_plan_id: RunPlan = None,
 ) -> None:
     """Run QA on every episode of the source: qa/reports.jsonl and qa/summary.json (tier 4)."""
     source, episodes, indices = _read_work(work)
     dataset = store_root() / source.store_path
+    others = [_read_work(path)[0] for path in also or ()]
     with _refusals(), _job("qa", _total_frames(dataset), run_plan_id) as job:
         robot = load_robot(layout, source)
         cfg = load_qa_config(config, robot.action, split_plan, robot.state)
         _check_unchanged(source, dataset)
         fps = float(read_info(dataset)["fps"])
         frames = list(iter_episodes(dataset, robot))
+        if others and not calibrate:
+            raise Refused("--also is for --calibrate: QA judges one source at a time")
         if calibrate:
+            for other in others:
+                load_robot(layout, other)  # refuses a source of another robot
+                _check_unchanged(other, store_root() / other.store_path)
+                frames += iter_episodes(store_root() / other.store_path, robot)
             thresholds = calibrate_action_jump(
                 frames, cfg.groups, cfg.action_jump_quantile, cfg.action_jump_wrapped
             )
             job.notes.append(f"calibration over {len(frames)} episodes")
             _say(f"# action_jump.thresholds, q{cfg.action_jump_quantile} over {len(frames)}"
-                 f" episodes of {source.source_id}")
+                 f" episodes of {', '.join(s.source_id for s in (source, *others))}")
             for group, value in thresholds.items():
                 _say(f"    {group}: {value:.6g}")
             joints = joints_of(cfg.action, cfg.state, frames[0].states.shape[1])
             still, stood = max(longest_freeze(f, joints, cfg.min_move) for f in frames)
             _say(f"# checks.state_frozen.threshold, largest run: {still} {stood}")
             lag, tolerance = calibrate_lag(
-                frames, joints, tuple(cfg.lag), cfg.max_lag, cfg.min_move, cfg.min_correlation)
-            _say("# action_state.lag and lag_tolerance, frames: median and largest distance")
+                frames, joints, tuple(cfg.lag), cfg.max_lag, cfg.min_move, cfg.min_correlation,
+                cfg.lag_quantile)
+            _say("# action_state.lag and lag_tolerance, frames: median, and distance from it at"
+                 f" q{cfg.lag_quantile}")
             for title, values in (("lag", lag), ("lag_tolerance", tolerance)):
                 _say(f"  {title}:")
                 for group, frames_late in values.items():

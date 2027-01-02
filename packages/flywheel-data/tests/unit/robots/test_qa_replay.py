@@ -51,7 +51,9 @@ def qa(work: Path, *more: object, code: int = 0) -> tuple[str, dict[int, dict[st
                     for r in map(json.loads, path.read_text().splitlines())}
 
 
-def check(report: dict[str, Any], name: str = "replay_kinematic") -> dict[str, Any]:
+def check(
+    report: dict[str, Any], name: str = "replay_kinematic.joint_mapping"
+) -> dict[str, Any]:
     return next(c for c in report["checks"] if c["name"] == name)
 
 
@@ -59,7 +61,7 @@ def test_qa_runs_the_kinematic_replay_itself(work: Path) -> None:
     _, reports = qa(work, "--replay-config", REPLAY_TOY)
     assert check(reports[0])["passed"] and reports[0]["decision"] == "pass"
     assert reports[1]["decision"] == "reject"
-    assert any("joint_mapping" in r for r in reports[1]["reasons"])
+    assert any(r.startswith("replay_kinematic.joint_mapping (D7)") for r in reports[1]["reasons"])
     kept = [ReplayReport.model_validate_json(p.read_text())
             for p in sorted((work / "qa" / "replay").glob("*.kinematic.json"))]
     assert len(kept) == 2 and any("arm_elbow" in i.detail for r in kept for i in r.issues)
@@ -71,7 +73,8 @@ def test_without_thresholds_of_the_robot_every_episode_is_flagged_with_the_reaso
     monkeypatch.chdir(REPO)  # the default thresholds are there, and are G1's
     output, reports = qa(work)
     for report in reports.values():
-        assert report["decision"] == "flag" and not check(report)["passed"]
+        assert report["decision"] == "flag"
+        assert not check(report, "replay_kinematic")["passed"]
         # No D-code: nothing is known to be wrong, and the benchmark counts codes as defects.
         reason = next(r for r in report["reasons"] if r.startswith("replay_kinematic: "))
         assert "g1_sonic_dwbc@1" in reason and "toy_wheeled_hand@1" in reason

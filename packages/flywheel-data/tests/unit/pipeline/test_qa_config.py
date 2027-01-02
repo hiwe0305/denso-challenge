@@ -16,7 +16,11 @@ def test_the_shipped_config_loads_with_g1_and_the_shared_split_plan(qa_config: Q
     assert set(qa_config.action_jump) == set(qa_config.groups)
     assert len(qa_config.limits) == 36 and qa_config.limits[17] == (-1.0472, 2.0944)
     assert set(qa_config.source_checks) == {"psi_data", "planner_wbc", "teleop_pico"}
-    assert all(rule.code.startswith("D") for rule in qa_config.checks.values())
+    kinematic = qa_config.checks["replay_kinematic"]
+    assert kinematic.codes == {"timestamp_offset": "D2", "joint_limit": "D3",
+                               "unit_deg_rad": "D3", "joint_mapping": "D7"}
+    others = [r for r in qa_config.checks.values() if r is not kinematic]
+    assert all(r.code.startswith("D") and not r.codes for r in others)
 
 
 Edit = Callable[[dict[str, object]], None]
@@ -30,6 +34,9 @@ Edit = Callable[[dict[str, object]], None]
         (lambda d: d.update(extra=1), "unknown \\['extra'\\]"),
         (lambda d: d["checks"]["lineage"].update(code="D9"), "is not one of"),
         (lambda d: d["checks"]["lineage"].update(on_fail="drop"), "on_fail 'drop'"),
+        (lambda d: d["checks"]["replay_kinematic"]["codes"].pop("joint_limit"), "joint_limit"),
+        (lambda d: d["checks"]["replay_kinematic"]["codes"].update(joint_limit="D9"),
+         "is not one of"),
         (lambda d: d["action_jump"]["thresholds"].pop("arm"), "missing \\['arm'\\]"),
         (lambda d: d["checks"]["replay_dynamic"].pop("when_missing"), "missing"),
     ],
@@ -48,4 +55,4 @@ def test_the_threshold_version_names_the_bytes_read(tmp_path: Path, qa_config: Q
     path.write_text(QA_YAML.read_text() + "\n# edited\n")
     edited = load_qa_config(path, load_layout(G1_YAML), SPLITS)
     assert edited.threshold_version != qa_config.threshold_version
-    assert edited.threshold_version.split("@")[0] == qa_config.version == "qa-1"
+    assert edited.threshold_version.split("@")[0] == qa_config.version == "qa-2"

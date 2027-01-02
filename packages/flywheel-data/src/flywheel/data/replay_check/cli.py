@@ -37,6 +37,7 @@ from flywheel.data.replay_check.thresholds import (
     REPLAY_YAML,
     check_fits,
     dump_thresholds,
+    keep_dynamic,
     load_thresholds,
 )
 from flywheel.data.replay_check.thresholds import (
@@ -52,14 +53,14 @@ REPLAY_S_PER_FRAME = 0.05
 CHECK_S_PER_FRAME = 5e-5  # as `fw data qa`
 LAYOUT = Path("configs/embodiments/g1.yaml")
 HEADER = """\
-# Thresholds of the replay checks (DA-17 AC 3; design 6.3, 10 D7). Written by
+# Thresholds of the replay checks (DA-17 AC 3; design 6.3, 10). Written by
 # `python -m flywheel.data.replay_check calibrate`; do not edit by hand, calibrate again.
 #
 # Every key is required (flywheel.data.replay_check.thresholds.load_thresholds); a
 # ReplayThresholds carries version@<first 12 hex of the sha256 of this file>.
 # kinematic: at `quantile` of the clean episodes (1.0 = their largest value), since a
 #   kinematic issue rejects the episode (qa.yaml replay_kinematic). The timestamp
-#   tolerance, min_std and the 1e-5 rad floor of limit_tolerance are fixed in code.
+#   tolerance, min_move, max_lag and the 1e-5 rad floor of limit_tolerance are fixed in code.
 # dynamic: at `quantile` (p99, design 6.3) of the episodes whose replay succeeded; a
 #   dynamic issue flags the episode (qa.yaml replay_dynamic).
 """
@@ -105,16 +106,20 @@ def replay(
 
 @app.command()
 def calibrate(
-    dataset: Annotated[Path, typer.Argument(help="clean LeRobot v2.1 dataset")],
+    datasets: Annotated[list[Path], typer.Argument(help="clean LeRobot v2.1 datasets")],
     calibration: Annotated[str, typer.Option(help="what was calibrated on, for the file")],
     outcomes: Annotated[
         Path | None,
         typer.Option(help="replay_outcomes.jsonl of the dataset; without it, kinematic only"),
     ] = None,
+    dynamic_from: Annotated[
+        Path | None,
+        typer.Option(help="thresholds file whose dynamic part is kept, instead of --outcomes"),
+    ] = None,
     out: Annotated[
         Path | None,
-        typer.Option(help="thresholds file to write; only G1 with --outcomes has a default,"
-                          f" {REPLAY_YAML}"),
+        typer.Option(help="thresholds file to write; only G1 with a dynamic part has a"
+                          f" default, {REPLAY_YAML}"),
     ] = None,
     layout: Annotated[Path, typer.Option(help="embodiment file of the robot")] = LAYOUT,
     quantile: Annotated[float, typer.Option(help="dynamic quantile")] = 0.99,
@@ -123,17 +128,22 @@ def calibrate(
 ) -> None:
     """Calibrate the replay thresholds on clean episodes (AC 3)."""
     robot = load_embodiment(layout)
+    if outcomes and dynamic_from:
+        _refuse("the dynamic part comes from --outcomes or from --dynamic-from, not both")
+    if outcomes and len(datasets) > 1:
+        _refuse("--outcomes names episodes by index, so it goes with one dataset")
     if out is None:
-        if outcomes is None or robot.embodiment_id != default_embodiment().embodiment_id:
+        whole = outcomes is not None or dynamic_from is not None
+        if not whole or robot.embodiment_id != default_embodiment().embodiment_id:
             _refuse(f"{REPLAY_YAML} holds G1's thresholds, dynamic ones included; name another"
                     " file with --out")
         out = REPLAY_YAML
-    frames_count = sum(int(r["length"]) for r in _episode_rows(dataset))
+    frames_count = sum(int(r["length"]) for d in datasets for r in _episode_rows(d))
     with job_ledger("qa", "replay_calibrate", frames_count * CHECK_S_PER_FRAME,
                     note=f"{frames_count} frames x {CHECK_S_PER_FRAME} s (assumed)",
                     story=STORY, run_plan_id=run_plan_id) as job:
         by_index = read_outcomes(outcomes) if outcomes else {}
-        frames = list(iter_episodes(dataset, robot))
+        frames = [f for dataset in datasets for f in iter_episodes(dataset, robot)]
         missing = [f.episode_index for f in frames if f.episode_index not in by_index]
         if outcomes and missing:
             job.notes.append(f"{len(missing)} episodes without an outcome")
@@ -142,11 +152,19 @@ def calibrate(
             [by_index[f.episode_index] for f in frames] if outcomes else None, quantile,
             frames=frames, layout=robot.action, state=robot.state,
             kinematic_quantile=kinematic_quantile, embodiment_id=robot.embodiment_id)
+        if dynamic_from:
+            try:
+                th = keep_dynamic(th, dynamic_from)
+            except ValueError as error:
+                job.notes.append(f"refused: {error}")
+                _refuse(str(error))
         out.write_text(HEADER + dump_thresholds(th, calibration))
         version = load_thresholds(out).version
         passed = sum(by_index[f.episode_index].success for f in frames if outcomes)
         told = (f"{passed}/{len(frames)} replays succeeded" if outcomes
-                else f"{len(frames)} episodes, no dynamic replay")
+                else f"{len(frames)} episodes of {len(datasets)} dataset"
+                f"{'s' if len(datasets) > 1 else ''}, "
+                + (f"dynamic part of {dynamic_from}" if dynamic_from else "no dynamic replay"))
         job.notes.append(f"{version}; {told}")
     typer.echo(f"{out}: {version}; {told}")
     typer.echo(f"ledger: {job.run_plan_id}/{job.job_id}")

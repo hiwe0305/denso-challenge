@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -54,6 +54,9 @@ SOURCE_CHECKS = ("video_rows_match", "task_instruction", "task_success", "replay
                  "action_state_lag", "task_listed")
 # Checks with one threshold per action group, each in a section of its own.
 GROUP_CHECKS = ("action_jump", "action_state_lag")
+# What a kinematic replay can find (replay_check.kinematic), each judged as a check of its own
+# under the D-code of its cause (design 10, 2/1/2027).
+KINEMATIC_ISSUES = ("timestamp_offset", "joint_limit", "unit_deg_rad", "joint_mapping")
 REPLAY_CHECKS = ("replay_kinematic", "replay_dynamic", "task_success", "replay_success")
 DATASET_CHECKS = ("stats_json", "episodes_stats")
 
@@ -64,10 +67,11 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True)
 class CheckRule:
-    code: str  # design 10 D-code
+    code: str  # design 10 D-code; "" when `codes` has one per issue
     threshold: float  # fails when the measured value is above it; unused by GROUP_CHECKS
     on_fail: QADecision
     when_missing: str | None = None  # replay checks: "skip" or "flag" without a ReplayReport
+    codes: dict[str, str] = field(default_factory=dict)  # replay_kinematic: issue -> D-code
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,8 @@ class QAConfig:
     max_lag: int  # largest lag looked for, frames
     min_correlation: float  # a joint under it at every lag has none
     lag: dict[str, float | None]  # group of joints -> frames of a clean demo, None: unknown
-    lag_tolerance: dict[str, float | None]
+    lag_tolerance: dict[str, float | None]  # at lag_quantile of the distances of clean demos
+    lag_quantile: float
     source_checks: dict[str, tuple[str, ...]]  # source_detail -> extra checks
     task_instructions: dict[str, tuple[str, ...]]  # source_detail -> sentences it may hold
     lineage_required: dict[str, tuple[str, ...]]  # source_detail -> fields an episode needs
@@ -119,8 +124,8 @@ def load_qa_config(
     thresholds = _mapping(jump["thresholds"], "action_jump.thresholds")
     _exact_keys(thresholds, tuple(dict.fromkeys(groups)), "action_jump.thresholds")
     follow = _mapping(data["action_state"], "action_state")
-    _exact_keys(follow, ("calibration", "min_move", "max_lag", "min_correlation", "lag",
-                         "lag_tolerance"), "action_state")
+    _exact_keys(follow, ("calibration", "min_move", "max_lag", "min_correlation",
+                         "lag_quantile", "lag", "lag_tolerance"), "action_state")
     _text(follow["calibration"], "action_state.calibration")
     jointed = tuple(dict.fromkeys(d.group for d in layout.dimensions
                                   if d.limit_low is not None and not d.masked))
@@ -147,6 +152,7 @@ def load_qa_config(
         min_correlation=_number(follow["min_correlation"], "action_state.min_correlation"),
         lag=lag,
         lag_tolerance=tolerance,
+        lag_quantile=_number(follow["lag_quantile"], "action_state.lag_quantile"),
         source_checks={s: _names(v, SOURCE_CHECKS, f"source_checks.{s}")
                        for s, v in sources.items()},
         task_instructions={s: _sentences(v, f"task_instructions.{s}") for s, v in tasks.items()},
@@ -280,12 +286,17 @@ def _exact_keys(data: dict[str, Any], expected: tuple[str, ...], where: str) -> 
 def _rule(name: str, value: Any) -> CheckRule:
     rule = _mapping(value, f"checks.{name}")
     by_group = name in GROUP_CHECKS
-    keys = ("code", "on_fail") + (() if by_group else ("threshold",))
+    by_issue = name == "replay_kinematic"
+    keys = ("codes" if by_issue else "code", "on_fail") + (() if by_group else ("threshold",))
     keys += ("when_missing",) if name in REPLAY_CHECKS else ()
     _exact_keys(rule, keys, f"checks.{name}")
-    code = _text(rule["code"], f"checks.{name}.code")
-    if code not in D_CODES:
-        raise ConfigError(f"checks.{name}.code {code!r} is not one of {D_CODES} (design 10)")
+    codes: dict[str, str] = {}
+    if by_issue:
+        given = _mapping(rule["codes"], f"checks.{name}.codes")
+        _exact_keys(given, KINEMATIC_ISSUES, f"checks.{name}.codes")
+        codes = {issue: _d_code(given[issue], f"checks.{name}.codes.{issue}")
+                 for issue in KINEMATIC_ISSUES}
+    code = "" if by_issue else _d_code(rule["code"], f"checks.{name}.code")
     action = rule["on_fail"]
     if action not in FAIL_ACTIONS:
         raise ConfigError(f"checks.{name}.on_fail {action!r} is not one of {FAIL_ACTIONS}")
@@ -294,7 +305,14 @@ def _rule(name: str, value: Any) -> CheckRule:
         raise ConfigError(f"checks.{name}.when_missing {missing!r} is not one of {WHEN_MISSING}")
     where = f"checks.{name}.threshold"
     threshold = 0.0 if by_group else _number(rule["threshold"], where)
-    return CheckRule(code, threshold, cast(QADecision, action), missing)
+    return CheckRule(code, threshold, cast(QADecision, action), missing, codes)
+
+
+def _d_code(value: Any, where: str) -> str:
+    code = _text(value, where)
+    if code not in D_CODES:
+        raise ConfigError(f"{where} {code!r} is not one of {D_CODES} (design 10)")
+    return code
 
 
 def _names(value: Any, allowed: tuple[str, ...], where: str) -> tuple[str, ...]:

@@ -16,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, get_args
 
@@ -49,12 +49,15 @@ from flywheel.data.replay_check.kinematic import (
 )
 
 REPLAY_YAML = Path("configs/data/replay.yaml")
-VERSION = "replay-1"
+VERSION = "replay-2"
 # Not calibrated: clean timestamps sit exactly on frame_index / fps (psi-data e78fb93),
 # and half a period is where a stamp starts to name the next frame.
 TIMESTAMP_TOLERANCE_FRAMES = 0.5
-# A joint must move this much (rad, std) for correlation and spread to mean anything.
-MIN_STD = 1e-3
+# A joint's action and state must cover this share of its range for correlation and spread to
+# mean anything, and the state is looked for up to this many frames after its action (0.3 s on
+# G1; qa.yaml action_state looks as far). Chosen on the tuning half of qa-split.yaml (DA-56).
+MIN_MOVE = 0.02
+MAX_LAG = 15
 # qa.yaml joint_limits: the G1 layout rounds URDF limits to 5-6 digits.
 LIMIT_FLOOR = 1e-5
 # A joint whose action and state both move in fewer clean episodes gets no
@@ -70,7 +73,8 @@ KINEMATIC_KEYS = (
     "timestamp_tolerance_frames",
     "limit_tolerance",
     "unit_ratio",
-    "min_std",
+    "min_move",
+    "max_lag",
     "mapping_correlation",
 )
 DYNAMIC_KEYS = ("quantile", "state_error", "hand_event_offset_steps")
@@ -91,8 +95,9 @@ class ReplayThresholds:
     on for any other unit;
     `unit_ratio[group]` std(action) / std(state) of one joint;
     `mapping_correlation[dim]` the lowest correlation of a joint's action with its
-    state, at most MAPPING_CEILING (a joint without an entry is not checked); `min_std`
-    the spread a joint needs, in both arrays, for the last two to apply.
+    state, at most MAPPING_CEILING (a joint without an entry is not checked); `min_move`
+    the share of its range a joint covers, in both arrays, for the last two to apply, and
+    `max_lag` the frames a state may come after its action in the correlation.
     Dynamic: `state_error[group]` largest |replayed - recorded| state, rad;
     `hand_event_offset_steps` |replayed - recorded| step of a hand closing.
     `embodiment_id`: the robot they were calibrated on; a file that names none is from
@@ -104,7 +109,8 @@ class ReplayThresholds:
     timestamp_tolerance_frames: float
     limit_tolerance: Mapping[str, float]
     unit_ratio: Mapping[str, float]
-    min_std: float
+    min_move: float
+    max_lag: int
     mapping_correlation: Mapping[str, float]
     dynamic_quantile: float
     state_error: Mapping[str, float]
@@ -120,8 +126,6 @@ def load_thresholds(path: Path = REPLAY_YAML) -> ReplayThresholds:
     _exact_keys(data, (*KEYS, *named), str(path))
     kin = _mapping(data["kinematic"], "kinematic")
     _exact_keys(kin, KINEMATIC_KEYS, "kinematic")
-    dyn = _mapping(data["dynamic"], "dynamic")
-    _exact_keys(dyn, DYNAMIC_KEYS, "dynamic")
     _text(data["calibration"], "calibration")
     limits = _numbers(kin["limit_tolerance"], "kinematic.limit_tolerance")
     pairs = [tuple(tolerance_key(a, u) for a in ARRAYS) for u in UNITS]
@@ -136,16 +140,40 @@ def load_thresholds(path: Path = REPLAY_YAML) -> ReplayThresholds:
         ),
         limit_tolerance=limits,
         unit_ratio=_numbers(kin["unit_ratio"], "kinematic.unit_ratio"),
-        min_std=_number(kin["min_std"], "kinematic.min_std"),
+        min_move=_number(kin["min_move"], "kinematic.min_move"),
+        max_lag=_integer(kin["max_lag"], "kinematic.max_lag"),
         mapping_correlation=_numbers(kin["mapping_correlation"], "kinematic.mapping_correlation"),
-        dynamic_quantile=_quantile(dyn["quantile"], "dynamic.quantile"),
-        state_error=_numbers(dyn["state_error"], "dynamic.state_error"),
-        hand_event_offset_steps=_integer(
-            dyn["hand_event_offset_steps"], "dynamic.hand_event_offset_steps"
-        ),
-        embodiment_id=(_text(data["embodiment_id"], "embodiment_id") if named
-                       else default_embodiment().embodiment_id),
+        embodiment_id=_robot_of(data),
+        **_dynamic(data),
     )
+
+
+def keep_dynamic(th: ReplayThresholds, path: Path) -> ReplayThresholds:
+    """`th` with the dynamic part of the file at `path`, whatever the version of the file: a
+    simulator replayed the episodes it came from, and not those `th` was calibrated on."""
+    data = _mapping(_parse(_read(path), path), str(path))
+    if "dynamic" not in data:
+        raise ConfigError(f"{path}: no dynamic thresholds")
+    if (robot := _robot_of(data)) != th.embodiment_id:
+        raise ConfigError(f"{path} is of {robot}, not of {th.embodiment_id}")
+    return replace(th, **_dynamic(data))
+
+
+def _robot_of(data: dict[str, Any]) -> str:
+    if "embodiment_id" in data:
+        return _text(data["embodiment_id"], "embodiment_id")
+    return default_embodiment().embodiment_id
+
+
+def _dynamic(data: dict[str, Any]) -> dict[str, Any]:
+    dyn = _mapping(data["dynamic"], "dynamic")
+    _exact_keys(dyn, DYNAMIC_KEYS, "dynamic")
+    return {
+        "dynamic_quantile": _quantile(dyn["quantile"], "dynamic.quantile"),
+        "state_error": _numbers(dyn["state_error"], "dynamic.state_error"),
+        "hand_event_offset_steps": _integer(
+            dyn["hand_event_offset_steps"], "dynamic.hand_event_offset_steps"),
+    }
 
 
 def _numbers(value: Any, where: str) -> dict[str, float]:
@@ -202,7 +230,8 @@ def calibrate(
         version=f"{VERSION}@uncommitted",
         kinematic_quantile=kinematic_quantile,
         timestamp_tolerance_frames=TIMESTAMP_TOLERANCE_FRAMES,
-        min_std=MIN_STD,
+        min_move=MIN_MOVE,
+        max_lag=MAX_LAG,
         dynamic_quantile=quantile,
         state_error={
             g: _q([o.state_error_by_group[g] for o in passed if g in o.state_error_by_group],
@@ -235,11 +264,11 @@ def _kinematic(
     corr: dict[str, list[float]] = {}
     for f in frames:
         by_group: dict[str, float] = {}
-        for name, r in spread_ratios(f, by_unit[ANGLE], MIN_STD).items():
+        for name, r in spread_ratios(f, by_unit[ANGLE], MIN_MOVE).items():
             by_group[group[name]] = max(by_group.get(group[name], 0.0), r)
         for g, r in by_group.items():
             ratios.setdefault(g, []).append(r)
-        for name, c in correlations(f, joints, MIN_STD).items():
+        for name, c in correlations(f, joints, MIN_MOVE, MAX_LAG).items():
             corr.setdefault(name, []).append(c)
     return {
         "limit_tolerance": limit,
@@ -263,7 +292,8 @@ def dump_thresholds(th: ReplayThresholds, calibration: str) -> str:
             "timestamp_tolerance_frames": th.timestamp_tolerance_frames,
             "limit_tolerance": _rounded(th.limit_tolerance, up=True),
             "unit_ratio": _rounded(th.unit_ratio, up=True),
-            "min_std": th.min_std,
+            "min_move": th.min_move,
+            "max_lag": th.max_lag,
             "mapping_correlation": _rounded(th.mapping_correlation, up=False),
         },
         "dynamic": {
@@ -286,8 +316,8 @@ def _rounded(values: Mapping[str, float], *, up: bool) -> dict[str, float]:
 
 
 def _round(value: float, up: bool) -> float:
-    if value == 0.0:
-        return 0.0
+    if value == float(f"{value:.6g}"):  # nothing to round, zero included
+        return value
     step = 10.0 ** (math.floor(math.log10(abs(value))) - 5)
     out = float(f"{(math.ceil if up else math.floor)(value / step) * step:.6g}")
     if up and out < value:

@@ -8,7 +8,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 | Core | Story | Tình trạng | Đang chờ |
 |---|---|---|---|
-| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6; đang làm nhiệm vụ 5 | Claude sửa phép kiểm, rồi khóa ngưỡng |
+| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6; đang làm nhiệm vụ 5 | Claude chạy thử bộ chấm trên tập chỉnh, rồi khóa ngưỡng |
 | 1 · Dữ liệu và QA | [DA-59](stories/DA-59-gan-nhan-buoc-egocentric.md) | Mã xong, chưa có số đo | Người gán đáp án, GPU |
 | 1 · Dữ liệu và QA | [DA-60](stories/DA-60-buoc-teleop-va-synthetic.md) | Chưa bắt đầu | DA-56 xong |
 | 2 · FluxVLA | [DA-57](stories/DA-57-adapter-fluxvla-smolvla.md) | Story nháp | Hiếu duyệt story |
@@ -29,7 +29,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 ### DA-56 · Pipeline cho robot bất kỳ
 
 - [x] **B1. Chia tập chỉnh và tập chấm**, khác episode và khác seed cấy. Chỉnh: 680 episode (487 của mười task mới, 99 hai bàn, 94 HugContainer). Chấm: 494 episode, chưa mở, sẽ bỏ các bản trùng. Luật ở [qa-split.yaml](../../configs/data/qa-split.yaml).
-- [ ] **B2a. Sửa phát lại động học** theo ba điểm Hiếu chốt 2/1/2027: bù độ trễ, bỏ khớp gần như đứng yên, mã lỗi theo nguyên nhân.
+- [x] **B2a. Sửa phát lại động học** theo ba điểm Hiếu chốt 2/1/2027: bù độ trễ, bỏ khớp gần như đứng yên, mã lỗi theo nguyên nhân. Hai bàn: chỉ episode 80 và 84 đổi, `flag` sang `pass`. HugContainer: 92 `reject` trước đây, nay cả 94 `pass`.
 - [ ] **B2. Chỉnh ngưỡng trên tập chỉnh rồi khóa.** Xong khi file ngưỡng đã commit, trước khi mở tập chấm.
 - [ ] **B3. Chấm một lần trên tập chấm.** Mục tiêu: precision gộp ≥ 0,90 và recall gộp ≥ 0,80 trên 13 loại lỗi, ít nhất 20 episode mỗi loại. Không đạt thì ghi số thật và để AC 8 mở.
 - [ ] **B4. Viết `docs/g0/data-new-robot.md`**: cách thêm một robot, thông tin cần xin, bảng số của B3.
@@ -77,7 +77,7 @@ Chưa có story. Hiếu quyết việc nào đáng làm.
 - [ ] **E1. Một cảm biến khớp chết lẻ không bị phát hiện**, vì phép kiểm đứng hình xét cả nhóm khớp.
 - [ ] **E2. Nhãn thành công sai hay bị sót**: hai lỗi sót trong lần thử 39 lỗi đều thuộc loại này.
 - [ ] **E3. Dữ liệu khay chưa chạy qua các phép kiểm mới** của DA-56.
-- [ ] **E4. 7 khớp tay trái của G1 chưa có ngưỡng ở phép kiểm `joint_mapping`.**
+- [x] **E4. 7 khớp tay trái của G1 chưa có ngưỡng ở phép kiểm `joint_mapping`.** Có từ lần hiệu chỉnh 2/1/2027, vì các task mới dùng cả tay trái.
 - [ ] **E5. `configs/data/qa.yaml` của G1 chưa khai nguồn `robot_teleop`.** Cần trước khi nhận teleop G1 thật.
 
 ## F. Dọn kho mã

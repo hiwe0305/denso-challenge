@@ -11,8 +11,15 @@ lane (03 section 7.3; no MuJoCo):
                       divided by 180 / pi, or an action that moves `unit_ratio` times
                       more than its state. Only dims declared in rad: a lift in metres
                       has limits too and is never an angle
-    joint_mapping     a joint's action that does not follow its state: correlation
-                      under `mapping_correlation` (a sign flip turns it negative)
+    joint_mapping     a joint's action that its state does not follow: correlation under
+                      `mapping_correlation` at every lag of the state from 0 to `max_lag`
+                      frames (a sign flip turns it negative). Without the lag a good
+                      joint on a fast task reads as one that does not follow
+
+The last two look at a joint only when its action and its state both cover `min_move` of its
+range: what a joint at rest does is sensor noise and the controller's dead band (DA-56:
+thresholds without this rejected 372 of 487 clean psi-data episodes of other tasks). Each
+kind has the D-code of its cause in qa.yaml (design 10, 2/1/2027).
 
 A joint that jumps between two frames (D3) is not a replay issue: design 6.3 lists
 none for the kinematic mode, and QA's `action_jump` flags it.
@@ -30,6 +37,7 @@ robot's geometry, so it is left to the adapter and not checked here.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -115,29 +123,52 @@ def check_kinematic(
     return ReplayReport(episode_id=episode_id, mode="kinematic", issues=issues)
 
 
+def moving(frames: EpisodeFrames, joints: Sequence[Joint], min_move: float) -> list[Joint]:
+    """The joints whose action and state both cover more than `min_move` of their range."""
+    if not len(frames.action):
+        return []
+    return [
+        j for j in joints
+        if min(np.ptp(frames.action[:, j.action]), np.ptp(frames.states[:, j.state]))
+        > min_move * (j.high - j.low)
+    ]
+
+
+def lag_correlations(
+    frames: EpisodeFrames, joints: Sequence[Joint], lags: Sequence[int]
+) -> NDArray[np.float64]:
+    """(len(lags), len(joints)): correlation of each action with its state `lag` frames later;
+    -1 where either does not move in the rows that are left."""
+    rows = len(frames.action)
+    action = _columns(frames, joints, "action")
+    state = _columns(frames, joints, "states")
+    return np.array([
+        _correlation(action[max(0, -k):rows - max(0, k)], state[max(0, k):rows - max(0, -k)])
+        for k in lags
+    ])
+
+
 def correlations(
-    frames: EpisodeFrames, joints: list[Joint], min_std: float
+    frames: EpisodeFrames, joints: list[Joint], min_move: float, max_lag: int
 ) -> dict[str, float]:
-    """Correlation of each joint's action with its state, where both move by min_std."""
-    out: dict[str, float] = {}
-    for j in joints:
-        a = frames.action[:, j.action].astype(np.float64)
-        s = frames.states[:, j.state].astype(np.float64)
-        if a.std() > min_std and s.std() > min_std:
-            out[j.name] = float(np.corrcoef(a, s)[0, 1])
-    return out
+    """The best correlation of each moving joint's action with its state, 0 to `max_lag`
+    frames later, as far as half the episode leaves frames to compare."""
+    moved = moving(frames, joints, min_move)
+    if not moved:
+        return {}
+    lags = range(min(max_lag, len(frames.action) // 2) + 1)
+    best = lag_correlations(frames, moved, lags).max(axis=0)
+    return {j.name: float(r) for j, r in zip(moved, best, strict=True)}
 
 
 def spread_ratios(
-    frames: EpisodeFrames, joints: list[Joint], min_std: float
+    frames: EpisodeFrames, joints: list[Joint], min_move: float
 ) -> dict[str, float]:
-    """std(action) / std(state) of each joint whose state moves by min_std."""
-    out: dict[str, float] = {}
-    for j in joints:
-        s = float(frames.states[:, j.state].astype(np.float64).std())
-        if s > min_std:
-            out[j.name] = float(frames.action[:, j.action].astype(np.float64).std()) / s
-    return out
+    """std(action) / std(state) of each moving joint."""
+    moved = moving(frames, joints, min_move)
+    action = _columns(frames, moved, "action").std(axis=0)
+    state = _columns(frames, moved, "states").std(axis=0)
+    return {j.name: float(a / s) for j, a, s in zip(moved, action, state, strict=True)}
 
 
 def past_limits(frames: EpisodeFrames, joints: list[Joint], array: str) -> NDArray[np.float64]:
@@ -223,7 +254,7 @@ def _units(
             detail = f"{array} past 2 pi rad, inside the limits in degrees: {', '.join(names)}"
             issues.append(_issue("unit_deg_rad", frames, rows, detail))
     group = {j.name: j.group for j in angles}
-    ratios = spread_ratios(frames, angles, th.min_std)
+    ratios = spread_ratios(frames, angles, th.min_move)
     high = {n: r for n, r in ratios.items() if r > th.unit_ratio.get(group[n], math.inf)}
     if high:
         named = [f"{name} {r:.3g}x" for name, r in high.items()]
@@ -236,13 +267,13 @@ def _mapping(
     frames: EpisodeFrames, joints: list[Joint], th: ReplayThresholds
 ) -> list[ReplayIssue]:
     low = {}
-    for name, r in correlations(frames, joints, th.min_std).items():
+    for name, r in correlations(frames, joints, th.min_move, th.max_lag).items():
         if name in th.mapping_correlation and not r >= th.mapping_correlation[name]:
             low[name] = (r, th.mapping_correlation[name])
     if not low:
         return []
     named = [f"{name} {r:.3g} (min {floor:.3g})" for name, (r, floor) in low.items()]
-    detail = "action does not follow its state, correlation: " + ", ".join(named)
+    detail = "state does not follow its action, correlation: " + ", ".join(named)
     return [ReplayIssue(code="joint_mapping", frames=[], detail=detail)]
 
 
@@ -253,9 +284,20 @@ def _issue(
     return ReplayIssue(code=code, frames=[int(f) for f in picked], detail=detail)
 
 
-def _columns(frames: EpisodeFrames, joints: list[Joint], array: str) -> NDArray[np.float64]:
+def _columns(
+    frames: EpisodeFrames, joints: Sequence[Joint], array: str
+) -> NDArray[np.float64]:
     values = frames.action if array == "action" else frames.states
     return values[:, [j.column(array) for j in joints]].astype(np.float64)
+
+
+def _correlation(x: NDArray[np.float64], y: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Column by column; -1 where a column does not move in this window."""
+    x, y = x - x.mean(axis=0), y - y.mean(axis=0)
+    spread = np.sqrt((x * x).sum(axis=0) * (y * y).sum(axis=0))
+    r: NDArray[np.float64] = np.divide(
+        (x * y).sum(axis=0), spread, out=np.full(x.shape[1], -1.0), where=spread > 1e-12)
+    return r
 
 
 def _past(x: NDArray[np.float64], joints: list[Joint]) -> NDArray[np.float64]:

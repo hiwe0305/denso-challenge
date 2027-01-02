@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -73,7 +74,7 @@ def test_action_in_degrees_is_a_unit_and_a_limit_issue() -> None:
 def test_small_joint_in_degrees_is_caught_by_its_spread() -> None:
     # A joint that stays under 2 pi in degrees: only std(action)/std(state) shows it.
     frames = clean_frames(0)
-    small = 0.02 * np.sin(np.arange(200) / 20)
+    small = 0.04 * np.sin(np.arange(200) / 20)
     states = frames.states.copy()
     states[:, ARM] = 1.0 + small
     frames = dataclasses.replace(frames, states=states)
@@ -94,6 +95,51 @@ def test_action_sign_flip_breaks_the_joint_mapping() -> None:
     )
     assert [i.code for i in report.issues] == ["joint_mapping"]
     assert "right_elbow_joint" in report.issues[0].detail and report.issues[0].frames == []
+
+
+def moved_by(share: float, lead: int, sign: float = 1.0) -> EpisodeFrames:
+    """The elbow covers `share` of its range twice a second; its action leads by `lead`."""
+    frames, dim = clean_frames(0), LAYOUT.dimensions[ARM]
+    assert dim.limit_low is not None and dim.limit_high is not None
+    wave = 0.5 * share * (dim.limit_high - dim.limit_low) * np.sin(
+        2 * math.pi * 2.0 * np.arange(200 + lead) / FPS)
+    states = frames.states.copy()
+    states[:, ARM] = 1.0 + wave[:200]
+    return with_action(
+        dataclasses.replace(frames, states=states), ARM, 1.0 + sign * wave[lead:])
+
+
+def test_a_late_state_still_follows_its_action() -> None:
+    """At 2 Hz a state 10 frames late is 144 degrees behind: side by side they disagree."""
+    frames = moved_by(0.3, lead=10)
+    assert np.corrcoef(frames.action[:, ARM], frames.states[:, ARM])[0, 1] < -0.5
+    assert check(frames) == {}
+
+
+def test_a_state_ahead_of_its_action_does_not_follow_it() -> None:
+    frames = moved_by(0.3, lead=10)
+    swapped = with_action(
+        dataclasses.replace(frames, states=np.where(
+            np.arange(32) == ARM, frames.action[:, :32], frames.states)),
+        ARM, frames.states[:, ARM])
+    th = dataclasses.replace(loose_thresholds(), max_lag=5)
+    report = check_kinematic(swapped, LAYOUT, th, episode_id="e", fps=FPS)
+    assert [i.code for i in report.issues] == ["joint_mapping"]
+
+
+@pytest.mark.parametrize(("share", "found"), [(0.019, {}), (0.03, {"joint_mapping": []})])
+def test_a_joint_that_hardly_moves_is_not_judged(share: float, found: dict[str, Any]) -> None:
+    """Its action against its state is noise and a controller's dead band, not a mapping."""
+    frames = moved_by(share, lead=0, sign=-1.0)
+    th = dataclasses.replace(loose_thresholds(), max_lag=2)
+    report = check_kinematic(frames, LAYOUT, th, episode_id="e", fps=FPS)
+    assert {i.code: i.frames for i in report.issues} == found
+
+
+def test_a_still_joint_has_no_unit_either() -> None:
+    frames = moved_by(0.01, lead=0)
+    loud = with_action(frames, ARM, 1.0 + 20 * (frames.action[:, ARM] - 1.0))
+    assert check(loud) == {}
 
 
 def test_a_joint_jump_is_left_to_qa() -> None:

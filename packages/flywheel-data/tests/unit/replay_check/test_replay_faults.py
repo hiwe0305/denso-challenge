@@ -145,7 +145,8 @@ def test_qa_rejects_the_faults_and_passes_the_clean(pipeline: dict[str, Any]) ->
         report = by_id[ids[CLEAN + k]]
         assert report["decision"] == "reject"
         failed = {c["name"] for c in report["checks"] if not c["passed"]}
-        assert "replay_kinematic" in failed
+        assert {n for n in failed if n.startswith("replay_kinematic")} == {
+            f"replay_kinematic.{code}" for code in issues(out, ids[CLEAN + k], "kinematic")}
 
 
 def test_reports_refuse_a_used_directory(pipeline: dict[str, Any]) -> None:

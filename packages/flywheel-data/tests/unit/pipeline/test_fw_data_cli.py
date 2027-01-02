@@ -111,3 +111,17 @@ def test_calibrate_prints_the_thresholds_block(store: Path, mp4: Callable[..., N
     work = Path(output.split("work: ")[1].split()[0])
     printed = run("qa", str(work), *CONFIG, "--calibrate")
     assert "    arm: 0.01" in printed and not (work / "qa").exists()
+
+
+def test_calibrate_measures_over_every_work_dir_it_is_given(
+    store: Path, mp4: Callable[..., None]
+) -> None:
+    works = []
+    for name, lengths in (("a", [20, 21]), ("b", [22])):
+        output = run("ingest", str(psi_like(store / name, mp4, lengths)), "--source-detail",
+                     "psi_data", "--license", "unknown", "--data-class", "public")
+        works.append(output.split("work: ")[1].split()[0])
+    printed = run("qa", works[0], *CONFIG, "--calibrate", "--also", works[1])
+    assert "over 3 episodes" in printed
+    refused = runner.invoke(app, ["qa", works[0], *CONFIG, "--also", works[1]])
+    assert refused.exit_code == 2 and "--calibrate" in refused.output
