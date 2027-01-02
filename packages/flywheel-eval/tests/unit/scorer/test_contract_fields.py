@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pyarrow as pa  # type: ignore[import-untyped]
 import pytest
-from conftest import NaiveTask, TwoTableTask
 from flywheel.contracts import ScorerParams, StageEvaluation, TaskDefinition
 from flywheel.eval.api import SCORER_CONFIG_DIR, score_trace
 from flywheel.eval.scorer.artifact import build_record
 from flywheel.eval.scorer.status import ScorerError, StepScore
+from helpers_two_table import NaiveTask, TwoTableTask
 
 MakeRows = Callable[..., list[dict[str, object]]]
 CONFIG = SCORER_CONFIG_DIR / "two-table.yaml"

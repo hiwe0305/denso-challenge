@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from conftest import write_mp4
 from flywheel.console.index import egocentric
 from flywheel.console.paths import ConsolePaths
+from helpers_console import write_mp4
 
 
 def test_ego_poster_only_from_deid(fw: ConsolePaths, work: Path, tmp_path: Path) -> None:

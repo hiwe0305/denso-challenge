@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from datetime import timezone
 
-from conftest import CLEAN, INJECTED, T0
 from flywheel.contracts.agentqa import AgentReview, FindingDecision
 from flywheel.contracts.artifacts import Defect, DefectManifest
 from flywheel.eval.agentqa.bench.detections import Detection, LayerRun
 from flywheel.eval.agentqa.bench.layers import agent_quality, split_by_layer
 from flywheel.eval.agentqa.bench.score import score_group
 from flywheel.eval.agentqa.bench.session import CopyResult, GroupResult
+from helpers_bench import CLEAN, INJECTED, T0
 
 UNITS = tuple(f"e{i}" for i in range(6))
 DEFECTS = [

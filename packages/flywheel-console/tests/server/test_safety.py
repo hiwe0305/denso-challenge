@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import make_lerobot
 from flywheel.console.chat import providers
 from flywheel.console.paths import ConsolePaths
 from flywheel.console.server import app, kinds, runner, withhold
+from helpers_console import make_lerobot
 from test_app import Srv
 from test_lane_kinds import STORE_CARD
 

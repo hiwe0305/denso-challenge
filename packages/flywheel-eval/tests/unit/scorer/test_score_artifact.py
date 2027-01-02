@@ -7,12 +7,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import TwoTableTask
 from flywheel.contracts import StageSpec, TaskDefinition
 from flywheel.contracts.entities import Score
 from flywheel.eval.api import SCORER_CONFIG_DIR, score_record, score_trace, store_score
 from flywheel.eval.scorer.artifact import STORE_RECORDS, build_record
 from flywheel.eval.scorer.status import ScorerError
+from helpers_two_table import TwoTableTask
 
 MakeRows = Callable[..., list[dict[str, object]]]
 CONFIG = SCORER_CONFIG_DIR / "two-table.yaml"

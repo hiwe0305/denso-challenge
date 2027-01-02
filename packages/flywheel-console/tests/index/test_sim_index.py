@@ -7,9 +7,9 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-from conftest import write_mp4
 from flywheel.console.index import sim
 from flywheel.console.paths import ConsolePaths
+from helpers_console import write_mp4
 
 ROOT = "C70_R1/G1WholebodyTrayTransferTeleop-v0"
 TELE = "G1WholebodyLocomotionPickBetweenTablesTeleop-v0"

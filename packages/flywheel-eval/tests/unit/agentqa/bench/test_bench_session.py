@@ -7,7 +7,6 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from conftest import CLEAN, INJECTED, T0, QAWork, Report, Seal
 from flywheel.contracts.artifacts import Defect
 from flywheel.eval.agentqa.bench import (
     AnswerKeyError,
@@ -20,6 +19,7 @@ from flywheel.eval.agentqa.bench import (
 )
 from flywheel.eval.agentqa.bench import session as session_module
 from flywheel.eval.agentqa.bench.detections import resolve_target
+from helpers_bench import CLEAN, INJECTED, T0, QAWork, Report, Seal
 
 NAN = Defect(target_ref="episode_000001", code="D1", parameters={"kind": "nan_values"})
 
