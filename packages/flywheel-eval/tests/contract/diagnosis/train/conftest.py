@@ -16,9 +16,8 @@ from typing import Any
 
 import pytest
 from flywheel.contracts.training import TrainingMetric
+from helpers_diag_train import record
 
-CONFIGS = Path(__file__).resolve().parents[6] / "configs" / "eval" / "diagnosis"
-TRAIN_YAML = CONFIGS / "train.yaml"
 PROBE_SHA = "b" * 64
 
 JobWriter = Callable[..., Path]
@@ -45,24 +44,6 @@ def write_job(tmp_path: Path) -> JobWriter:
         return directory
 
     return build
-
-
-def record(**overrides: Any) -> dict[str, Any]:
-    base: dict[str, Any] = {
-        "run_plan_id": "rp_example",
-        "job_id": "job_example",
-        "checkpoint_id": "ckpt_example",
-        "release_id": "rel_example",
-        "attempt": 0,
-        "step": 0,
-        "epoch": 0,
-        "split": "train",
-        "loss": 1.0,
-        "lr": 1e-3,
-        "vlm_frozen": True,
-        "wall_time_s": 1.0,
-    }
-    return base | overrides
 
 
 def _write(path: Path, payload: dict[str, Any]) -> None:

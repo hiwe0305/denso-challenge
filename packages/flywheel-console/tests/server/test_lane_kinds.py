@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import make_lerobot
 from flywheel.console.paths import ConsolePaths, set_active
 from flywheel.console.server import app, kinds, runner
+from helpers_console import make_lerobot
 from test_app import Srv
 
 REPO = Path(__file__).resolve().parents[4]

@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from conftest import CLEAN, INJECTED, T0
 from flywheel.contracts.artifacts import Defect, DefectManifest
 from flywheel.eval.agentqa.bench.detections import Detection, Layer, LayerRun
 from flywheel.eval.agentqa.bench.score import score_group
 from flywheel.eval.agentqa.bench.session import CopyResult, GroupResult
+from helpers_bench import CLEAN, INJECTED, T0
 
 UNITS = tuple(f"e{i}" for i in range(10))
 

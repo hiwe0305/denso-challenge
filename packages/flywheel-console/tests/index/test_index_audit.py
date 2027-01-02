@@ -16,9 +16,9 @@ import tarfile
 from pathlib import Path
 from typing import Any
 
-from conftest import write_mp4
 from flywheel.console.index import catalog, cited, hidden, jig, sim, story, tasks
 from flywheel.console.paths import ConsolePaths
+from helpers_console import write_mp4
 
 REPO = Path(__file__).resolve().parents[4]
 FIX = Path(__file__).parent / "fixtures" / "jig"

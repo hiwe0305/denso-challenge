@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from conftest import make_lerobot
 from flywheel.console.index import robot
 from flywheel.console.paths import ConsolePaths
+from helpers_console import make_lerobot
 
 V5_KEYS = ["i", "n", "s", "lv", "seed", "part", "cut", "ok", "dist", "r", "gap", "light", "out"]
 

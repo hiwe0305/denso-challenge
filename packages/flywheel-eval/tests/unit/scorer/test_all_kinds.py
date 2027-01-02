@@ -21,10 +21,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import NaiveTask
 from flywheel.contracts import TaskDefinition
 from flywheel.eval.api import SCORER_CONFIG_DIR, score_trace
 from flywheel.eval.scorer.score import EpisodeScore
+from helpers_two_table import NaiveTask
 
 MakeRows = Callable[..., list[dict[str, object]]]
 CONFIG = SCORER_CONFIG_DIR / "two-table.yaml"

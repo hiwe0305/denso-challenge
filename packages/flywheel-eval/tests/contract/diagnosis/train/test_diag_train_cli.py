@@ -16,9 +16,9 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from conftest import TRAIN_YAML, record
 from flywheel.contracts.training import TrainDiagnosis
 from flywheel.eval.cli import app, use_utf8
+from helpers_diag_train import TRAIN_YAML, record
 from typer.testing import CliRunner
 
 # Typer draws its help with rich, which styles and wraps to the terminal width.

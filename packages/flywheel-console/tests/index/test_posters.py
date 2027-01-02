@@ -5,8 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from conftest import FRAMES, H, W, write_mp4
 from flywheel.console.index.posters import poster_jpeg, strip_jpeg, write_posters
+from helpers_console import FRAMES, H, W, write_mp4
 
 
 def _decode(b: bytes) -> tuple[int, int]:

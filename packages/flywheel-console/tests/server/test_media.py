@@ -6,9 +6,9 @@ from pathlib import Path
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 import pytest
-from conftest import write_mp4
 from flywheel.console.paths import ConsolePaths, set_active
 from flywheel.console.server import media, runner
+from helpers_console import write_mp4
 
 ROWS = [{"id": "S70", "lerobot": "cut/S70"}, {"id": "vwr", "ego_viewer": "viewer"}]
 

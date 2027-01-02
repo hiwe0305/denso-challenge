@@ -14,9 +14,9 @@ import cv2
 import numpy as np
 import pytest
 import yaml
-from conftest import H, W, write_mp4
 from flywheel.console.paths import ConsolePaths
 from flywheel.console.server import app, media
+from helpers_console import H, W, write_mp4
 
 ROWS = [
     {"id": "S70", "lerobot": "cut/S70"},

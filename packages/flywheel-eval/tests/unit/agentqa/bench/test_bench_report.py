@@ -8,11 +8,11 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import CLEAN, INJECTED, QAWork, Report, Seal
 from flywheel.contracts.agentqa import AgentModel, AgentReview, FindingDecision
 from flywheel.contracts.artifacts import Defect
 from flywheel.eval.agentqa.bench.report import BENCH_VERSION, ModelUse, model_uses
 from flywheel.eval.agentqa.bench.run import main, run_bench
+from helpers_bench import CLEAN, INJECTED, QAWork, Report, Seal
 
 REASON = "finite_values (D3): NaN or Inf values = 4 > 0"
 
