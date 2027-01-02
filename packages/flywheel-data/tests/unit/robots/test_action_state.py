@@ -50,10 +50,10 @@ def with_states(frames: EpisodeFrames, states: np.ndarray) -> EpisodeFrames:
     return dataclasses.replace(frames, states=states)
 
 
-def hold(frames: EpisodeFrames, name: str, start: int, count: int) -> EpisodeFrames:
+def hold(frames: EpisodeFrames, group: str, start: int, count: int) -> EpisodeFrames:
     states = frames.states.copy()
-    column = STATE.index(name)
-    states[start:start + count, column] = states[start, column]
+    columns = [j.state for j in JOINTS if j.group == group]
+    states[start:start + count, columns] = states[start, columns]
     return with_states(frames, states)
 
 
@@ -70,12 +70,30 @@ def test_clean_episodes_pass_both_checks(judge, index: int) -> None:  # type: ig
     assert not {n for n in failed(report) if n.startswith(("state_frozen", "action_state_lag"))}
 
 
-@pytest.mark.parametrize("name", ["arm_elbow", "lift", "hand_index"])
-def test_one_dead_encoder_is_found_and_named(judge, name: str) -> None:  # type: ignore[no-untyped-def]
-    report = judge(hold(toy_frames(0), name, 40, FPS))
+@pytest.mark.parametrize("group", ["arm", "lift", "hand"])
+def test_a_dead_group_is_found_and_named(judge, group: str) -> None:  # type: ignore[no-untyped-def]
+    report = judge(hold(toy_frames(0), group, 40, FPS))
     assert "state_frozen" in failed(report)
-    assert any("(D2)" in r and name in r for r in report.reasons)
+    assert any("(D2)" in r and f"({group})" in r for r in report.reasons)
     assert report.decision in ("quarantine", "reject")
+
+
+def test_a_finger_stopped_by_the_part_is_a_grasp(judge) -> None:  # type: ignore[no-untyped-def]
+    """Its encoder repeats one count while the action closes on; the other fingers move."""
+    frames = toy_frames(0)
+    states = frames.states.copy()
+    states[40:136, STATE.index("hand_index")] = np.float32(0.8)
+    assert "state_frozen" not in failed(judge(with_states(frames, states)))
+
+
+def test_a_group_is_frozen_only_while_all_its_joints_stand() -> None:
+    frames = toy_frames(0)
+    states = frames.states.copy()
+    hand = [j for j in JOINTS if j.group == "hand"]
+    for late_by, j in enumerate(hand):  # all stand from row 45 to row 69
+        states[40 + late_by:70, j.state] = states[40 + late_by, j.state]
+    steps, group = longest_freeze(with_states(frames, states), JOINTS, 0.0)
+    assert (steps, group) == (23, "hand")  # counted from the first step the action leaves
 
 
 def test_a_joint_at_rest_is_not_frozen() -> None:
@@ -83,22 +101,23 @@ def test_a_joint_at_rest_is_not_frozen() -> None:
     frames = toy_frames(0)
     action = frames.action.copy()
     action[40:70] = action[40]
-    still = dataclasses.replace(hold(frames, "arm_elbow", 40, 30), action=action)
+    still = dataclasses.replace(hold(frames, "arm", 40, 30), action=action)
     assert longest_freeze(still, JOINTS, 0.01)[0] == 0
 
 
 def test_a_rest_before_the_first_command_does_not_count() -> None:
     """A gripper at rest repeats its reading; told to close, it answers 4 frames later."""
-    frames, hand = toy_frames(0), ACTION.index("hand_index")
+    frames = toy_frames(0)
+    hand = [j.action for j in JOINTS if j.group == "hand"]
+    column = [j.state for j in JOINTS if j.group == "hand"]
     action, states = frames.action.copy(), frames.states.copy()
-    column = STATE.index("hand_index")
     action[:100, hand] = states[:104, column] = 0.1
-    action[100:, hand] = np.linspace(0.3, 1.0, 50)
+    action[100:, hand] = np.linspace(0.3, 1.0, 50)[:, None]
     states[104:, column] = action[100:146, hand]
     answered = dataclasses.replace(frames, action=action, states=states)
-    assert longest_freeze(answered, JOINTS, 0.01) == (3, "hand_index")
+    assert longest_freeze(answered, JOINTS, 0.01) == (3, "hand")
     states[104:, column] = 0.1  # it never answers
-    assert longest_freeze(with_states(answered, states), JOINTS, 0.01) == (49, "hand_index")
+    assert longest_freeze(with_states(answered, states), JOINTS, 0.01) == (49, "hand")
 
 
 @pytest.mark.parametrize("by", [3, 5])
@@ -136,6 +155,15 @@ def test_calibration_gives_the_middle_and_the_largest_distance() -> None:
     lag, tolerance = calibrate_lag(frames, JOINTS, ("lift", "arm", "hand", "other"), 15, 0.01, 0.9)
     assert lag == {"lift": LEAD + 1, "arm": LEAD + 1, "hand": LEAD + 1, "other": None}
     assert tolerance == {"lift": 1, "arm": 1, "hand": 1, "other": None}
+
+
+@pytest.mark.parametrize("length", [0, 1])
+def test_calibration_passes_over_an_episode_with_nothing_in_it(length: int) -> None:
+    empty = dataclasses.replace(toy_frames(0), action=toy_frames(0).action[:length],
+                                states=toy_frames(0).states[:length])
+    assert longest_freeze(empty, JOINTS, 0.01) == (0, "")
+    lag, _ = calibrate_lag([empty, toy_frames(0)], JOINTS, ("arm",), 15, 0.01, 0.9)
+    assert lag == {"arm": LEAD}
 
 
 def test_a_group_without_a_calibrated_lag_is_left_out(  # type: ignore[no-untyped-def]

@@ -1,10 +1,12 @@
 """Does the state keep up with the action? Two faults of a real recorder (DA-56 4.1, D2).
 
-A frozen state: an encoder or a driver repeats its last value while the joint is told to
+A frozen state: a driver repeats its last reading of a joint group while the group is told to
 move. A measured value that moves does not repeat to the last bit, so the run of exactly
-equal states is the sign; clean psi-data
-has one step of it at most. A joint at rest may repeat, so only what comes after its action
-has left counts.
+equal states is the sign. A group at rest may repeat, so only what comes after its action
+has left counts. Every joint of the group has to stand: one finger stopped by the part it
+grasps repeats its encoder count while the action closes on, and that is a good demo. So one
+dead encoder among moving joints is not found here, and a hand that stands still as a whole
+around a part is; the threshold has to come from clean demos with grasps in them.
 
 A late state: the state is stamped some frames after it was measured. Every controller
 follows its action with some delay, so the delay is compared with that of clean episodes of
@@ -27,22 +29,27 @@ from numpy.typing import NDArray
 def longest_freeze(
     frames: EpisodeFrames, joints: Sequence[Joint], min_move: float
 ) -> tuple[int, str]:
-    """The most steps in a row a joint's state repeats exactly after its action has left,
-    by more than `min_move` of the joint's range, the value it had when the state stopped;
-    and the joint. (0, "") without one. The rest before a command is not counted: there the
-    state has nothing to follow."""
-    worst, at = 0, ""
+    """The most steps in a row the states of a whole group repeat exactly after the action of
+    one of its joints has left, by more than `min_move` of the joint's range, the value it had
+    when they stopped; and the group. (0, "") without one. The rest before a command is not
+    counted: there the state has nothing to follow."""
+    groups: dict[str, list[Joint]] = {}
     for j in joints:
-        same = np.concatenate([[False], np.diff(frames.states[:, j.state]) == 0, [False]])
+        groups.setdefault(j.group, []).append(j)
+    worst, at = 0, ""
+    for group, members in groups.items():
+        states = frames.states[:, [j.state for j in members]]
+        commands = frames.action[:, [j.action for j in members]].astype(np.float64)
+        reach = min_move * np.array([j.high - j.low for j in members])
+        same = np.concatenate([[False], (np.diff(states, axis=0) == 0).all(axis=1), [False]])
         edges = np.flatnonzero(same[1:] != same[:-1])
         for start, stop in zip(edges[::2], edges[1::2], strict=True):  # rows start..stop equal
             if stop - start <= worst:
                 continue
-            action = frames.action[start:stop + 1, j.action].astype(np.float64)
-            left = np.abs(action - action[0]) > min_move * (j.high - j.low)
+            left = (np.abs(commands[start:stop + 1] - commands[start]) > reach).any(axis=1)
             steps = int(stop - start - left.argmax()) if left.any() else 0
             if steps > worst:
-                worst, at = steps, j.name
+                worst, at = steps, group
     return worst, at
 
 
@@ -61,12 +68,14 @@ def group_lags(
     lag, and a group of such joints is left out.
     """
     rows = len(frames.action)
+    if rows <= 2 * max_lag + 1:
+        return {}
     moved = [
         j for j in joints
         if min(np.ptp(frames.action[:, j.action]), np.ptp(frames.states[:, j.state]))
         > min_move * (j.high - j.low)
     ]
-    if not moved or rows <= 2 * max_lag + 1:
+    if not moved:
         return {}
     action = frames.action[:, [j.action for j in moved]].astype(np.float64)
     state = frames.states[:, [j.state for j in moved]].astype(np.float64)

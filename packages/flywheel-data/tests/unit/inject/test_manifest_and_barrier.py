@@ -168,6 +168,17 @@ def test_duplicate_copies_a_clean_episode_and_keeps_the_original() -> None:
     assert [ep.episode_id for ep in injected] == [ep.episode_id for ep in episodes]
 
 
+@pytest.mark.parametrize("seed", range(12))
+def test_a_duplicate_stands_after_its_original(seed: int) -> None:
+    """QA keeps the first of two equal episodes, so the later one must be the answer."""
+    episodes = _make_episodes(99)
+    at = {ep.episode_id: i for i, ep in enumerate(episodes)}
+    _, manifest = create_defect_dataset(episodes, config=InjectConfig(seed=seed))
+    dups = [d for d in manifest.defects if d.parameters["kind"] == "duplicate_episode"]
+    assert len(dups) == 3
+    assert all(at[str(d.parameters["original_id"])] < at[d.target_ref] for d in dups)
+
+
 def test_too_few_episodes_is_rejected() -> None:
     with pytest.raises(ValueError, match="needs more than 39 episodes"):
         create_defect_dataset(_make_episodes(39))

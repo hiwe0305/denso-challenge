@@ -86,10 +86,14 @@ def create_defect_dataset(
                 if kind == "duplicate_episode":
                     # The slot becomes a copy of an untouched episode, so the set keeps its
                     # size and the original stays unmarked; only the copy counts as injected.
+                    # The original stands before the slot: of two equal episodes QA keeps the
+                    # first, so an earlier slot would make the original the one it rejects.
                     free = [
                         i
                         for i in order
-                        if i not in taken and content(cloned_episodes[i]) != content(before)
+                        if i < idx
+                        and i not in taken
+                        and content(cloned_episodes[i]) != content(before)
                     ]
                     if not free:
                         raise NotApplicable("duplicate_episode: no untouched source left")
