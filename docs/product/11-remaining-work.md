@@ -8,7 +8,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 | Core | Story | Tình trạng | Đang chờ |
 |---|---|---|---|
-| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6; đang làm nhiệm vụ 5 | Claude chạy thử bộ chấm trên tập chỉnh, rồi khóa ngưỡng |
+| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6; đang làm nhiệm vụ 5 | Claude chấm một lần trên tập chấm |
 | 1 · Dữ liệu và QA | [DA-59](stories/DA-59-gan-nhan-buoc-egocentric.md) | Mã xong, chưa có số đo | Người gán đáp án, GPU |
 | 1 · Dữ liệu và QA | [DA-60](stories/DA-60-buoc-teleop-va-synthetic.md) | Chưa bắt đầu | DA-56 xong |
 | 2 · FluxVLA | [DA-57](stories/DA-57-adapter-fluxvla-smolvla.md) | Story nháp | Hiếu duyệt story |
@@ -30,7 +30,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 - [x] **B1. Chia tập chỉnh và tập chấm**, khác episode và khác seed cấy. Chỉnh: 680 episode (487 của mười task mới, 99 hai bàn, 94 HugContainer). Chấm: 494 episode, chưa mở, sẽ bỏ các bản trùng. Luật ở [qa-split.yaml](../../configs/data/qa-split.yaml).
 - [x] **B2a. Sửa phát lại động học** theo ba điểm Hiếu chốt 2/1/2027: bù độ trễ, bỏ khớp gần như đứng yên, mã lỗi theo nguyên nhân. Hai bàn: chỉ episode 80 và 84 đổi, `flag` sang `pass`. HugContainer: 92 `reject` trước đây, nay cả 94 `pass`.
-- [ ] **B2. Chỉnh ngưỡng trên tập chỉnh rồi khóa.** Xong khi file ngưỡng đã commit, trước khi mở tập chấm.
+- [x] **B2. Chỉnh ngưỡng trên tập chỉnh rồi khóa.** Khóa 2/1/2027: `qa-2@0a7a3aa6e59b`, `replay-2@090c51d4e921`.
 - [ ] **B3. Chấm một lần trên tập chấm.** Mục tiêu: precision gộp ≥ 0,90 và recall gộp ≥ 0,80 trên 13 loại lỗi, ít nhất 20 episode mỗi loại. Không đạt thì ghi số thật và để AC 8 mở.
 - [ ] **B4. Viết `docs/g0/data-new-robot.md`**: cách thêm một robot, thông tin cần xin, bảng số của B3.
 
