@@ -87,7 +87,8 @@ def ingest(
     run_plan_id: RunPlan = None,
 ) -> None:
     """Register a dataset as a source and write its Episodes (tier 1)."""
-    frames = _total_frames(dataset)
+    with _refusals():  # the first look at a dataset: another LeRobot version, a wrong path
+        frames = _total_frames(dataset)
     with _refusals(), _job("ingest", frames, run_plan_id) as job:
         robot = load_embodiment(layout) if layout else None
         source = register_source(dataset, source_detail, license, data_class, robot=robot)  # type: ignore[arg-type]

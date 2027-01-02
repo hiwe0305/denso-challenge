@@ -64,6 +64,14 @@ def test_ingest_without_a_data_class_writes_nothing(dataset: Path, store: Path) 
     assert not (store / "pipeline").exists()
 
 
+def test_a_dataset_ingest_cannot_read_is_refused_in_one_line(dataset: Path, store: Path) -> None:
+    args = [*TELEOP, "--data-class", "internal", "--layout", TOY_YAML]
+    info = dataset / "meta" / "info.json"
+    info.write_text(info.read_text().replace('"v2.1"', '"v3.0"'))
+    assert "codebase_version 'v3.0', expected 'v2.1'" in run("ingest", dataset, *args, code=2)
+    assert "no LeRobot info.json" in run("ingest", store / "typo", *args, code=2)
+
+
 def test_the_four_commands_on_another_robot(dataset: Path, store: Path) -> None:
     output = run("ingest", dataset, *TELEOP, "--data-class", "internal", "--layout", TOY_YAML)
     work = Path(output.split("work: ")[1].split()[0])
