@@ -8,7 +8,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 | Core | Story | Tình trạng | Đang chờ |
 |---|---|---|---|
-| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6; đang làm nhiệm vụ 5 | Claude chấm một lần trên tập chấm |
+| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–5 trên 6; AC 8 đạt | PR của nhiệm vụ 5, rồi viết tài liệu (B4) |
 | 1 · Dữ liệu và QA | [DA-59](stories/DA-59-gan-nhan-buoc-egocentric.md) | Mã xong, chưa có số đo | Người gán đáp án, GPU |
 | 1 · Dữ liệu và QA | [DA-60](stories/DA-60-buoc-teleop-va-synthetic.md) | Chưa bắt đầu | DA-56 xong |
 | 2 · FluxVLA | [DA-57](stories/DA-57-adapter-fluxvla-smolvla.md) | Story nháp | Hiếu duyệt story |
@@ -31,8 +31,8 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 - [x] **B1. Chia tập chỉnh và tập chấm**, khác episode và khác seed cấy. Chỉnh: 680 episode (487 của mười task mới, 99 hai bàn, 94 HugContainer). Chấm: 494 episode, chưa mở, sẽ bỏ các bản trùng. Luật ở [qa-split.yaml](../../configs/data/qa-split.yaml).
 - [x] **B2a. Sửa phát lại động học** theo ba điểm Hiếu chốt 2/1/2027: bù độ trễ, bỏ khớp gần như đứng yên, mã lỗi theo nguyên nhân. Hai bàn: chỉ episode 80 và 84 đổi, `flag` sang `pass`. HugContainer: 92 `reject` trước đây, nay cả 94 `pass`.
 - [x] **B2. Chỉnh ngưỡng trên tập chỉnh rồi khóa.** Khóa 2/1/2027: `qa-2@0a7a3aa6e59b`, `replay-2@090c51d4e921`.
-- [ ] **B3. Chấm một lần trên tập chấm.** Mục tiêu: precision gộp ≥ 0,90 và recall gộp ≥ 0,80 trên 13 loại lỗi, ít nhất 20 episode mỗi loại. Không đạt thì ghi số thật và để AC 8 mở.
-- [ ] **B4. Viết `docs/g0/data-new-robot.md`**: cách thêm một robot, thông tin cần xin, bảng số của B3.
+- [x] **B3. Chấm một lần trên tập chấm.** Đạt 2/1/2027: recall gộp 0,874 (mốc 0,80), precision gộp 0,909 (mốc 0,90), 28 lỗi mỗi loại, báo nhầm 41/458 episode sạch. Chi tiết và giới hạn ở [data-new-robot.md](../g0/data-new-robot.md).
+- [ ] **B4. Viết `docs/g0/data-new-robot.md`**: cách thêm một robot, thông tin cần xin. Bảng số của B3 đã có trong file.
 
 ### DA-59 · Gán câu lệnh cho từng bước egocentric
 
@@ -75,10 +75,13 @@ Bắt đầu sau A7, làm ở phiên riêng. Không chờ dữ liệu robot th�
 Chưa có story. Hiếu quyết việc nào đáng làm.
 
 - [ ] **E1. Một cảm biến khớp chết lẻ không bị phát hiện**, vì phép kiểm đứng hình xét cả nhóm khớp.
-- [ ] **E2. Nhãn thành công sai hay bị sót**: hai lỗi sót trong lần thử 39 lỗi đều thuộc loại này.
+- [ ] **E2. Nhãn thành công sai không bị phát hiện**: 0/28 trên tập chấm. Cần phát lại động lực học hoặc người xem.
 - [ ] **E3. Dữ liệu khay chưa chạy qua các phép kiểm mới** của DA-56.
 - [x] **E4. 7 khớp tay trái của G1 chưa có ngưỡng ở phép kiểm `joint_mapping`.** Có từ lần hiệu chỉnh 2/1/2027, vì các task mới dùng cả tay trái.
 - [ ] **E5. `configs/data/qa.yaml` của G1 chưa khai nguồn `robot_teleop`.** Cần trước khi nhận teleop G1 thật.
+- [ ] **E6. Episode bị cắt ngắn dễ bị loại nhầm.** Trong lần thử trên tập chỉnh, cắt đôi episode làm 11/28 episode bị báo `joint_mapping`. Cần xem lại trước khi nhận dữ liệu gồm nhiều đoạn ngắn.
+- [ ] **E7. Ngưỡng nhảy khớp của cánh tay nay khá rộng**: 0,413 rad mỗi khung, trước là 0,087. Spec mục 4.4 đặt ở p99,9 nên hai episode lạ trong 680 quyết định con số này. Siết lại thì phải đổi spec và chấm lại trên tập khác.
+- [ ] **E8. Đảo dấu action còn sót 10/28**, gồm 3 lỗi ở chiều cao và lệnh đế, nơi không có khớp để so.
 
 ## F. Dọn kho mã
 
