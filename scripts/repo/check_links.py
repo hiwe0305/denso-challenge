@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 SKIP_DIRS = {".git", ".venv", "node_modules", "dist", "papers", ".remember", ".agents", ".codex"}
 LINK = re.compile(r"\]\(([^)\s]+)\)")
+PLACEHOLDER = re.compile(r"<[a-z]+(_[a-z]+)+>")  # a blank to fill in, such as <video_left> in a prompt template
 
 
 def iter_markdown(root: Path):
@@ -19,7 +20,9 @@ def main() -> int:
     broken = []
     for md in iter_markdown(ROOT):
         for match in LINK.finditer(md.read_text(encoding="utf-8")):
-            target = match.group(1).split("#", 1)[0]
+            if PLACEHOLDER.fullmatch(match.group(1)):
+                continue
+            target = match.group(1).strip("<>").split("#", 1)[0]
             if not target or target.startswith(("http://", "https://", "mailto:")):
                 continue
             if not (md.parent / target).exists():
