@@ -1,0 +1,32 @@
+# Which psi-data episodes set the QA thresholds and which score them (DA-56 AC 8).
+#
+# The rule was written on 2/1/2027 before any frame of the ten tasks below was opened, and
+# confirmed by Hiếu the same day. The scoring half is opened once, after the thresholds are
+# committed; no threshold changes after that.
+version: qa-split-1
+repo: USC-PSI-Lab/psi-data
+revision: e78fb93cc28912a3031a10b8656d32d7f0a2b867
+# Seen before the rule was written (thresholds tuned or results read on them): tuning only.
+tuning_only:
+  - G1WholebodyLocomotionPickBetweenTablesTeleop-v0
+  - G1WholebodyPickAndPlaceAndHugContainerTeleop-v0
+# Order the episodes of a task by sha256("<task>/<episode_index>"), hex. The first half,
+# rounded down, is tuning; the rest is scoring.
+order: sha256("<task>/<episode_index>")
+# The authors' data holds episodes whose states and action equal another's to the last bit.
+# A scoring episode goes when its twin is in the tuning half, or earlier in the scoring one.
+drop_twins: true
+# Three episodes of each of the 13 kinds per task, 30 of a kind in all; the seed of
+# configs/data/inject.yaml is replaced by the one of the task, the rest of it stays.
+episodes_per_kind: 3
+tasks:  # sha256 of simple/<task>.zip; inject_seed of the scoring half
+  G1WholebodyBendHandoverTeleop-v0: {sha256: a630c8475899a9b369666fc58a4543dc1e84667d858c13e9adb69b5667b63fed, inject_seed: 5601}
+  G1WholebodyBendPickAndPlaceTeleop-v0: {sha256: cbd7f323339bb7d5ac51ab4e06730a83d27e41462abfb620c603726e487ff320, inject_seed: 5602}
+  G1WholebodyBendPickTeleop-v0: {sha256: f14802cd95a387f70df2d7601d2f7b804570e431377980acfffee9e6160dce3c, inject_seed: 5603}
+  G1WholebodyCloseDoorTeleop-v0: {sha256: 7a996afd74a662004b2f8ebd0ce3fc6c2f7caea3968f6d90ff93c08248c12151, inject_seed: 5604}
+  G1WholebodyHandoverTeleop-v0: {sha256: da3bab5d0dc89b9878f08d3e827d75cdbb0a90259190ab050d41b0b121dd43da, inject_seed: 5605}
+  G1WholebodyOpenFaucetTeleop-v0: {sha256: 748f96c4c7c34478f542fca071a143ceea5b7dce038682c2a6c9c985ef53afe4, inject_seed: 5606}
+  G1WholebodyOpenOvenTeleop-v0: {sha256: 33a6478f8f1334105ee45b7024f36d52c2fb347f09380d7c13e5c9afa7e44b7c, inject_seed: 5607}
+  G1WholebodyOpenTrashCanTeleop-v0: {sha256: e03ad5933d689eb135555c93bd54cc8087c72a918c163ac9270eb3d36fab3e9b, inject_seed: 5608}
+  G1WholebodyPushOfficeChairTeleop-v0: {sha256: 735a8eea61bf7cdf070b6d4a9a7d274ef68f76f0f53a2acc3b27a1a448a24b9a, inject_seed: 5609}
+  G1WholebodyXMovePickTeleop-v0: {sha256: 4f91e23c34efa9b2743d2d554d3c4ca00db840e84c7f37f592f74eda92a0e85f, inject_seed: 5610}

@@ -114,6 +114,10 @@ Ba lỗi từng đề xuất, đo khi có phát lại động học: đồng h�
   - [x] 4.3 Kiểm câu lệnh theo danh sách của nguồn
   - [x] 4.4 Phát lại động học bắt buộc trong `fw data qa`
 - [ ] 5. Chỉnh ngưỡng trên tập chỉnh, khóa, chấm một lần trên tập chấm (AC 8)
+  - [x] 5.1 Luật chia tập chỉnh và tập chấm (`configs/data/qa-split.yaml`); mã lỗi của phát lại động học ở design mục 10
+  - [ ] 5.2 Phát lại động học: mã theo nguyên nhân, bù độ trễ, bỏ khớp gần như đứng yên
+  - [ ] 5.3 Hiệu chỉnh trên cả tập chỉnh rồi khóa ngưỡng; liệt kê episode hai bàn đổi quyết định
+  - [ ] 5.4 Chấm một lần trên tập chấm, ghi số thật
 - [ ] 6. Tài liệu và kiểm tra đủ (AC 11)
 
 ## Phạm vi file
@@ -127,6 +131,8 @@ Theo 07 mục 3.1. File story luôn được sửa.
 - `configs/embodiments/`
 - `configs/data/`
 - `docs/g0/data-new-robot.md`
+- `docs/product/11-remaining-work.md` (checklist, cập nhật theo từng commit)
+- `docs/superpowers/specs/2026-10-27-g1-psi0-demo-design.md` (chỉ mã lỗi của phát lại động học ở mục 10; Hiếu chốt 2/1/2027)
 
 Trong `packages/flywheel-data/`, không sửa `ingest/egocentric/`, `annotate/deid/`, `export/egodex.py` và `export/human1m/`.
 
@@ -143,6 +149,8 @@ Trong `packages/flywheel-data/`, không sửa `ingest/egocentric/`, `annotate/de
 2. Tên nguồn `robot_teleop` và năm giá trị của `unit`. PR hợp đồng làm theo đề xuất; chốt khi duyệt PR đó.
 3. Phạm vi phép kiểm: **đã chốt 31/12/2026**: bỏ `clock_drift`, giữ `state_frozen` và `action_state_lag`, thêm kiểm trùng và kiểm câu lệnh, bắt buộc phát lại động học.
 4. Mốc 0,90 và 0,80 là giả định trong kế hoạch, chưa có số đo nào đứng sau.
+5. Tập sạch: **đã chốt 2/1/2027**. Mười task teleop G1 khác của psi-data `e78fb93`, 981 episode, chia đôi từng task; tập hai bàn và HugContainer chỉ dùng để chỉnh. Luật ở `configs/data/qa-split.yaml`.
+6. Phát lại động học: **đã chốt 2/1/2027**. So action với state có bù độ trễ, bỏ qua khớp di chuyển dưới 2 % tầm của nó, không kiểm độ trễ của thân, và mang mã theo nguyên nhân (design mục 10).
 
 ## Ghi chú cho người làm
 
@@ -171,3 +179,4 @@ Trong `packages/flywheel-data/`, không sửa `ingest/egocentric/`, `annotate/de
 | 31/12/2026 | Tạo story | Hiếu (soạn với Claude) |
 | 31/12/2026 | Chốt người làm: Hiếu cùng Claude. Bắt đầu nhiệm vụ 2 | Hiếu |
 | 31/12/2026 | Đổi phạm vi theo số đo trên psi-data: bỏ `clock_drift`, thêm kiểm trùng episode và kiểm câu lệnh, bắt buộc phát lại động học trong `fw data qa`; AC 6, 7, 8 sửa, AC 10 mới (AC 10 cũ thành 11) | Hiếu (soạn với Claude) |
+| 2/1/2027 | Chốt tập sạch cho AC 8, ba điểm sửa phát lại động học và mã lỗi theo nguyên nhân; thêm design mục 10 và checklist vào phạm vi file; tách nhiệm vụ 5 | Hiếu (soạn với Claude) |

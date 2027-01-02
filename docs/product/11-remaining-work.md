@@ -8,7 +8,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 | Core | Story | Tình trạng | Đang chờ |
 |---|---|---|---|
-| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6 | Chốt tập sạch để chấm |
+| 1 · Dữ liệu và QA | [DA-56](stories/DA-56-pipeline-nhieu-robot-va-loi-du-lieu-that.md) | Xong nhiệm vụ 1–4 trên 6; đang làm nhiệm vụ 5 | Claude sửa phép kiểm, rồi khóa ngưỡng |
 | 1 · Dữ liệu và QA | [DA-59](stories/DA-59-gan-nhan-buoc-egocentric.md) | Mã xong, chưa có số đo | Người gán đáp án, GPU |
 | 1 · Dữ liệu và QA | [DA-60](stories/DA-60-buoc-teleop-va-synthetic.md) | Chưa bắt đầu | DA-56 xong |
 | 2 · FluxVLA | [DA-57](stories/DA-57-adapter-fluxvla-smolvla.md) | Story nháp | Hiếu duyệt story |
@@ -16,7 +16,7 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 ## A. Việc chỉ Hiếu làm được
 
-- [ ] **A1. Chốt tập sạch để chấm QA (DA-56).** Claude đề xuất các phương án kèm số đo, Hiếu chọn. Mở khóa B1.
+- [x] **A1. Chốt tập sạch để chấm QA (DA-56).** Chốt 2/1/2027: mười task teleop G1 khác của psi-data, chia đôi từng task.
 - [ ] **A2. Chọn người gán thứ hai (DA-59).** Mở khóa A3.
 - [ ] **A3. Hai người gán độc lập 60 clip khay.** Bảng trống và hướng dẫn ở `fwdata/labels/gold/two_table/` trên máy trạm (`HOWTO.md`, `sheet-a.csv`, `sheet-b.csv`). Xong khi hai bảng đã điền đủ.
 - [ ] **A4. Sinh bảng 40 clip EgoDex trên laptop**, nơi có video gốc, rồi hai người gán như A3.
@@ -28,7 +28,8 @@ _Cập nhật: 2/1/2027. Người giữ: Hiếu, cùng Claude._
 
 ### DA-56 · Pipeline cho robot bất kỳ
 
-- [ ] **B1. Chia tập chỉnh và tập chấm**, khác episode và khác seed cấy. Cần ít nhất 100 episode sạch ở tập chấm. Tập hai bàn có 99 episode; HugContainer có 94 nhưng ngưỡng động học hiện tại loại 92, nên chưa dùng thẳng được.
+- [x] **B1. Chia tập chỉnh và tập chấm**, khác episode và khác seed cấy. Chỉnh: 680 episode (487 của mười task mới, 99 hai bàn, 94 HugContainer). Chấm: 494 episode, chưa mở, sẽ bỏ các bản trùng. Luật ở [qa-split.yaml](../../configs/data/qa-split.yaml).
+- [ ] **B2a. Sửa phát lại động học** theo ba điểm Hiếu chốt 2/1/2027: bù độ trễ, bỏ khớp gần như đứng yên, mã lỗi theo nguyên nhân.
 - [ ] **B2. Chỉnh ngưỡng trên tập chỉnh rồi khóa.** Xong khi file ngưỡng đã commit, trước khi mở tập chấm.
 - [ ] **B3. Chấm một lần trên tập chấm.** Mục tiêu: precision gộp ≥ 0,90 và recall gộp ≥ 0,80 trên 13 loại lỗi, ít nhất 20 episode mỗi loại. Không đạt thì ghi số thật và để AC 8 mở.
 - [ ] **B4. Viết `docs/g0/data-new-robot.md`**: cách thêm một robot, thông tin cần xin, bảng số của B3.
