@@ -88,6 +88,7 @@ def iter_episodes(root: Path, robot: Embodiment | None = None) -> Iterator[Episo
     """Every episode of `meta/episodes.jsonl`, in episode_index order."""
     robot = robot or default_embodiment()
     info = read_info(root)
+    _check_names(info, root, robot)
     tasks = _read_tasks(root)
     cameras = _cameras(info)
     for row in _read_episode_rows(root):
@@ -316,6 +317,27 @@ def _vector(table: pa.Table, path: Path, name: str, width: int) -> NDArray[np.fl
         )
     values = _exact(column.flatten().to_numpy(zero_copy_only=False), np.float32, path, name)
     return values.reshape(-1, width)
+
+
+def _check_names(info: dict[str, Any], root: Path, robot: Embodiment) -> None:
+    """Refuse a robot file that puts a dim where the dataset says another one stands.
+
+    Names are optional in LeRobot, a list or {"motors": list}, and a recorder may use its
+    own; only a name both sides use, at two places, is proof that the file is wrong.
+    """
+    for column, layout in ((robot.states_column, robot.state), (robot.action_column, robot.action)):
+        declared = info.get("features", {}).get(column, {}).get("names")
+        if isinstance(declared, dict):
+            declared = next((v for v in declared.values() if isinstance(v, list)), None)
+        if layout is None or not isinstance(declared, list):
+            continue
+        at = {d.name: i for i, d in enumerate(layout.dimensions)}
+        for i, name in enumerate(declared):
+            if isinstance(name, str) and at.get(name, i) != i:
+                raise LeRobotFormatError(
+                    f"{root}/meta/info.json: {name} is column {i} of {column!r}, but column"
+                    f" {at[name]} in the file of {robot.embodiment_id}"
+                )
 
 
 def _states(table: pa.Table, path: Path, robot: Embodiment) -> NDArray[np.float32]:

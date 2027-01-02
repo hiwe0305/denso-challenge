@@ -89,8 +89,8 @@ def write_toy(
             "videos/chunk-{episode_chunk:03d}/{video_key}/episode_{episode_index:06d}.mp4",
         "features": {
             CAMERA: {"dtype": "video", "shape": [480, 640, 3]},
-            robot.states_column: {"dtype": "float32", "shape": [16]},
-            robot.action_column: {"dtype": "float32", "shape": [16]},
+            robot.states_column: {"dtype": "float32", "shape": [episodes[0].states.shape[1]]},
+            robot.action_column: {"dtype": "float32", "shape": [episodes[0].action.shape[1]]},
             **{k: {"dtype": v, "shape": [1]} for k, v in scalars.items()},
         },
     }
@@ -105,10 +105,9 @@ def write_toy(
         length = len(e.timestamp)
         rows.append({"episode_index": e.episode_index, "tasks": [e.task], "length": length,
                      "dataset_from_index": start, "dataset_to_index": start + length - 1})
-        vectors = pa.list_(pa.float32(), 16)
         table = pa.table({
-            robot.states_column: pa.array(e.states.tolist(), vectors),
-            robot.action_column: pa.array(e.action.tolist(), vectors),
+            robot.states_column: _vectors(e.states),
+            robot.action_column: _vectors(e.action),
             "timestamp": pa.array(e.timestamp, pa.float64()),
             "frame_index": pa.array(e.frame_index),
             "episode_index": pa.array(np.full(length, e.episode_index)),
@@ -120,6 +119,10 @@ def write_toy(
         start += length
     (root / "meta" / "episodes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     return root
+
+
+def _vectors(values: np.ndarray) -> pa.Array:
+    return pa.array(values.tolist(), pa.list_(pa.float32(), values.shape[1]))
 
 
 def _box(kind: bytes, payload: bytes = b"") -> bytes:

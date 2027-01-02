@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -137,10 +139,13 @@ def test_calibration_needs_no_simulator() -> None:
 
 
 def ingest(store: Path) -> Path:
-    dataset = write_toy(store / "toy", [toy_frames(i) for i in range(12)])
+    return ingest_as(write_toy(store / "toy", [toy_frames(i) for i in range(12)]), TOY_YAML)
+
+
+def ingest_as(dataset: Path, robot: Path) -> Path:
     result = CliRunner().invoke(data_app, [
         "ingest", str(dataset), "--source-detail", "robot_teleop", "--license", "internal",
-        "--data-class", "internal", "--layout", str(TOY_YAML)])
+        "--data-class", "internal", "--layout", str(robot)])
     assert result.exit_code == 0, result.output
     return Path(result.output.split("work: ")[1].split()[0])
 
@@ -166,7 +171,7 @@ def test_reports_refuse_the_files_of_another_robot(store: Path) -> None:
     assert "toy_wheeled_hand@1" in told and "g1_sonic_dwbc@1" in told
     told = run("reports", work, "--out", store / "b", "--layout", TOY_YAML,
                "--config", REPO / "configs/data/replay.yaml", code=2)
-    assert "right_elbow_joint" in told or "not a joint" in told
+    assert "g1_sonic_dwbc@1" in told and "toy_wheeled_hand@1" in told
 
 
 def test_outcomes_need_thresholds_that_were_calibrated_on_replays(store: Path) -> None:
@@ -189,3 +194,94 @@ def test_a_joint_without_a_state_is_said_to_be_unchecked(store: Path) -> None:
     run("calibrate", store / "toy", "--calibration", "toy", "--out", out, "--layout", renamed)
     told = run("reports", work, "--out", store / "r", "--config", out, "--layout", renamed)
     assert "no state of hand_thumb_rotate: not checked" in told
+
+
+def edited(path: Path, change: Callable[[dict[str, Any]], object]) -> Path:
+    data = yaml.safe_load(TOY_YAML.read_text())
+    change(data)
+    path.write_text(yaml.safe_dump(data))
+    return path
+
+
+@pytest.mark.parametrize("unit", ["none", "m/s", "rad/s"])
+def test_a_joint_in_any_unit_of_the_contract_is_calibrated_and_checked(
+    store: Path, unit: str
+) -> None:
+    def regrip(data: dict[str, Any]) -> None:
+        for layout in ("action_layout", "state_layout"):
+            for d in data[layout]["dimensions"]:
+                if d["name"] == "hand_little":
+                    d["unit"] = unit
+
+    robot, out = edited(store / "robot.yaml", regrip), store / "replay.yaml"
+    work = ingest(store)
+    told = run("reports", work, "--out", store / "a", "--config", REPLAY_TOY, "--layout", robot,
+               code=2)
+    assert "hand_little" in told and "calibrate" in told
+    run("calibrate", store / "toy", "--calibration", "toy", "--out", out, "--layout", robot)
+    assert f"action_{unit}" in yaml.safe_load(out.read_text())["kinematic"]["limit_tolerance"]
+    told = run("reports", work, "--out", store / "r", "--config", out, "--layout", robot)
+    assert "kinematic 0" in told
+
+
+def test_joints_the_thresholds_leave_out_are_named(store: Path) -> None:
+    work, out = ingest(store), store / "replay.yaml"
+    data = yaml.safe_load(REPLAY_TOY.read_text())
+    del data["kinematic"]["mapping_correlation"]["arm_elbow"]
+    del data["kinematic"]["unit_ratio"]["hand"]
+    out.write_text(yaml.safe_dump(data))
+    told = run("reports", work, "--out", store / "r", "--config", out, "--layout", TOY_YAML)
+    assert "no mapping_correlation for arm_elbow: not checked" in told
+    assert "no unit_ratio for hand: not checked" in told
+    told = run("reports", work, "--out", store / "s", "--config", REPLAY_TOY,
+               "--layout", TOY_YAML)
+    assert "not checked" not in told
+
+
+def test_thresholds_say_whose_they_are(store: Path) -> None:
+    """Another robot with the same joint names is still another robot."""
+    work, out = ingest(store), store / "replay.yaml"
+    twin = edited(store / "twin.yaml", lambda d: d.update(embodiment_id="toy_twin@1"))
+    run("calibrate", store / "toy", "--calibration", "twin", "--out", out, "--layout", twin)
+    assert load_thresholds(out).embodiment_id == "toy_twin@1"
+    told = run("reports", work, "--out", store / "r", "--config", out, "--layout", TOY_YAML,
+               code=2)
+    assert "toy_twin@1" in told and "toy_wheeled_hand@1" in told
+
+
+def test_a_thresholds_file_that_names_no_robot_is_g1s(store: Path) -> None:
+    work, out = ingest(store), store / "replay.yaml"
+    data = yaml.safe_load(REPLAY_TOY.read_text())
+    data.pop("embodiment_id", None)
+    out.write_text(yaml.safe_dump(data))
+    told = run("reports", work, "--out", store / "r", "--config", out, "--layout", TOY_YAML,
+               code=2)
+    assert "g1_sonic_dwbc@1" in told
+    assert load_thresholds(REPO / "configs/data/replay.yaml").embodiment_id == "g1_sonic_dwbc@1"
+
+
+def test_states_narrower_than_the_action_leave_joints_named_as_unchecked(store: Path) -> None:
+    """Without a state_layout only the states that are there are paired, by index."""
+    robot = edited(store / "robot.yaml", lambda d: d.pop("state_layout"))
+    short = [dataclasses.replace(f, states=f.states[:, :9]) for f in map(toy_frames, range(12))]
+    dataset = write_toy(store / "toy", short)
+    out = store / "replay.yaml"
+    work = ingest_as(dataset, robot)
+    run("calibrate", dataset, "--calibration", "toy", "--out", out, "--layout", robot)
+    told = run("reports", work, "--out", store / "r", "--config", out, "--layout", robot)
+    lost = [d.name for d in toy().action.dimensions[9:] if d.limit_low is not None]
+    assert lost and f"no state of {', '.join(lost)}: not checked" in told
+
+
+@pytest.mark.parametrize("layout", [TOY_YAML, G1_YAML])
+def test_only_a_full_calibration_of_g1_goes_to_the_default_file(
+    store: Path, monkeypatch: pytest.MonkeyPatch, layout: Path
+) -> None:
+    """replay.yaml is G1's, dynamic part included: nothing else replaces it unasked."""
+    ingest(store)
+    (store / "configs/data").mkdir(parents=True)
+    kept = store / "configs/data/replay.yaml"
+    kept.write_text("kept")
+    monkeypatch.chdir(store)
+    told = run("calibrate", store / "toy", "--calibration", "x", "--layout", layout, code=2)
+    assert "--out" in told and kept.read_text() == "kept"

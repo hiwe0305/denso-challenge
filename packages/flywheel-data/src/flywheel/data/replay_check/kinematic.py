@@ -150,6 +150,32 @@ def tolerance_key(array: str, unit: str) -> str:
     return array if unit == ANGLE else f"{array}_{unit}"
 
 
+def tolerance_of(th: ReplayThresholds, array: str, joint: Joint) -> float:
+    key = tolerance_key(array, joint.unit)
+    if key not in th.limit_tolerance:
+        raise ConfigError(f"thresholds {th.version} have no limit_tolerance.{key}, which"
+                          f" {joint.name} needs; calibrate them on this robot")
+    return th.limit_tolerance[key]
+
+
+def unchecked(
+    layout: ActionLayout, state: ActionLayout | None, state_width: int, th: ReplayThresholds
+) -> dict[str, list[str]]:
+    """What `check_kinematic` passes over, by reason: joints no state column measures, and
+    those too still in the calibration set to have a threshold. Empty: it checks them all."""
+    joints = joints_of(layout, state, state_width)
+    measured = {j.name for j in joints}
+    every = [layout.dimensions[i].name for i in joint_dims(layout, len(layout.dimensions))]
+    still = dict.fromkeys(j.group for j in joints if j.unit == ANGLE)
+    found = {
+        "no state of": [n for n in every if n not in measured],
+        "no mapping_correlation for":
+            [j.name for j in joints if j.name not in th.mapping_correlation],
+        "no unit_ratio for": [g for g in still if g not in th.unit_ratio],
+    }
+    return {reason: names for reason, names in found.items() if names}
+
+
 def _timestamp(frames: EpisodeFrames, fps: float, th: ReplayThresholds) -> list[ReplayIssue]:
     off = np.abs(frames.timestamp * fps - frames.frame_index)
     bad = ~(off <= th.timestamp_tolerance_frames)  # NaN counts as off
@@ -169,11 +195,7 @@ def _limits(
     issues = []
     for unit in dict.fromkeys(j.unit for j in joints):
         of_unit = [j for j in joints if j.unit == unit]
-        key = tolerance_key(array, unit)
-        if key not in th.limit_tolerance:
-            raise ConfigError(f"thresholds {th.version} have no limit_tolerance.{key}, which"
-                              f" {of_unit[0].name} needs; calibrate them on this robot")
-        tolerance = th.limit_tolerance[key]
+        tolerance = tolerance_of(th, array, of_unit[0])
         past = past_limits(frames, of_unit, array)
         bad = past > tolerance
         if bad.any():

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow as pa  # type: ignore[import-untyped]
@@ -15,7 +18,7 @@ from flywheel.data.ingest.lerobot import (
     iter_episodes,
     write_episode,
 )
-from toy_data import toy, toy_frames, write_toy
+from toy_data import names, toy, toy_frames, write_toy
 
 
 def same(a: EpisodeFrames, b: EpisodeFrames) -> None:
@@ -96,3 +99,33 @@ def replace_states(root: Path, frames: EpisodeFrames) -> None:
     at = table.column_names.index("observation.state")
     column = pa.array(frames.states.tolist(), pa.list_(pa.float32()))
     pq.write_table(table.set_column(at, "observation.state", column), path)
+
+
+def declare(root: Path, **declared: Any) -> Path:
+    """Write the names of the columns into info.json, as a recorder does."""
+    path = root / "meta" / "info.json"
+    info = json.loads(path.read_text())
+    for column, value in declared.items():
+        info["features"][column.replace("__", ".")]["names"] = value
+    path.write_text(json.dumps(info))
+    return root
+
+
+@pytest.mark.parametrize("wrap", [lambda n: n, lambda n: {"motors": n}])
+def test_a_dataset_whose_names_stand_in_another_order_is_refused(
+    tmp_path: Path, wrap: Callable[[list[str]], Any]
+) -> None:
+    """The dataset knows its own columns better than the robot's file does."""
+    swapped = names(toy(), "action")
+    swapped[1], swapped[5] = swapped[5], swapped[1]
+    root = declare(write_toy(tmp_path / "toy", [toy_frames(0)]), action=wrap(swapped))
+    with pytest.raises(LeRobotFormatError, match=f"{swapped[1]}.*column 1"):
+        list(iter_episodes(root, toy()))
+
+
+def test_names_that_agree_or_say_nothing_are_accepted(tmp_path: Path) -> None:
+    root = write_toy(tmp_path / "toy", [toy_frames(0)])
+    declare(root, action=names(toy(), "action"), observation__state=names(toy(), "state"))
+    assert len(list(iter_episodes(root, toy()))) == 1
+    declare(root, action=None, observation__state=[f"motor_{i}" for i in range(16)])
+    assert len(list(iter_episodes(root, toy()))) == 1
